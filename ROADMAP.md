@@ -2,9 +2,9 @@
 
 | Meilenstein | Umfang | Stand |
 | --- | --- | --- |
-| 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Prototyp und Vergleich zur Sichtung bereit. Zuverlässige vertikale OCR und weitere Seitenstile stehen für die Qualitätsabnahme aus. |
-| 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung und bessere Typografie. | Geplant |
-| 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl und Fortschritt. | Geplant |
+| 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Erster lokaler Test vom Nutzer bestätigt. Vertikale OCR und weitere Seitenstile bleiben Qualitätsschwerpunkte. |
+| 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung, bessere Typografie und optionale Soundeffekt-Übersetzung pro Auftrag. | Als Nächstes geplant |
+| 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl, Fortschritt und Schalter für Soundeffekte. | Geplant |
 | 4 · Android | Vorhandenen Reader als Grundlage nutzen, Bibliothek, Offline-Downloads, WLAN/Tailscale und installierbare APK. | Geplant |
 | 5 · Unabhängiger Speicher | Backend evaluieren und integrieren, authentifizierte Synchronisation und Zugriff bei ausgeschaltetem PC. | Geplant |
 | 6 · Automatisierung | Weitere Anbieter, gemeinsame Suche, Updates, Push und Aufträge vom Handy. | Geplant |
@@ -18,4 +18,11 @@
 
 ## Übergabestand
 
-Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enthält den Vergleich der drei Engines, gemessene Zeiten und Fehlerbeispiele. Vor dem nächsten großen Meilenstein steht die Sichtung dieses Stands an. Priorität für die Qualitätsrunde haben vertikale japanische Dialoge, markierte Soundeffekte in schwierigeren Formen und größere Originalseiten.
+Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enthält den Vergleich der drei Engines, gemessene Zeiten und Fehlerbeispiele. Priorität für die Qualitätsrunde haben vertikale japanische Dialoge, markierte Soundeffekte in schwierigeren Formen und größere Originalseiten.
+
+
+## Abnahme für Meilenstein 2
+
+- Ein vollständiges lokales Kapitel wird mit Kapitelkontext und einem konsistenten Glossar ohne manuelle Nachbearbeitung übersetzt und als PDF ausgegeben.
+- Nach einer Unterbrechung setzt der Auftrag bei den noch offenen Seiten fort. Dauerhaft fehlgeschlagene Seiten werden im Bericht ausgewiesen.
+- Die CLI erhält je Auftrag die Option „Soundeffekte übersetzen“. Sie ist standardmäßig aus. Bei aktivierter Option werden zuverlässig erkannte Soundeffekte zur Übersetzung freigegeben, sofern sich der deutsche Text einsetzen lässt und die Zeichnung erhalten bleibt. Die Auswahl wird beim Fortsetzen des Auftrags übernommen. In Meilenstein 3 erscheint dieselbe Option in der Windows-Oberfläche.
