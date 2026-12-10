@@ -149,17 +149,25 @@ class ChapterContext:
                 extracts[index] = excerpt[:min(remaining, 1700)]
                 remaining -= len(extracts[index])
         text = " ".join(texts)
-        sources = []
-        remaining = 2200
+        topics = _topic_words(text)
+        passages = []
         for item in self.settings["context"]:
             if chapter is None or item["known_by"] > chapter:
                 continue
-            available = min(remaining, 900)
-            if available <= 0:
+            lines = item["text"].replace("\r", "").splitlines()
+            for paragraph in lines:
+                for start in range(0, len(paragraph), 900):
+                    passage = paragraph[start:start + 900].strip()
+                    if passage:
+                        passages.append((len(topics & _topic_words(passage)), item.get("source", ""), passage))
+        sources = []
+        remaining = 2200
+        for _, source, passage in sorted(passages, key=lambda item: item[0], reverse=True):
+            if remaining <= 0:
                 break
-            sources.append({"source": item.get("source", "")[:240], "text": item["text"][:available]})
-            remaining -= available
-        topics = _topic_words(text)
+            snippet = passage[:remaining]
+            sources.append({"source": source[:240], "text": snippet})
+            remaining -= len(snippet)
         ranked = sorted(((len(topics & words), index, item)
                          for index, (item, words) in enumerate(self.prior_topics)
                          if item["language"] == language and len(topics & words) >= 2),

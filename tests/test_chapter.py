@@ -221,16 +221,27 @@ class ChapterTests(unittest.TestCase):
             self.assertEqual(terms, {("en", "Rowan"): "Rowan", ("*", "Watchtower"): "Wachturm 2"})
             self.assertEqual(queue.memories("Testreihe", 2), [])
 
-    def test_mediawiki_intro_only(self):
+    def test_wiki_ranks_later_passages_within_the_spoiler_boundary(self):
+        from manga_translator.context import ChapterContext
+
+        settings = {"chapter": 3, "ollama_model": "test", "glossary": [], "context": [
+            {"known_by": 3, "text": ("Einleitung ohne Treffer. " * 120) + "\nRowan bewacht den Turm."},
+            {"known_by": 4, "text": "Rowan kennt den Spoiler."},
+        ]}
+        notes = ChapterContext({}, settings, []).model_context(1, "en", ["Where is Rowan?"])["source_notes"]
+        self.assertEqual(notes[0]["text"], "Rowan bewacht den Turm.")
+        self.assertTrue(all("Spoiler" not in note["text"] for note in notes))
+
+    def test_mediawiki_imports_later_sections(self):
         article = "<p>Ein <b>Wachturm</b><sup>[1]</sup> im Gebirge.</p><h2>Später</h2><p>Spoiler.</p>"
         with patch("manga_translator.wiki.urlopen") as mock:
             mock.return_value.__enter__.return_value.read.return_value = json.dumps(
                 {"parse": {"text": article}}
             ).encode()
             note = wiki_note("https://example.org/wiki/Der_Turm", 3)
-        self.assertEqual(note["text"], "Ein Wachturm im Gebirge.")
+        self.assertEqual(note["text"], "Ein Wachturm im Gebirge.\nSpäter\nSpoiler.")
         self.assertEqual(note["known_by"], 3)
-        self.assertIn("section=0", mock.call_args.args[0].full_url)
+        self.assertNotIn("&section=", mock.call_args.args[0].full_url)
 
 
 if __name__ == "__main__":

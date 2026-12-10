@@ -104,13 +104,13 @@ Für ein Modell, das beim Formulieren den erkannten Kapiteltext, vorangegangene 
 .\manga.cmd ".\Kapitel 02.cbz" -o ".\out\Kapitel 02" --series "Meine Serie" --chapter 2 --ollama-model qwen3:4b --glossary ".\glossar.json"
 ```
 
-Optional kann der lokale Ollama-Modus mit `--context kontext.json` kapitelgebundene Notizen berücksichtigen. Jedes Element hat `text`, `known_by` und optional `source`. `known_by` ist das früheste Kapitel, für das die Notiz spoilerfrei ist. Der Wiki-Befehl speichert die Einleitung einer öffentlichen MediaWiki-Seite:
+Optional kann der lokale Ollama-Modus mit `--context kontext.json` kapitelgebundene Notizen berücksichtigen. Jedes Element hat `text`, `known_by` und optional `source`. `known_by` ist das früheste Kapitel, für das die Notiz spoilerfrei ist. Der Wiki-Befehl speichert den Artikeltext einer öffentlichen MediaWiki-Seite:
 
 ```powershell
 .\manga.cmd wiki "https://de.wikipedia.org/wiki/Manga" --known-by 2 -o ".\kontext.json"
 ```
 
-Wähle die Kapitelgrenze nach dem Inhalt der Einleitung. Mit `--append` kannst du weitere Quellen mit eigener Kapitelgrenze zur Datei hinzufügen. Kapitelaufträge lesen die gespeicherte Datei lokal.
+Wähle die Kapitelgrenze nach dem Inhalt des gesamten Artikels. Mit `--append` kannst du weitere Quellen mit eigener Kapitelgrenze zur Datei hinzufügen. Kapitelaufträge lesen die gespeicherte Datei lokal und verwenden die Textstellen, die am besten zu den aktuellen Dialogen passen. Importiere bestehende Wiki-Links erneut, um die bisher gespeicherte Einleitung durch den Artikeltext zu ersetzen.
 
 ## Reproduzierbaren Vergleich erzeugen
 

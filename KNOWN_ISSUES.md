@@ -13,7 +13,7 @@
 
 - Bergamot verwendet Übersetzungsgedächtnis und Glossar. Für satzübergreifende Formulierung ist der optionale lokale Ollama-Modus vorgesehen. Dessen HTTP-Anbindung und Kontextgrenzen sind mit einem lokalen Testserver geprüft. Ein Lauf mit einem echten Ollama-Modell steht in der Cloud-Umgebung aus.
 - Bei aktivierter Soundeffekt-Übersetzung können klar erkannte Effekte in sicher bearbeitbaren Regionen ersetzt werden. Freistehende Effekte und Effekte, bei denen die Zeichnung beschädigt werden könnte, bleiben im Original.
-- Beim Wiki-Import gilt die vom Nutzer gesetzte Kapitelgrenze für die ganze gespeicherte Einleitung. Deren Inhalt ist bei der Auswahl der Grenze zu berücksichtigen.
+- Beim Wiki-Import gilt die vom Nutzer gesetzte Kapitelgrenze für den gesamten gespeicherten Artikel. Deren Inhalt ist bei der Auswahl der Grenze zu berücksichtigen.
 - Die neue Warteschlange wurde unter Linux geprüft. Die Abnahme dieses Meilensteins unter Windows steht aus.
 
 ## Windows-Oberfläche und MangaDex

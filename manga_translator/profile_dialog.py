@@ -71,7 +71,7 @@ class ProfileDialog:
         known_by = int(chapter) if chapter == chapter.to_integral_value() else float(chapter)
         if value.startswith(("https://", "http://")):
             self.add.configure(state="disabled")
-            self.status.set("Lade Wiki-Einleitung …")
+            self.status.set("Lade Wiki-Artikel …")
             self.desktop._task(lambda: wiki_note(value, known_by), self._added, self._failed)
         else:
             self._added({"known_by": known_by, "text": value})

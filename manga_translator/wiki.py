@@ -1,4 +1,4 @@
-"""Save a bounded introduction from an explicitly supplied MediaWiki page."""
+"""Save a article text from an explicitly supplied MediaWiki page."""
 
 import argparse
 import json
@@ -11,32 +11,37 @@ from urllib.request import Request, urlopen
 from .context import read_entries
 
 
-class _Introduction(HTMLParser):
+class _Article(HTMLParser):
+    blocks = {"p", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "th", "td", "blockquote", "br"}
+    hidden = {"sup", "script", "style"}
+
     def __init__(self):
         super().__init__()
-        self.finished = False
-        self.paragraph = False
-        self.citation = False
         self.parts = []
+        self.pending = []
+        self.ignored = []
+
+    def boundary(self):
+        text = " ".join("".join(self.pending).split())
+        if text:
+            self.parts.append(text)
+        self.pending.clear()
 
     def handle_starttag(self, tag, attrs):
-        if tag in {"h2", "h3"}:
-            self.finished = True
-        if tag == "p":
-            self.paragraph = True
-        if tag == "sup":
-            self.citation = True
+        if tag in self.hidden:
+            self.ignored.append(tag)
+        elif not self.ignored and tag in self.blocks:
+            self.boundary()
 
     def handle_endtag(self, tag):
-        if tag == "p":
-            self.paragraph = False
-            self.parts.append(" ")
-        if tag == "sup":
-            self.citation = False
+        if self.ignored and self.ignored[-1] == tag:
+            self.ignored.pop()
+        elif not self.ignored and tag in self.blocks:
+            self.boundary()
 
     def handle_data(self, data):
-        if self.paragraph and not self.finished and not self.citation:
-            self.parts.append(data)
+        if not self.ignored:
+            self.pending.append(data)
 
 
 def wiki_note(url, known_by, api=None):
@@ -57,7 +62,7 @@ def wiki_note(url, known_by, api=None):
     endpoint = urlsplit(api)
     if endpoint.scheme != "https" or endpoint.netloc != target.netloc or endpoint.query or endpoint.fragment:
         raise ValueError("--api muss ein HTTPS-Endpunkt desselben Wikis sein.")
-    parameters = urlencode({"action": "parse", "page": title, "section": "0", "prop": "text",
+    parameters = urlencode({"action": "parse", "page": title, "prop": "text",
                             "redirects": 1, "disableeditsection": 1, "format": "json", "formatversion": 2})
     request = Request(f"{api}?{parameters}", headers={"User-Agent": "UniversalMangaTranslator/0.2 (personal wiki context)"})
     try:
@@ -69,12 +74,13 @@ def wiki_note(url, known_by, api=None):
         html = data["parse"]["text"]
     except (URLError, KeyError, TypeError, OSError) as error:
         raise RuntimeError(f"MediaWiki-Quelle konnte nicht gelesen werden: {error}") from error
-    parser = _Introduction()
+    parser = _Article()
     parser.feed(html)
-    introduction = " ".join("".join(parser.parts).split())[:3000]
-    if not introduction:
-        raise ValueError("Die Wiki-Einleitung enthielt keinen extrahierbaren Text.")
-    return {"source": url, "known_by": known_by, "text": introduction}
+    parser.boundary()
+    article = "\n".join(parser.parts)
+    if not article:
+        raise ValueError("Die Wiki-Seite enthielt keinen extrahierbaren Text.")
+    return {"source": url, "known_by": known_by, "text": article}
 
 
 def wiki_command(argv):

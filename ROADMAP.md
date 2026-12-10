@@ -36,4 +36,3 @@ PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Vers
 ## Windows-Veröffentlichung
 
 - Die fertige Windows-Version enthält eine eigene `MangaTranslator.exe` mit stabilem Installationspfad. Die Oberfläche läuft im eigenen Prozess, damit Logitech G HUB ihr ein separates Profil zuordnen kann.
-- Zur Abnahme unter Windows gehören der Start per Doppelklick sowie die Profilumschaltung und ein Maus-Bind wie `Strg+V` in G HUB.
