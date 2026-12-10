@@ -36,3 +36,7 @@ PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Vers
 ## Windows-Veröffentlichung
 
 - Die fertige Windows-Version enthält eine eigene `MangaTranslator.exe` mit stabilem Installationspfad. Die Oberfläche läuft im eigenen Prozess, damit Logitech G HUB ihr ein separates Profil zuordnen kann.
+
+## Dialogqualität auf echten Seiten
+
+Panelgrenzen und Manga-Lesereihenfolge getrennt von der OCR prüfen. Verbundene Blasen als Aussage übersetzen und auf ihre ursprünglichen Positionen verteilen. Schwierige Schrift und Soundeffekte mit klaren Testbeispielen abdecken. Manga109Dialog ist ein Kandidat für die Bewertung von Sprecherzuordnung. Bildfähige Modelle kommen für unklare Blasenverbindungen und Sprecher infrage.

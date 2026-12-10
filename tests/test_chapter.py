@@ -130,6 +130,16 @@ class ChapterTests(unittest.TestCase):
         self.run_chapter(self.original, output)
         self.assertTrue((output / self.report(output)["pdf"]).is_file())
 
+    def test_click_inside_a_bubble_is_dialogue(self):
+        from manga_translator import ocr, page
+
+        region = ocr.Region((5, 5, 50, 40), np.full((40, 50), 255, dtype=np.uint8))
+        reading = ocr.Reading("en", "Click!", 90, [(5, 5, 20, 10)], False)
+        with (patch.object(ocr, "detect", return_value=[region]),
+              patch.object(ocr, "readings", return_value=[reading]), Image.open(self.original) as image):
+            analysis = page.recognize(image, "en", True, None, ROOT / ".assets", False)
+        self.assertEqual(analysis["regions"][0]["status"], "offen")
+
     def test_sound_effect_toggle_changes_only_the_safe_letters(self):
         off = self.directory / "sfx-off"
         output = self.directory / "sfx"
@@ -198,6 +208,8 @@ class ChapterTests(unittest.TestCase):
         self.assertEqual(len(requests), 2)
         for endpoint, payload in requests:
             self.assertEqual(endpoint, "/api/chat")
+            self.assertEqual(payload["translate_indices"], [1, 2])
+            self.assertEqual([bubble["text"] for bubble in payload["bubble_layout"]], payload["input"])
             self.assertEqual([page["page"] for page in payload["chapter_text"]], [1, 2])
             self.assertEqual([note["text"] for note in payload["source_notes"]], ["Früh bekannte Information"])
         self.assertEqual(self.report(output)["totals"]["translated"], 4)

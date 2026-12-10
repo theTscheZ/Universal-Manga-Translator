@@ -48,7 +48,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         if reading:
             record.update(original=reading.text, confidence=round(reading.confidence, 1),
                           vertical=reading.vertical)
-            sound_effect = ocr.is_sound_effect(reading.text)
+            # In a closed bubble, a dictionary match alone cannot distinguish
+            # dialogue from an effect. Keep only distinctive, stylized spellings.
+            sound_effect = ocr.is_sound_effect(reading.text) and (
+                region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip()))
+            )
             if sound_effect:
                 record.update(sound_effect=True, status="soundeffekt")
             threshold = 79 if region.detected_text else 75 if sound_effect else 54

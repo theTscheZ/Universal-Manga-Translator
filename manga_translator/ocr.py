@@ -103,7 +103,7 @@ def sort_regions(regions, right_to_left):
     for region in sorted(regions, key=lambda item: item.box[1] + item.box[3] / 2):
         _, y, _, h = region.box
         center = y + h / 2
-        if rows and abs(rows[-1][0] - center) < min(rows[-1][1], h) * 0.38:
+        if rows and abs(rows[-1][0] - center) < min(rows[-1][1], h) * 0.55:
             rows[-1][2].append(region)
         else:
             rows.append((center, h, [region]))
@@ -154,13 +154,15 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
     else:
         joined = (" " if language == "en" else "").join(texts)
     script_characters = SCRIPT[language].findall(joined)
-    if len(script_characters) < 2 and not is_sound_effect(joined):
+    if not script_characters and not is_sound_effect(joined):
         return None
     script_fraction = len(script_characters) / sum(character.isalnum() for character in joined)
     confidence = sum(conf * length for conf, length in confidences) / sum(length for _, length in confidences)
     score = confidence * script_fraction
     if vertical:
         score = min(100, score + 5)
+    if len(script_characters) == 1 and score < 80 and not is_sound_effect(joined):
+        return None
     return Reading(language, joined, score, words, vertical)
 
 
