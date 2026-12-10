@@ -2,13 +2,15 @@
 
 Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Nach der Einrichtung läuft die Verarbeitung ohne Internet und ohne kostenpflichtige API.
 
-Die CLI verarbeitet vollständige lokale Kapitel mit einer persistenten Warteschlange. Die grafische Windows-Anwendung und der native Android-Reader folgen in späteren Meilensteinen. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bibliothek und die persistente Warteschlange. Die CLI bleibt verfügbar. Der native Android-Reader folgt in einem späteren Meilenstein. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Installation unter Windows
 
 1. Lade das [Projekt als ZIP](https://github.com/theTscheZ/Universal-Manga-Translator/archive/refs/heads/main.zip) herunter und entpacke es vollständig in einen beschreibbaren Ordner.
 2. Starte `setup.cmd` per Doppelklick. Für fehlende Programme verwendet das Skript WinGet. Windows kann für systemweite Installationen eine Bestätigung verlangen. Falls WinGet fehlt, installiere oder aktualisiere den [App-Installer von Microsoft](https://aka.ms/getwinget).
-3. Sobald der Einrichtungstest bestanden ist, öffne PowerShell im Projektordner und starte eine Übersetzung.
+3. Sobald der Einrichtungstest bestanden ist, starte **`start.cmd`** per Doppelklick. Unter **Entdecken** kannst du nach einem Manga suchen oder einen Titel- oder Kapitellink von MangaDex einfügen. Wähle die Kapitel und anschließend **Auswahl verarbeiten**.
+
+In der Warteschlange siehst du die laufende Phase, Seitenfortschritt und Fehler. Die fertigen PDFs öffnen sich aus der Bibliothek. Der Dateiimport und der Soundeffekt-Schalter sind auch in der Oberfläche verfügbar. Du kannst weiterhin PowerShell verwenden:
 
 ```powershell
 .\manga.cmd "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
@@ -21,6 +23,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 ```
 
 Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CLI `--tesseract "C:\Pfad\tesseract.exe"` oder `--node "C:\Pfad\node.exe"` übergeben. Im Entwicklungsrechner wurden der PowerShell-Code, die Windows-Paketauflösung und der Einrichtungstest geprüft. Ein Lauf der Installer auf einem Windows-PC steht aus.
+
+## Welches Modell soll ich wählen?
+
+- **Qwen3 4B** ist die erste Wahl für die meisten PCs mit rund 8 GB RAM. Der Download belegt rund 2,5 GB.
+- **Qwen3 8B** ist die Empfehlung der App ab rund 16 GB RAM. Der Download belegt rund 5,2 GB.
+- **Bergamot** funktioniert mit der normalen Installation und ist die leichtere Option für PCs mit wenig freiem Speicher.
+
+Öffne **Einstellungen** und klicke auf **Empfehlung auswählen**, dann auf **Modell einrichten**. Die App verwendet vorhandenes Ollama oder installiert es unter Windows bei Bedarf über WinGet. Anschließend lädt sie das gewählte Modell und speichert es für neue Aufträge. **Modell testen** übersetzt einen Testsatz. Auf einem PC ohne unterstützte GPU läuft Ollama auf der CPU und kann länger brauchen. Die RAM-Angaben sind Richtwerte. Die Modellübersetzung läuft lokal.
+
+Alternativ installiere Ollama und lade das Modell selbst:
+
+```powershell
+winget install --id Ollama.Ollama --exact
+ollama pull qwen3:4b
+```
+
+Danach kannst du `qwen3:4b` in den Einstellungen auswählen und speichern oder bei einem CLI-Auftrag mit `--ollama-model qwen3:4b` angeben.
 
 ## Installation unter Linux
 
@@ -73,7 +92,7 @@ Mit `--glossary glossar.json` kannst du Begriffe vorgeben:
 Für ein Modell, das beim Formulieren den erkannten Kapiteltext, vorangegangene Dialoge und Kontextnotizen berücksichtigt, starte lokal [Ollama](https://ollama.com/download) und verwende ein bereits installiertes Modell:
 
 ```powershell
-.\manga.cmd ".\Kapitel 02.cbz" -o ".\out\Kapitel 02" --series "Meine Serie" --chapter 2 --ollama-model qwen2.5:3b --glossary ".\glossar.json"
+.\manga.cmd ".\Kapitel 02.cbz" -o ".\out\Kapitel 02" --series "Meine Serie" --chapter 2 --ollama-model qwen3:4b --glossary ".\glossar.json"
 ```
 
 Optional kann der lokale Ollama-Modus mit `--context kontext.json` kapitelgebundene Notizen berücksichtigen. Jedes Element hat `text`, `known_by` und optional `source`. `known_by` ist das früheste Kapitel, für das die Notiz spoilerfrei ist. Der Wiki-Befehl speichert die Einleitung einer öffentlichen MediaWiki-Seite:

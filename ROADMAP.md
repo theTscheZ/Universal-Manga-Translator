@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Erster lokaler Test vom Nutzer bestätigt. Vertikale OCR und weitere Seitenstile bleiben Qualitätsschwerpunkte. |
 | 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung, bessere Typografie und optionale Soundeffekt-Übersetzung pro Auftrag. | CLI umgesetzt und unter Linux getestet. Windows-Abnahme und echter Ollama-Modelltest stehen aus. |
-| 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl, Fortschritt und Schalter für Soundeffekte. | Geplant |
+| 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl, Fortschritt, Schalter für Soundeffekte und lokale Modellauswahl. | Implementiert und unter Linux mit API-Testdaten geprüft. Windows- und Live-Abnahme stehen aus. |
 | 4 · Android | Vorhandenen Reader als Grundlage nutzen, Bibliothek, Offline-Downloads, WLAN/Tailscale und installierbare APK. | Geplant |
 | 5 · Unabhängiger Speicher | Backend evaluieren und integrieren, authentifizierte Synchronisation und Zugriff bei ausgeschaltetem PC. | Geplant |
 | 6 · Automatisierung | Weitere Anbieter, gemeinsame Suche, Updates, Push und Aufträge vom Handy. | Geplant |

@@ -15,6 +15,7 @@ from PIL import Image
 from . import formats, page
 from .context import ChapterContext, Ollama
 from .translation import Bergamot
+from .providers import PROVIDERS
 
 
 PROCESS_ERRORS = (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
@@ -51,11 +52,12 @@ def _report(queue, job, settings, elapsed):
                                                   for region in record["regions"])
         totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
         totals["pages_without_translation"] += "übersetzt" not in statuses
-    status = ("incomplete" if failed else "completed_with_warnings"
-              if totals["uncertain"] or totals["pages_without_translation"] else "completed")
+    warnings = not settings.get("passthrough") and (totals["uncertain"] or totals["pages_without_translation"])
+    status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
     return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
             "translate_sound_effects": settings["translate_sfx"],
-            "engine": settings["ollama_model"] or "Bergamot",
+            "engine": "Deutsches Original" if settings.get("passthrough") else settings["ollama_model"] or "Bergamot",
+            "source_metadata": settings.get("catalog"), "target_language": "de",
             "totals": totals, "elapsed_seconds": elapsed}
 
 
@@ -75,18 +77,27 @@ def _retry(operation, on_error=None):
 
 
 def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
-    for item, (_, load) in zip(queue.pages(job_id), descriptors, strict=True):
+    items = queue.pages(job_id)
+    recognized = sum(item["analysis"] is not None for item in items)
+    phase = "import" if settings.get("passthrough") else "ocr"
+    queue.update_activity(job_id, phase, recognized, len(items))
+    for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
         if item["analysis"] is not None:
             continue
         number = item["number"]
         try:
-            analysis = _retry(lambda: page.recognize(
-                load(), settings["source"], settings["direction"] == "rtl", tesseract,
-                assets / "tessdata", settings["translate_sfx"],
-            ))
+            if settings.get("passthrough"):
+                analysis = {"language": "de", "regions": [], "seconds": {"detection": 0.0, "ocr": 0.0}}
+            else:
+                analysis = _retry(lambda: page.recognize(
+                    load(), settings["source"], settings["direction"] == "rtl", tesseract,
+                    assets / "tessdata", settings["translate_sfx"],
+                ))
             queue.store_analysis(job_id, number, analysis)
+            recognized += 1
+            queue.update_activity(job_id, phase, recognized, len(items), item["name"])
             print(f"OCR {number}/{len(descriptors)} · {item['name']}", flush=True)
         except PROCESS_ERRORS as error:
             queue.page_error(job_id, number, f"OCR: {error}")
@@ -94,13 +105,16 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
 
 
 def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
-    start = perf_counter()
-    translations = context.translate(engine, number, analysis)
-    timing = page.seconds(start)
     original = load()
-    right_to_left = settings["direction"] == "rtl"
-    fonts = assets / "fonts"
-    image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts)
+    start = perf_counter()
+    if settings.get("passthrough"):
+        image, regions, render_time, timing = original, [], 0.0, 0.0
+    else:
+        translations = context.translate(engine, number, analysis)
+        timing = page.seconds(start)
+        right_to_left = settings["direction"] == "rtl"
+        fonts = assets / "fonts"
+        image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts)
     if isinstance(engine, Ollama):
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -137,6 +151,10 @@ def _render_pages(queue, job_id, descriptors, settings, engine, stage, assets):
     analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
     series, chapter = settings["series"], settings["chapter"]
     context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
+    rendered = sum(item["result"] is not None and (stage / "pages" / f"{item['number']:04d}.png").is_file()
+                   for item in items)
+    phase = "copy" if settings.get("passthrough") else "render"
+    queue.update_activity(job_id, phase, rendered, len(items))
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
@@ -155,6 +173,8 @@ def _render_pages(queue, job_id, descriptors, settings, engine, stage, assets):
                 getattr(engine, "reset", None),
             )
             queue.store_result(job_id, number, result)
+            rendered += 1
+            queue.update_activity(job_id, phase, rendered, len(items), item["name"])
             context.learn(result)
             count = sum(region["status"] == "übersetzt" for region in result["regions"])
             print(f"Seite {number}/{len(items)} · {item['name']} · {count} übersetzt", flush=True)
@@ -182,12 +202,34 @@ def process(queue, job, preflight, assets, worker_script):
                     return
             raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
 
-        tesseract, node = preflight(settings)
         started = perf_counter()
+        if settings.get("remote"):
+            remote = settings["remote"]
+            if remote["provider"] not in PROVIDERS:
+                raise ValueError(f"Unbekannter Manga-Anbieter: {remote['provider']}")
+            source = work / "original"
+            queue.update_activity(job_id, "download", 0, 0)
+            provider = PROVIDERS[remote["provider"]]()
+            try:
+                downloaded = provider.download(
+                    remote["chapter"], source,
+                    lambda done, total, name: queue.update_activity(job_id, "download", done, total, name),
+                    lambda: _active(queue, job_id),
+                )
+            except (KeyError, TypeError) as error:
+                raise RuntimeError("Der Anbieter lieferte eine ungültige Seitenliste.") from error
+            if not downloaded:
+                return
+        tesseract, node = (None, None) if settings.get("passthrough") else preflight(settings)
         fingerprint = formats.fingerprint(source)
         stage = work / "result"
         (stage / "pages").mkdir(parents=True, exist_ok=True)
-        if settings["ollama_model"]:
+        if settings.get("passthrough"):
+            engine = nullcontext(None)
+        elif settings["ollama_model"]:
+            if settings.get("desktop_ollama"):
+                from .models import ensure_server
+                ensure_server()
             engine = nullcontext(Ollama(settings["ollama_url"], settings["ollama_model"]))
         else:
             engine = Bergamot(node, worker_script)
@@ -208,6 +250,7 @@ def process(queue, job, preflight, assets, worker_script):
         if fingerprint != formats.fingerprint(source):
             raise ValueError("Die Eingabe wurde während der Verarbeitung geändert. Ausgabe verworfen.")
 
+        queue.update_activity(job_id, "export", 0, 1)
         start = perf_counter()
         formats.write_pdf([stage / item["output"] for item in report["pages"]], stage / "manga.de.pdf")
         report.update(pdf_seconds=page.seconds(start), elapsed_seconds=page.seconds(started))

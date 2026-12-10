@@ -169,13 +169,14 @@ try {
     $npm = Join-Path $nodeDirectory 'npm.cmd'
     Invoke-Checked 'Installiere Python-Pakete.' $venvPython @('-m', 'pip', 'install', '--only-binary=:all:', '-r', 'requirements.txt')
     Invoke-Checked 'Installiere die Uebersetzungsmodelle.' $npm @('ci', '--ignore-scripts', '--no-audit', '--no-fund')
+    Invoke-Checked 'Pruefe Windows-Oberflaeche.' $venvPython @('-c', 'import tkinter')
     Invoke-Checked 'Lade Tesseract-Sprachprofile, WASM und Schriften.' $venvPython @('scripts/setup_assets.py')
     Invoke-Checked 'Pruefe OCR, Uebersetzung und PDF-Export.' $venvPython @('scripts/smoke_test.py', '--node', $node, '--tesseract', $tesseract)
 
     $settings = @{ node = $node; tesseract = $tesseract } | ConvertTo-Json
     $settingsPath = Join-Path $root '.assets\windows-tools.json'
     [IO.File]::WriteAllText($settingsPath, $settings, [Text.UTF8Encoding]::new($false))
-    Write-Host 'Einrichtung erfolgreich. Aufruf: manga.cmd "C:\Manga\Kapitel.cbz" -o ".\out\Kapitel"'
+    Write-Host 'Einrichtung erfolgreich. Oberflaeche: start.cmd. Kommandozeile: manga.cmd "C:\Manga\Kapitel.cbz" -o ".\out\Kapitel"'
 } finally {
     Pop-Location
 }

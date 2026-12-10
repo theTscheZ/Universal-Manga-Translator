@@ -11,6 +11,14 @@ from uuid import uuid4
 from .context import preserved_names
 
 
+
+def job_settings(**overrides):
+    defaults = {"source": "auto", "direction": "rtl", "translate_sfx": False,
+                "series": None, "chapter": None, "ollama_model": None,
+                "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
+                "node": None, "glossary": [], "context": []}
+    return {**defaults, **overrides}
+
 def default_queue():
     local = os.environ.get("LOCALAPPDATA") if os.name == "nt" else os.environ.get("XDG_DATA_HOME")
     directory = Path(local) if local else Path.home() / ".local" / "share"
@@ -77,6 +85,15 @@ class Queue:
                 german TEXT NOT NULL,
                 PRIMARY KEY (series, chapter, language, source)
             );
+            CREATE TABLE IF NOT EXISTS activity (
+                job INTEGER PRIMARY KEY REFERENCES jobs(id),
+                phase TEXT NOT NULL,
+                done INTEGER NOT NULL,
+                total INTEGER NOT NULL,
+                detail TEXT NOT NULL,
+                since INTEGER NOT NULL,
+                baseline INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS glossary (
                 series TEXT NOT NULL,
                 chapter INTEGER NOT NULL,
@@ -124,6 +141,21 @@ class Queue:
             SELECT COUNT(*) AS pages, COUNT(analysis) AS recognized, COUNT(result) AS rendered,
                    COUNT(error) AS errors FROM pages WHERE job=?
         """, (job,)).fetchone()
+
+    def activity(self, job):
+        return self.db.execute("SELECT * FROM activity WHERE job=?", (job,)).fetchone()
+
+    def update_activity(self, job, phase, done, total, detail=""):
+        with self.db:
+            self.db.execute("""
+                INSERT INTO activity VALUES (?, ?, ?, ?, ?, unixepoch(), ?)
+                ON CONFLICT(job) DO UPDATE SET phase=excluded.phase, done=excluded.done,
+                    total=excluded.total, detail=excluded.detail,
+                    since=CASE WHEN activity.phase=excluded.phase AND excluded.done>activity.done
+                               THEN activity.since ELSE excluded.since END,
+                    baseline=CASE WHEN activity.phase=excluded.phase AND excluded.done>activity.done
+                                  THEN activity.baseline ELSE excluded.baseline END
+            """, (job, phase, done, total, detail, done))
 
     def next(self, job=None):
         if job is not None:

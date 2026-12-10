@@ -15,3 +15,9 @@
 - Bei aktivierter Soundeffekt-Übersetzung können klar erkannte Effekte in sicher bearbeitbaren Regionen ersetzt werden. Freistehende Effekte und Effekte, bei denen die Zeichnung beschädigt werden könnte, bleiben im Original.
 - Beim Wiki-Import gilt die vom Nutzer gesetzte Kapitelgrenze für die ganze gespeicherte Einleitung. Deren Inhalt ist bei der Auswahl der Grenze zu berücksichtigen.
 - Die neue Warteschlange wurde unter Linux geprüft. Die Abnahme dieses Meilensteins unter Windows steht aus.
+
+## Windows-Oberfläche und MangaDex
+
+- Der Entwicklungsrechner blockierte Livezugriffe auf MangaDex und die Ollama-Registry. Suche, Kapitelauswahl, Download und Modelleinrichtung wurden mit simulierten API-Antworten geprüft. Ein Live-Test mit MangaDex und echte Qwen3-Inferenz stehen aus.
+- Die Oberfläche wurde unter Linux auf einem virtuellen Display getestet. Der Start über das Windows-Batchscript sowie der automatische WinGet-Lauf für Ollama stehen auf einem Windows-PC zur Abnahme an.
+- Extern verlinkte, nicht verfügbare und für die OCR noch nicht unterstützte Kapitelausgaben werden beim Import ausgelassen. Verfügbarkeit und Sprachvarianten kommen aus der öffentlichen MangaDex-API.

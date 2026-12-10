@@ -11,7 +11,7 @@ import img2pdf
 import pypdfium2 as pdfium
 from PIL import Image, ImageOps
 
-IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif"}
 MAX_PAGE_PIXELS = 28_000_000
 MAX_MEMBER_BYTES = 90 * 1024**2
 Image.MAX_IMAGE_PIXELS = MAX_PAGE_PIXELS

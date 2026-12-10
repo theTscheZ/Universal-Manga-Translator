@@ -20,3 +20,10 @@
 - Kapitel- und Seriengedächtnis, optionales Glossar sowie kapitelgebundene MediaWiki-Notizen.
 - Optionaler lokaler Ollama-Modus mit Kapitelkontext und kompakter Neuformulierung bei Platzmangel.
 - Optional übersetzbare Soundeffekte per `--translate-sfx`.
+
+## 0.3.0 · Meilenstein 3
+
+- Native, deutschsprachige Desktop-Oberfläche mit Startscript für Windows.
+- Offizielle MangaDex-Suche, Titel- und Kapitellinks, Cover, Sprachauswahl und Kapitelauswahl.
+- Direkte Übernahme verfügbarer deutscher Kapitel, lokale Dateiimporte und über die Warteschlange gespeicherte Downloads.
+- Integrierte Qwen3-Empfehlung sowie optionale Installation, Download und Test über lokales Ollama.

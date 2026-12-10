@@ -87,6 +87,8 @@ class Ollama:
                                                        ensure_ascii=False)},
             ],
         }
+        if self.model.rsplit("/", 1)[-1].lower().startswith("qwen3"):
+            request["think"] = False
         try:
             with self.client.open(Request(self.url, json.dumps(request).encode("utf-8"),
                                           {"Content-Type": "application/json"}), timeout=180) as response:

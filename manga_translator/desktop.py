@@ -1,0 +1,677 @@
+"""Native Windows interface for manga discovery, imports, and the chapter queue."""
+
+import io
+import os
+import queue
+import sqlite3
+import subprocess
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from PIL import Image, ImageTk
+
+from . import models
+from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
+from .providers import LANGUAGES
+
+
+BG = "#111723"
+PANEL = "#192233"
+FIELD = "#222e42"
+TEXT = "#f4f6fb"
+MUTED = "#a8b7cc"
+ACCENT = "#7de0be"
+ACTIVE = "#30445a"
+UI_FONT = "Segoe UI" if os.name == "nt" else "Helvetica"
+
+SOURCES = {"auto": "Automatisch", **{code: LANGUAGES[code] for code in ("en", "ja", "ko", "zh")}}
+
+
+def _styles(root):
+    root.configure(background=BG)
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", font=(UI_FONT, 10), background=BG, foreground=TEXT,
+                    troughcolor=FIELD, bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD)
+    style.configure("Panel.TFrame", background=PANEL)
+    style.configure("Sidebar.TFrame", background=PANEL)
+    style.configure("TLabel", background=BG, foreground=TEXT)
+    style.configure("Panel.TLabel", background=PANEL, foreground=TEXT)
+    style.configure("Muted.TLabel", foreground=MUTED)
+    style.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
+    style.configure("Title.TLabel", font=(UI_FONT, 25, "bold"))
+    style.configure("Brand.TLabel", background=PANEL, foreground=ACCENT, font=(UI_FONT, 16, "bold"))
+    style.configure("Section.TLabel", font=(UI_FONT, 13, "bold"))
+    style.configure("TButton", background=FIELD, foreground=TEXT, padding=(12, 8), borderwidth=0)
+    style.map("TButton", background=[("active", ACTIVE), ("disabled", PANEL)],
+              foreground=[("disabled", MUTED)])
+    style.configure("Accent.TButton", background=ACCENT, foreground=BG, font=(UI_FONT, 10, "bold"))
+    style.map("Accent.TButton", background=[("active", "#a3f2d8"), ("disabled", FIELD)],
+              foreground=[("disabled", MUTED)])
+    style.configure("Nav.TButton", background=PANEL, anchor="w", padding=(15, 11))
+    style.configure("Selected.Nav.TButton", background=ACTIVE, foreground=ACCENT)
+    style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=8)
+    style.configure("TCombobox", fieldbackground=FIELD, foreground=TEXT, arrowcolor=TEXT, padding=6)
+    style.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
+    style.configure("TCheckbutton", background=BG, foreground=TEXT, indicatorcolor=FIELD, padding=(0, 7))
+    style.map("TCheckbutton", background=[("active", BG)], indicatorcolor=[("selected", ACCENT)])
+    style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT,
+                    borderwidth=0, rowheight=32)
+    style.configure("Treeview.Heading", background=FIELD, foreground=MUTED, padding=7,
+                    font=(UI_FONT, 9, "bold"))
+    style.map("Treeview", background=[("selected", ACTIVE)], foreground=[("selected", TEXT)])
+    style.configure("Vertical.TScrollbar", background=FIELD, troughcolor=PANEL, arrowcolor=MUTED,
+                    borderwidth=0)
+    style.map("Vertical.TScrollbar", background=[("active", ACTIVE)])
+    style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
+    root.option_add("*TCombobox*Listbox.background", FIELD)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+
+
+def _tree(parent, columns, select="browse"):
+    frame = ttk.Frame(parent)
+    tree = ttk.Treeview(frame, columns=tuple(column[0] for column in columns),
+                        show="headings", selectmode=select)
+    for name, label, width, stretch in columns:
+        tree.heading(name, text=label, anchor="w")
+        tree.column(name, width=width, minwidth=min(width, 70), stretch=stretch)
+    scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=scroll.set)
+    tree.pack(side="left", fill="both", expand=True)
+    scroll.pack(side="right", fill="y")
+    return frame, tree
+
+
+def _set_rows(tree, rows):
+    selected = tree.selection()
+    identifiers = set()
+    for identifier, values in rows:
+        identifiers.add(identifier)
+        if tree.exists(identifier):
+            if tuple(map(str, tree.item(identifier, "values"))) != tuple(map(str, values)):
+                tree.item(identifier, values=values)
+        else:
+            tree.insert("", "end", iid=identifier, values=values)
+    for identifier in tree.get_children():
+        if identifier not in identifiers:
+            tree.delete(identifier)
+    selection = tuple(identifier for identifier in selected if identifier in identifiers)
+    if selection and selection != tree.selection():
+        tree.selection_set(selection)
+
+
+class Desktop:
+    def __init__(self, root, service=None):
+        self.root = root
+        self.service = service or DesktopService()
+        self.preferences = self.service.settings()
+        self.events = queue.SimpleQueue()
+        self.jobs = {}
+        self.manga = None
+        self.titles = {}
+        self.chapters = []
+        self.remote_generation = 0
+        self.status = tk.StringVar(value="Bereit")
+        self.tabs = {}
+        self.nav = {}
+        self.current_tab = ""
+        root.title("Universal Manga Translator")
+        root.geometry("1220x780")
+        root.minsize(910, 640)
+        _styles(root)
+        self._shell()
+        self._search_tab()
+        self._import_tab()
+        self._library_tab()
+        self._queue_tab()
+        self._settings_tab()
+        self.show("Entdecken")
+        self._refresh()
+        root.after(100, self._drain_events)
+
+    def _shell(self):
+        layout = ttk.Frame(self.root)
+        layout.pack(fill="both", expand=True)
+        layout.columnconfigure(1, weight=1)
+        layout.rowconfigure(0, weight=1)
+        sidebar = ttk.Frame(layout, style="Sidebar.TFrame", width=204)
+        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.grid_propagate(False)
+        sidebar.columnconfigure(0, weight=1)
+        ttk.Label(sidebar, text="Manga\nTranslator", style="Brand.TLabel", justify="left").grid(
+            row=0, column=0, sticky="w", padx=20, pady=(29, 32))
+        for index, name in enumerate(("Entdecken", "Dateiimport", "Bibliothek", "Warteschlange", "Einstellungen"), 1):
+            button = ttk.Button(sidebar, text=name, style="Nav.TButton", command=lambda name=name: self.show(name))
+            button.grid(row=index, column=0, sticky="ew", padx=10, pady=3)
+            self.nav[name] = button
+        self.body = ttk.Frame(layout, padding=(26, 23, 24, 8))
+        self.body.grid(row=0, column=1, sticky="nsew")
+        self.body.columnconfigure(0, weight=1)
+        self.body.rowconfigure(0, weight=1)
+        ttk.Label(self.body, textvariable=self.status, style="Muted.TLabel").grid(row=1, column=0,
+                                                                                 sticky="ew", pady=(11, 0))
+
+    def _tab(self, key, title, caption=None):
+        frame = ttk.Frame(self.body)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.tabs[key] = frame
+        ttk.Label(frame, text=title, style="Title.TLabel").pack(anchor="w", pady=(0, 5))
+        if caption:
+            ttk.Label(frame, text=caption, style="Muted.TLabel").pack(anchor="w", pady=(0, 18))
+        return frame
+
+    def show(self, key):
+        self.current_tab = key
+        self.tabs[key].tkraise()
+        for name, button in self.nav.items():
+            button.configure(style="Selected.Nav.TButton" if name == key else "Nav.TButton")
+
+    def _task(self, action, success, failure=None):
+        def work():
+            try:
+                result = action()
+            except Exception as error:
+                self.events.put((failure or self._error, str(error)))
+            else:
+                self.events.put((success, result))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drain_events(self):
+        try:
+            while True:
+                callback, value = self.events.get_nowait()
+                callback(value)
+        except queue.Empty:
+            pass
+        self.root.after(100, self._drain_events)
+
+    def _error(self, text):
+        self.status.set(text)
+        messagebox.showerror("Manga Translator", text, parent=self.root)
+
+    def _search_tab(self):
+        frame = self._tab("Entdecken", "Manga entdecken", "Suche nach einem Titel oder füge einen MangaDex-Link ein.")
+        query = ttk.Frame(frame)
+        query.pack(fill="x", pady=(0, 16))
+        self.query = tk.StringVar()
+        entry = ttk.Entry(query, textvariable=self.query)
+        entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        entry.bind("<Return>", lambda _: self._search())
+        ttk.Button(query, text="Suchen", style="Accent.TButton", command=self._search).pack(side="right")
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure(1, weight=3)
+        body.rowconfigure(0, weight=1)
+
+        results = ttk.Frame(body)
+        results.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        ttk.Label(results, text="Suchergebnisse", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        wrapped, self.title_tree = _tree(results, (("title", "Titel", 180, True),))
+        wrapped.pack(fill="both", expand=True)
+        self.title_tree.bind("<<TreeviewSelect>>", self._manga_selected)
+
+        detail = ttk.Frame(body)
+        detail.grid(row=0, column=1, sticky="nsew")
+        info = ttk.Frame(detail, style="Panel.TFrame", padding=(10, 9))
+        info.pack(fill="x", pady=(0, 10))
+        self.cover = ttk.Label(info, style="PanelMuted.TLabel")
+        self.cover.pack(side="left", padx=(0, 8))
+        words = ttk.Frame(info, style="Panel.TFrame")
+        words.pack(side="left", fill="both", expand=True)
+        self.series_title = tk.StringVar(value="MangaDex")
+        ttk.Label(words, textvariable=self.series_title, style="Panel.TLabel",
+                  font=(UI_FONT, 13, "bold"), wraplength=480).pack(anchor="w", pady=(0, 3))
+        self.description = tk.Text(words, height=4, width=28, wrap="word", borderwidth=0, highlightthickness=0,
+                                   bg=PANEL, fg=MUTED, font=(UI_FONT, 10))
+        self.description.pack(fill="x")
+        self._describe("Wähle einen Titel, um die verfügbaren Kapitel zu sehen.")
+
+        controls = ttk.Frame(detail)
+        controls.pack(fill="x", pady=(0, 8))
+        self.lang_filter = tk.StringVar(value="Alle Sprachen")
+        self.languages = ttk.Combobox(controls, textvariable=self.lang_filter, state="readonly", width=19,
+                                      values=("Alle Sprachen",))
+        self.languages.pack(side="left")
+        self.languages.bind("<<ComboboxSelected>>", lambda _: self._show_chapters())
+        ttk.Button(controls, text="Alle Kapitel laden", command=self._load_feed).pack(side="right")
+
+        wrapped, self.chapter_tree = _tree(detail, (("chapter", "Kapitel", 155, True),
+                                                       ("vol", "Band", 50, False),
+                                                       ("lang", "Sprache", 85, False),
+                                                       ("pages", "Seiten", 55, False),
+                                                       ("state", "Status", 76, False)), "extended")
+        actions = ttk.Frame(detail)
+        actions.pack(side="bottom", fill="x", pady=(8, 0))
+        pick = ttk.Frame(detail)
+        pick.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(pick, text="Alle", command=lambda: self._select("all")).pack(side="left")
+        ttk.Button(pick, text="Offene", command=lambda: self._select("missing")).pack(side="left", padx=(6, 8))
+        self.from_chapter = tk.StringVar()
+        self.to_chapter = tk.StringVar()
+        ttk.Entry(pick, textvariable=self.from_chapter, width=5).pack(side="left")
+        ttk.Label(pick, text="bis").pack(side="left", padx=4)
+        ttk.Entry(pick, textvariable=self.to_chapter, width=5).pack(side="left")
+        ttk.Button(pick, text="Bereich", command=lambda: self._select("range")).pack(side="left", padx=6)
+
+        self.remote_sfx = tk.BooleanVar()
+        ttk.Checkbutton(actions, text="Soundeffekte übersetzen", variable=self.remote_sfx).pack(side="left")
+        self.process_selection = ttk.Button(actions, text="Auswahl verarbeiten", style="Accent.TButton",
+                                            command=self._enqueue_online)
+        self.process_selection.pack(side="right")
+        wrapped.pack(fill="both", expand=True)
+
+    def _describe(self, description):
+        self.description.configure(state="normal")
+        self.description.delete("1.0", "end")
+        self.description.insert("1.0", description[:2500])
+        self.description.configure(state="disabled")
+
+    def _search(self):
+        query = self.query.get().strip()
+        if not query:
+            return
+        self.remote_generation += 1
+        generation = self.remote_generation
+        self.status.set("Frage MangaDex ab …")
+        self.manga = None
+        self.chapters = []
+        self.titles = {}
+        self.series_title.set("MangaDex")
+        self._describe("Suche läuft …")
+        self.cover.configure(image="")
+        _set_rows(self.title_tree, [])
+        self._show_chapters()
+        if "://" in query:
+            self._task(lambda: self.service.provider.resolve(query),
+                       lambda result: self._resolved(result) if generation == self.remote_generation else None,
+                       lambda error: self._remote_error(generation, error))
+        else:
+            self._task(lambda: self.service.provider.search(query),
+                       lambda titles: self._results(titles) if generation == self.remote_generation else None,
+                       lambda error: self._remote_error(generation, error))
+
+    def _remote_error(self, generation, error):
+        if generation == self.remote_generation:
+            self._describe(error)
+            self.status.set(error)
+
+    def _results(self, titles):
+        self.titles = {manga.id: manga for manga in titles}
+        _set_rows(self.title_tree, [(manga.id, (manga.title,)) for manga in titles])
+        self.status.set(f"{len(titles)} Titel gefunden")
+        if len(titles) == 1:
+            self.title_tree.selection_set(titles[0].id)
+        elif titles:
+            self._describe("Wähle einen Titel aus der Liste.")
+        else:
+            self._describe("Kein Titel gefunden.")
+
+    def _resolved(self, result):
+        manga, chapter = result
+        self._display_manga(manga, chapter)
+        self._results([manga])
+
+    def _manga_selected(self, _):
+        selected = self.title_tree.selection()
+        if selected and selected[0] in self.titles and (not self.manga or self.manga.id != selected[0]):
+            self._display_manga(self.titles[selected[0]], None)
+
+    def _display_manga(self, manga, chapter):
+        self.remote_generation += 1
+        generation = self.remote_generation
+        self.manga = manga
+        self.series_title.set(manga.title)
+        self._describe(manga.description or "Für diesen Titel ist keine Beschreibung verfügbar.")
+        self.cover.configure(image="")
+        self._task(lambda: self.service.cover(manga),
+                   lambda payload: self._show_cover(payload, generation),
+                   lambda _: None)
+        self._accept_feed([chapter] if chapter else [])
+        if chapter:
+            self.chapter_tree.selection_set(chapter.id)
+        else:
+            self._load_feed()
+
+    def _show_cover(self, payload, generation):
+        if payload and generation == self.remote_generation:
+            try:
+                with Image.open(io.BytesIO(payload)) as image:
+                    image.thumbnail((85, 110))
+                    self.cover_photo = ImageTk.PhotoImage(image)
+                self.cover.configure(image=self.cover_photo)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                self.cover.configure(image="")
+
+    def _load_feed(self):
+        if not self.manga:
+            return
+        manga = self.manga
+        generation = self.remote_generation
+        self.status.set("Lade Kapitel …")
+        self._task(lambda: self.service.provider.chapters(manga.id),
+                   lambda chapters: self._accept_feed(chapters) if generation == self.remote_generation else None,
+                   lambda error: self._remote_error(generation, error))
+
+    def _accept_feed(self, chapters):
+        self.chapters = chapters
+        languages = sorted({LANGUAGES.get(chapter.language, chapter.language) for chapter in chapters})
+        self.languages.configure(values=("Alle Sprachen", *languages))
+        self.lang_filter.set("Alle Sprachen")
+        self._show_chapters()
+        self.status.set(f"{len(chapters)} Kapitelausgaben")
+
+    def _visible(self):
+        selected = self.lang_filter.get()
+        return [chapter for chapter in self.chapters
+                if selected == "Alle Sprachen" or LANGUAGES.get(chapter.language, chapter.language) == selected]
+
+    def _show_chapters(self):
+        states = {job["options"].get("remote", {}).get("chapter"): job["status"]
+                  for job in self.jobs.values()}
+        _set_rows(self.chapter_tree, [(chapter.id, (chapter.label, chapter.volume or "–",
+                                                   LANGUAGES.get(chapter.language, chapter.language),
+                                                   chapter.pages if not chapter.external else "–",
+                                                   "Extern" if chapter.external else
+                                                   STATUSES.get(states.get(chapter.id), "")))
+                                     for chapter in self._visible()])
+
+    def _select(self, mode):
+        try:
+            chapters = self._visible()
+            if mode == "range":
+                chapters = chapter_range(chapters, self.from_chapter.get().strip(), self.to_chapter.get().strip())
+            known = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
+                     if job["status"] != "cancelled"}
+            known_labels = {job["options"].get("catalog", {}).get("chapter_number") for job in self.jobs.values()
+                            if self.manga and job["options"].get("catalog", {}).get("manga_id") == self.manga.id
+                            and job["status"] != "cancelled"}
+            preferred = self.preferences["preferred_language"]
+            grouped = {}
+            for chapter in chapters:
+                if not selectable(chapter, self.preferences["keep_german"]):
+                    continue
+                if mode == "missing" and (chapter.id in known or (chapter.number and chapter.number in known_labels)):
+                    continue
+                key = (chapter.volume, chapter.number) if chapter.number else chapter.id
+                grouped.setdefault(key, []).append(chapter)
+            best = [min(variants, key=lambda chapter: (
+                0 if chapter.language == "de" else 1 if chapter.language == preferred else
+                2 if chapter.language == "en" else 3, -chapter.pages
+            )) for variants in grouped.values()]
+            self.chapter_tree.selection_set([chapter.id for chapter in best])
+            self.status.set(f"{len(best)} Kapitel ausgewählt")
+        except ValueError as error:
+            self._error(str(error))
+
+    def _enqueue_online(self):
+        selection = set(self.chapter_tree.selection())
+        if not selection or not self.manga:
+            self.status.set("Wähle zuerst ein Kapitel aus.")
+            return
+        try:
+            ids, skipped = self.service.add_online(self.manga, [chapter for chapter in self.chapters
+                                                               if chapter.id in selection], self.remote_sfx.get())
+            self.status.set(f"{len(ids)} Kapitel eingereiht" + (f" · {len(skipped)} übersprungen" if skipped else ""))
+            if ids:
+                self.service.start_queue()
+                self.show("Warteschlange")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+
+    def _import_tab(self):
+        frame = self._tab("Dateiimport", "Lokales Kapitel importieren", "Wähle ein CBZ, ZIP, PDF, Bild oder einen Seitenordner.")
+        self.import_path = tk.StringVar()
+        self.import_title = tk.StringVar()
+        self.import_source = tk.StringVar(value="Automatisch")
+        self.local_sfx = tk.BooleanVar()
+
+        ttk.Label(frame, text="Datei oder Ordner").pack(anchor="w", pady=(5, 6))
+        path = ttk.Frame(frame)
+        path.pack(fill="x", pady=(0, 18))
+        ttk.Entry(path, textvariable=self.import_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(path, text="Datei wählen", command=lambda: self._browse_import(False)).pack(side="left", padx=(0, 6))
+        ttk.Button(path, text="Ordner wählen", command=lambda: self._browse_import(True)).pack(side="left")
+        ttk.Label(frame, text="Titel in der Bibliothek").pack(anchor="w", pady=(0, 6))
+        ttk.Entry(frame, textvariable=self.import_title, width=46).pack(anchor="w", pady=(0, 18))
+        ttk.Label(frame, text="Ausgangssprache").pack(anchor="w", pady=(0, 6))
+        ttk.Combobox(frame, textvariable=self.import_source, values=tuple(SOURCES.values()),
+                     state="readonly", width=26).pack(anchor="w", pady=(0, 10))
+        ttk.Checkbutton(frame, text="Soundeffekte übersetzen", variable=self.local_sfx).pack(anchor="w")
+        ttk.Button(frame, text="Importieren und verarbeiten", style="Accent.TButton",
+                   command=self._enqueue_import).pack(anchor="w", pady=12)
+
+    def _browse_import(self, directory):
+        path = (filedialog.askdirectory(parent=self.root) if directory else
+                filedialog.askopenfilename(parent=self.root, filetypes=[("Manga-Dateien", "*.cbz *.zip *.pdf *.png *.jpg *.jpeg *.webp *.gif"), ("Alle Dateien", "*")]))
+        if path:
+            self.import_path.set(path)
+            self.import_title.set(Path(path).stem)
+
+    def _enqueue_import(self):
+        path = self.import_path.get().strip()
+        if not path:
+            self.status.set("Wähle zuerst eine Datei oder einen Ordner.")
+            return
+        source = next(code for code, label in SOURCES.items() if label == self.import_source.get())
+        try:
+            identifier = self.service.add_local(path, self.import_title.get().strip() or Path(path).stem,
+                                                source, self.local_sfx.get())
+            self.service.start_queue()
+            self.status.set(f"Auftrag {identifier} eingereiht.")
+            self.show("Warteschlange")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+
+    def _library_tab(self):
+        frame = self._tab("Bibliothek", "Bibliothek", "Deine fertigen Kapitel und PDFs.")
+        wrapped, self.library_tree = _tree(frame, (("title", "Manga", 230, True),
+                                                      ("chapter", "Kapitel", 230, True),
+                                                      ("src", "Quelle", 90, False),
+                                                      ("status", "Status", 140, False)))
+        wrapped.pack(fill="both", expand=True)
+        self.library_tree.bind("<Double-1>", lambda _: self._open_library("manga.de.pdf"))
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(9, 0))
+        ttk.Button(actions, text="PDF öffnen", style="Accent.TButton",
+                   command=lambda: self._open_library("manga.de.pdf")).pack(side="left")
+        ttk.Button(actions, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left", padx=6)
+        ttk.Button(actions, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
+
+    def _open_library(self, item):
+        selection = self.library_tree.selection()
+        if selection and int(selection[0]) in self.jobs:
+            self._open(Path(self.jobs[int(selection[0])]["output"]) / item)
+
+    def _open(self, location):
+        try:
+            if not location.exists():
+                raise ValueError(f"Datei oder Ordner fehlt: {location}")
+            if os.name == "nt":
+                os.startfile(location)
+            else:
+                subprocess.Popen(["xdg-open", str(location)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+
+    def _queue_tab(self):
+        frame = self._tab("Warteschlange", "Warteschlange", "Aktive Aufträge und gespeicherter Fortschritt.")
+        wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
+                                                  ("status", "Status", 145, False),
+                                                  ("step", "Verarbeitung", 220, True)))
+        wrapped.pack(fill="both", expand=True)
+        self.queue_tree.bind("<<TreeviewSelect>>", lambda _: self._queue_detail())
+        self.queue_detail = tk.StringVar(value="")
+        ttk.Label(frame, textvariable=self.queue_detail, style="Muted.TLabel", wraplength=800).pack(
+            anchor="w", pady=(9, 3))
+        self.bar = ttk.Progressbar(frame, mode="determinate", maximum=100)
+        self.bar.pack(fill="x", pady=(3, 10))
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Starten", style="Accent.TButton", command=self._start_queue).pack(side="left")
+        for action, label in (("pause", "Pause"), ("resume", "Fortsetzen"), ("cancel", "Abbrechen")):
+            ttk.Button(actions, text=label, command=lambda action=action: self._change(action)).pack(side="left", padx=(6, 0))
+        ttk.Button(actions, text="Protokoll", command=lambda: self._open(self.service.log)).pack(side="right")
+
+    def _queue_detail(self):
+        selection = self.queue_tree.selection()
+        job = self.jobs.get(int(selection[0])) if selection else None
+        if not job:
+            job = next((item for item in self.jobs.values() if item["status"] == "running"), None)
+        if not job:
+            self.queue_detail.set("")
+            self.bar.configure(value=0)
+            return
+        step = job["activity"]
+        detail = job["error"] or (progress_text(step) if job["status"] == "running" else STATUSES[job["status"]])
+        self.queue_detail.set(detail)
+        value = (100 if job["status"] in FINISHED else
+                 100 * step["done"] / step["total"] if step and step["total"] else 0)
+        self.bar.configure(value=value)
+
+    def _start_queue(self):
+        try:
+            self.service.start_queue()
+            self.status.set("Warteschlange gestartet.")
+        except OSError as error:
+            self._error(str(error))
+
+    def _change(self, action):
+        selected = self.queue_tree.selection()
+        if selected:
+            try:
+                self.service.change(int(selected[0]), action)
+                if action == "resume":
+                    self.service.start_queue()
+            except (OSError, ValueError, sqlite3.Error) as error:
+                self._error(str(error))
+
+    def _refresh(self):
+        try:
+            self.jobs = {job["id"]: job for job in self.service.jobs()}
+            if self.current_tab == "Entdecken" and self.manga:
+                self._show_chapters()
+            rows, books = [], []
+            for identifier, job in self.jobs.items():
+                catalog = job["options"].get("catalog") or {}
+                manga = catalog.get("manga") or Path(job["source"]).stem
+                chapter = catalog.get("chapter") or ""
+                title = f"{manga} · {chapter}" if chapter else manga
+                progress = job["progress"]
+                detail = (progress_text(job["activity"]) if job["status"] == "running" else
+                          f"{progress['rendered']}/{progress['pages']} Seiten" if progress["pages"] else "")
+                rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
+                if job["status"] in FINISHED and (Path(job["output"]) / "manga.de.pdf").is_file():
+                    provider = catalog.get("provider")
+                    books.append((str(identifier), (manga, chapter or "Lokal",
+                                                     "MangaDex" if provider == "mangadex" else "Lokal",
+                                                     STATUSES[job["status"]])))
+            _set_rows(self.queue_tree, rows)
+            _set_rows(self.library_tree, books)
+            self._queue_detail()
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self.status.set(f"Warteschlange: {error}")
+        self.root.after(1100, self._refresh)
+
+    def _settings_tab(self):
+        frame = self._tab("Einstellungen", "Einstellungen", "Bibliothek, Ausgangssprache und lokales Übersetzungsmodell.")
+        self.library_path = tk.StringVar(value=self.preferences["library"])
+        self.german = tk.BooleanVar(value=self.preferences["keep_german"])
+        langs = {code: LANGUAGES[code] for code in ("en", "ja", "ko", "zh")}
+        self.preferred_lang = tk.StringVar(value=langs.get(self.preferences["preferred_language"], "Englisch"))
+        ttk.Label(frame, text="Bibliotheksordner", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
+        location = ttk.Frame(frame)
+        location.pack(fill="x", pady=(0, 17))
+        ttk.Entry(location, textvariable=self.library_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(location, text="Ändern", command=self._browse_library).pack(side="right")
+        ttk.Label(frame, text="Bevorzugte MangaDex-Sprache").pack(anchor="w", pady=(0, 6))
+        ttk.Combobox(frame, textvariable=self.preferred_lang, state="readonly", values=tuple(langs.values()),
+                     width=24).pack(anchor="w")
+        ttk.Checkbutton(frame, text="Vorhandene deutsche Kapitel direkt übernehmen", variable=self.german).pack(
+            anchor="w", pady=(3, 16))
+
+        ttk.Label(frame, text="Lokales Übersetzungsmodell", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
+        self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
+        line = ttk.Frame(frame)
+        line.pack(fill="x", pady=(0, 8))
+        ttk.Combobox(line, textvariable=self.model, values=("Bergamot", *models.MODEL_SIZES),
+                     width=25).pack(side="left", padx=(0, 10))
+        self.model_install = ttk.Button(line, text="Modell einrichten", command=self._install_model)
+        self.model_install.pack(side="left", padx=(0, 6))
+        ttk.Button(line, text="Modell testen", command=self._test_model).pack(side="left")
+        recommended = models.recommend(models.memory_gib())
+        self.model_hint = tk.StringVar(value=(
+            f"Empfehlung für diesen PC · {recommended} · {models.MODEL_SIZES[recommended]} Download"
+            if recommended else "Empfehlung für diesen PC · Bergamot"
+        ))
+        ttk.Label(frame, textvariable=self.model_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        if recommended:
+            ttk.Button(frame, text="Empfehlung auswählen", command=lambda: self.model.set(recommended)).pack(
+                anchor="w", pady=(9, 4))
+        ttk.Button(frame, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(
+            anchor="w", pady=(13, 0))
+
+    def _browse_library(self):
+        path = filedialog.askdirectory(parent=self.root)
+        if path:
+            self.library_path.set(path)
+
+    def _selected_model(self):
+        value = self.model.get().strip()
+        return "" if value == "Bergamot" else value
+
+    def _save_settings(self):
+        try:
+            library = self.library_path.get().strip()
+            if not library:
+                raise ValueError("Bitte einen Bibliotheksordner wählen.")
+            language = next((code for code, label in LANGUAGES.items() if label == self.preferred_lang.get()), "en")
+            self.preferences = self.service.save({"library": library, "model": self._selected_model(),
+                                                  "keep_german": self.german.get(), "preferred_language": language})
+            self.status.set("Einstellungen für neue Aufträge gespeichert.")
+        except (OSError, ValueError) as error:
+            self._error(str(error))
+
+    def _install_model(self):
+        model = self._selected_model()
+        if not model:
+            self.model_hint.set("Bergamot wird bereits mit dem Projekt eingerichtet.")
+            return
+        self.model_install.configure(state="disabled")
+        self.model_hint.set("Richte das lokale Modell ein …")
+
+        def finished(_):
+            self.model_install.configure(state="normal")
+            self.model.set(model)
+            self._save_settings()
+            self.model_hint.set(f"{model} ist installiert und für neue Aufträge ausgewählt.")
+
+        def failed(error):
+            self.model_install.configure(state="normal")
+            self._error(error)
+
+        def progress(text):
+            self.events.put((self.model_hint.set, text))
+
+        self._task(lambda: models.pull(model, progress), finished, failed)
+
+    def _test_model(self):
+        model = self._selected_model()
+        if not model:
+            self.model_hint.set("Bergamot wird beim Windows-Setup mit einer Testübersetzung geprüft.")
+            return
+        self.model_hint.set(f"Teste {model} lokal …")
+        self._task(lambda: models.test_model(model), lambda translation: self.model_hint.set(f"Test · {translation}"))
+
+
+def main():
+    root = tk.Tk()
+    Desktop(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

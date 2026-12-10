@@ -15,3 +15,9 @@ Eine lokale SQLite-Datenbank speichert Aufträge, Eingabefingerabdruck, Einstell
 Ein Kapitel durchläuft zuerst die Texterkennung und anschließend Übersetzung und Satz. Die OCR-Daten und fertigen PNGs überleben Prozessabbrüche. Beschädigte Einzelbilder und andere Seitenfehler werden erneut versucht und anschließend erfasst. Der Export erscheint erst, wenn alle Seiten ein Ergebnis haben. Unterbrechungen während der Veröffentlichung lassen sich über die Auftragskennung im Bericht wiederaufnehmen.
 
 Die Bergamot-Engine bleibt lokal und nutzt ein Gedächtnis für identische Dialoge sowie das Glossar. Ollama erhält zusätzlich begrenzte Ausschnitte des Kapiteltexts, passende frühere Dialoge, Begriffe und kapitelgebundene Notizen. Wiki-Quellen werden nur beim ausdrücklichen Import abgerufen. Der Lauf verwendet eine eingefrorene Kopie der Notizen und ignoriert Einträge jenseits der Kapitelgrenze.
+
+## Windows-Oberfläche und Manga-Provider
+
+Die native Tk-Oberfläche verwendet dieselbe SQLite-Warteschlange wie die CLI. Netzwerk und Modelleinrichtung laufen außerhalb des UI-Threads. Der vorhandene Worker verarbeitet Aufträge separat. Die Oberfläche liest Status, Phase, Seitenzahl und die aus der laufenden Phase abgeleitete Schätzung aus der Datenbank.
+
+Der Provider bietet Suche, Linkauflösung, Kapitellisten, Cover und Downloads an. MangaDex verwendet seine öffentliche API und die offiziellen At-Home-Adressen. Bereits abgelegte Seiten bleiben bei Unterbrechungen erhalten. Nach vollständigem Download verarbeitet die bestehende Kapitelpipeline denselben lokalen Bildordner wie bei einem Dateiimport. Katalogmetadaten bleiben im Auftragsbericht und in der Bibliothek erhalten. Deutschsprachige Kapitel können ohne OCR und Bildbearbeitung als PDF eingebettet werden.

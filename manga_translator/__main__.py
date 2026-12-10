@@ -10,7 +10,7 @@ from pathlib import Path
 from . import ocr
 from .chapter import PROCESS_ERRORS, process
 from .context import read_entries
-from .jobs import Queue, default_queue, worker_lock
+from .jobs import Queue, default_queue, job_settings, worker_lock
 from .wiki import wiki_command
 
 
@@ -79,8 +79,8 @@ def _add(queue, args, reuse=False):
         raise ValueError("--context benötigt --ollama-model.")
     if args.chapter is not None and args.chapter < 0:
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
-    settings = {key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "series",
-                                                   "chapter", "ollama_model", "ollama_url", "tesseract", "node")}
+    settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "series",
+                                                                   "chapter", "ollama_model", "ollama_url", "tesseract", "node")})
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"))
     return queue.add(args.input.resolve(strict=True), args.output.resolve(), settings, reuse=reuse)
