@@ -204,11 +204,13 @@ def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Read
     ink_is_tall = np.ptp(y) > np.ptp(x) * 1.15
     results = []
     languages = OCR_PROFILES if source == "auto" else [source]
+    small_outline = region.extra_outline and min(np.ptp(x), np.ptp(y)) < 22
     for language in languages:
+        retry_english = adaptive and language == "en" and max(cropped.shape) <= 500
+        retry_confidence = 83 if retry_english else 67
         for profile in OCR_PROFILES[language]:
             result = _recognize(binary, tesseract, data, profile, language, 6)
-            if region.extra_outline and min(np.ptp(x), np.ptp(y)) < 22 and (
-                    result is None or result.confidence < 67):
+            if (small_outline or retry_english) and (result is None or result.confidence < retry_confidence):
                 alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=2)
                 if alternative and (result is None or alternative.confidence > result.confidence):
                     result = alternative

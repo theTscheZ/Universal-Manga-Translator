@@ -4,10 +4,12 @@ import shutil
 import unittest
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from manga_translator.detector import model_path
 from manga_translator.page import recognize
+from manga_translator.render import _nearby_letters
 from scripts.make_demo import FONT_DIR
 
 
@@ -33,6 +35,20 @@ def sample():
 
 
 class DetectionTests(unittest.TestCase):
+    def test_adjacent_letters_are_recovered_without_touching_the_outline(self):
+        ink = np.zeros((32, 40), dtype=bool)
+        ink[12:20, 7:10] = True
+        raw = ink.copy()
+        raw[12:20, 13:15] = True  # Adjacent letter outside the OCR box.
+        raw[12:20, 26:29] = True  # Distant ink.
+        raw[12:20, 1:4] = True  # Component touches the edge exclusion.
+        interior = np.zeros_like(ink)
+        interior[2:-2, 2:-2] = True
+
+        expected = ink.copy()
+        expected[12:20, 13:15] = True
+        np.testing.assert_array_equal(_nearby_letters(raw, ink, interior, 8, False), expected)
+
     def recognize(self, *, extended, comic=False):
         result = recognize(sample(), "en", True, shutil.which("tesseract"), ASSETS, False,
                            extended=extended, comic_detector=comic)

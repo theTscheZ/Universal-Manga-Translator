@@ -1,5 +1,10 @@
 # Changelog
 
+## Beelzebub-Stichprobe
+
+- Die adaptive englische Texterkennung liest schwache Ergebnisse in kleinen Ausschnitten erneut in doppelter Größe.
+- In geschlossenen Sprechblasen kann die Textentfernung näher an den Rand reichen. Benachbarte, von der OCR ausgelassene Buchstaben werden nur innerhalb der sicheren Blasenfläche entfernt.
+
 ## Windows-Einrichtung
 
 - Doppelklick-Setup mit WinGet für fehlende Laufzeiten, projektlokaler Installation und automatischem OCR-, Übersetzungs- und PDF-Test.

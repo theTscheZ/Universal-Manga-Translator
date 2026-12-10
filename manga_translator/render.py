@@ -98,6 +98,26 @@ def _layout(text, safe_region, path, max_size):
     return None
 
 
+def _nearby_letters(raw, ink, interior, glyph_size, vertical):
+    # OCR word boxes may miss a letter or a short line. Recover adjacent
+    # glyph-sized components only when entirely inside the known bubble.
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
+    reach = max(4, round(glyph_size * .85))
+    search = cv2.dilate(ink.astype(np.uint8), cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))) > 0
+    nearby = np.unique(labels[search & raw])
+    unsafe = set(np.unique(labels[raw & ~interior]))
+    out = ink.copy()
+    for index in nearby:
+        if index in unsafe:
+            continue
+        x, y, w, h, area = stats[index]
+        width, height = (h, w) if vertical else (w, h)
+        if area >= 3 and width <= 3 * glyph_size and height <= 1.65 * glyph_size:
+            out[y:y+h, x:x+w] |= labels[y:y+h, x:x+w] == index
+    return out
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
@@ -120,8 +140,16 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155):
     if layout is None:
         return "text_passt_nicht", style, None
 
+    # Typesetting needs a visual margin. Erasing recognised letters can go closer
+    # to a known bubble boundary without erasing its outline.
+    erase_area = safe
+    if not region.detected_text:
+        outline_margin = np.ones((5, 5), np.uint8)
+        erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        raw = (grayscale < threshold) & (region.mask > 0)
+        ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
     erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    erase &= safe > 0
+    erase &= erase_area > 0
     if np.any(ink & ~erase):
         return "tinte_am_rand", style, None
     background = source[(safe > 0) & ~erase & (grayscale >= threshold)]
