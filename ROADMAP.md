@@ -32,3 +32,8 @@ Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollstä
 ## Qualitätsrunde vor dem Android-Reader
 
 PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Die Texterkennung wurde mit einer zusätzlichen lokalen Option für schwierige Seiten erweitert. Der nächste Qualitätstest verwendet ein repräsentatives Kapitel und misst erkannte Dialoge, OCR-Fehler und die Übersetzung mit Qwen getrennt. Anschließend folgt der Android-Reader aus Meilenstein 4.
+
+## Windows-Veröffentlichung
+
+- Die fertige Windows-Version enthält eine eigene `MangaTranslator.exe` mit stabilem Installationspfad. Die Oberfläche läuft im eigenen Prozess, damit Logitech G HUB ihr ein separates Profil zuordnen kann.
+- Zur Abnahme unter Windows gehören der Start per Doppelklick sowie die Profilumschaltung und ein Maus-Bind wie `Strg+V` in G HUB.
