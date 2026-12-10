@@ -50,10 +50,31 @@ class AppServer:
         self.directory = None
         self.messages = queue.Queue()
         self.pending = []
+        self.reader = None
         self.request_id = 0
 
     def __enter__(self):
+        try:
+            config = self._start()
+            enabled = self._enabled_servers(config)
+            if enabled:
+                self.__exit__()
+                config = self._start(enabled)
+                if self._enabled_servers(config):
+                    raise ProviderUnavailable("Codex erzwingt aktive MCP-Server. Der Übersetzungsmodus konnte sie nicht deaktivieren.")
+            return self
+        except BaseException:
+            self.__exit__()
+            raise
+
+    @staticmethod
+    def _enabled_servers(config):
+        return [name for name, server in (config.get("mcp_servers") or {}).items() if server.get("enabled", True)]
+
+    def _start(self, disabled=()):
         executable = _executable()
+        self.messages = queue.Queue()
+        self.pending.clear()
         env = {key: value for key, value in os.environ.items()
                if key.upper() not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
                                       "CODEX_CHATGPT_BASE_URL", "CHATGPT_BASE_URL"}}
@@ -63,12 +84,14 @@ class AppServer:
                 [executable, "app-server", "-c", 'forced_login_method="chatgpt"',
                  "-c", 'model_provider="openai"', "-c", 'web_search="disabled"',
                  "-c", "features.shell_tool=false", "-c", "features.apps=false",
-                 "-c", "features.plugins=false", "-c", "mcp_servers={}"],
+                 "-c", "features.plugins=false",
+                 *(arg for name in disabled for arg in ("-c", f"mcp_servers.{json.dumps(name)}.enabled=false"))],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="utf-8", cwd=self.directory.name, env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-            threading.Thread(target=self._read, daemon=True).start()
+            self.reader = threading.Thread(target=self._read, daemon=True)
+            self.reader.start()
             self.call("initialize", {"clientInfo": {"name": "universal-manga-translator",
                                                     "version": "0.1.0"}})
             self._send({"method": "initialized"})
@@ -80,9 +103,7 @@ class AppServer:
                     or config.get("model_provider") != "openai"
                     or config.get("forced_login_method") != "chatgpt"):
                 raise ProviderUnavailable("Die aktive Codex-Konfiguration bestätigt den offiziellen ChatGPT-Anbieter nicht.")
-            if any(server.get("enabled", True) for server in (config.get("mcp_servers") or {}).values()):
-                raise ProviderUnavailable("Aktive Codex-MCP-Server verhindern den Nur-Übersetzungsmodus.")
-            return self
+            return config
         except BaseException:
             self.__exit__()
             raise
@@ -96,7 +117,10 @@ class AppServer:
                 except subprocess.TimeoutExpired:
                     self.process.kill()
                     self.process.wait()
+                if self.reader:
+                    self.reader.join()
                 self.process.stdout.close()
+                self.process = None
         finally:
             if self.directory:
                 self.directory.cleanup()

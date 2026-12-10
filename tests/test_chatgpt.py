@@ -30,6 +30,8 @@ for line in sys.stdin:
         result = {}
     elif method == 'config/read':
         result = {'config': {'model_provider': 'openai', 'forced_login_method': 'chatgpt'}}
+        if mode in ('mcp', 'mcp-disabled'):
+            result['config']['mcp_servers'] = {'existing-tool': {'enabled': mode == 'mcp'}}
     elif method == 'account/read':
         result = {'account': {'type': 'chatgpt'} if logged_in else None}
     elif method == 'account/login/start':
@@ -86,7 +88,9 @@ class ChatGPTTests(unittest.TestCase):
 
         def start(args, **kwargs):
             if args[1:2] == ["app-server"]:
-                args = [sys.executable, "-u", str(self.server), mode]
+                overridden = 'mcp_servers."existing-tool".enabled=false' in args
+                server_mode = "mcp-disabled" if mode == "mcp" and overridden else mode
+                args = [sys.executable, "-u", str(self.server), server_mode]
             return popen(args, **kwargs)
 
         executable = patch.object(chatgpt, "_executable", return_value="codex")
@@ -98,6 +102,10 @@ class ChatGPTTests(unittest.TestCase):
         with self.launch("login"), patch.object(chatgpt.webbrowser, "open", return_value=True) as browser:
             chatgpt.sign_in()
         browser.assert_called_once_with("https://auth.openai.com/test")
+
+    def test_existing_mcp_is_disabled_for_this_process(self):
+        with self.launch("mcp"), chatgpt.AppServer() as server:
+            self.assertEqual(server.account()["type"], "chatgpt")
 
     def test_extra_credits_abort_before_inference(self):
         with self.launch("paid"):
