@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param()
+param([switch]$SkipBergamot)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -146,13 +146,16 @@ try {
         Invoke-Checked 'Erstelle die Projektumgebung.' $python @('-m', 'venv', $venv)
     }
 
-    $node = Find-Node
-    if (!$node) {
-        Install-WinGetPackage 'OpenJS.NodeJS.LTS' -Options @('--architecture', 'x64')
+    $node = $null
+    if (!$SkipBergamot) {
         $node = Find-Node
-    }
-    if (!$node) {
-        throw 'Node.js ab Version 20 und npm.cmd wurden nicht gefunden.'
+        if (!$node) {
+            Install-WinGetPackage 'OpenJS.NodeJS.LTS' -Options @('--architecture', 'x64')
+            $node = Find-Node
+        }
+        if (!$node) {
+            throw 'Node.js ab Version 20 und npm.cmd wurden nicht gefunden.'
+        }
     }
 
     $tesseract = Find-Tesseract
@@ -164,14 +167,18 @@ try {
         throw 'Tesseract 5 wurde nach der Installation nicht gefunden.'
     }
 
-    $nodeDirectory = Split-Path -Parent $node
-    $env:Path = "$nodeDirectory;$env:Path"
-    $npm = Join-Path $nodeDirectory 'npm.cmd'
     Invoke-Checked 'Installiere Python-Pakete.' $venvPython @('-m', 'pip', 'install', '--only-binary=:all:', '-r', 'requirements.txt')
-    Invoke-Checked 'Installiere die Uebersetzungsmodelle.' $npm @('ci', '--ignore-scripts', '--no-audit', '--no-fund')
     Invoke-Checked 'Pruefe Windows-Oberflaeche.' $venvPython @('-c', 'import tkinter')
-    Invoke-Checked 'Lade Tesseract-Sprachprofile, WASM und Schriften.' $venvPython @('scripts/setup_assets.py')
-    Invoke-Checked 'Pruefe OCR, Uebersetzung und PDF-Export.' $venvPython @('scripts/smoke_test.py', '--node', $node, '--tesseract', $tesseract)
+    if ($SkipBergamot) {
+        Invoke-Checked 'Lade Tesseract-Sprachprofile und Schriften.' $venvPython @('scripts/setup_assets.py', '--skip-bergamot')
+    } else {
+        $nodeDirectory = Split-Path -Parent $node
+        $env:Path = "$nodeDirectory;$env:Path"
+        $npm = Join-Path $nodeDirectory 'npm.cmd'
+        Invoke-Checked 'Installiere die Uebersetzungsmodelle.' $npm @('ci', '--ignore-scripts', '--no-audit', '--no-fund')
+        Invoke-Checked 'Lade Tesseract-Sprachprofile, WASM und Schriften.' $venvPython @('scripts/setup_assets.py')
+        Invoke-Checked 'Pruefe OCR, Uebersetzung und PDF-Export.' $venvPython @('scripts/smoke_test.py', '--node', $node, '--tesseract', $tesseract)
+    }
 
     $settings = @{ node = $node; tesseract = $tesseract } | ConvertTo-Json
     $settingsPath = Join-Path $root '.assets\windows-tools.json'

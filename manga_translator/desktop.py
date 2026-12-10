@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import detector, models
+from . import chatgpt, detector, models
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .profile_dialog import ProfileDialog
@@ -643,15 +643,22 @@ class Desktop:
         ttk.Checkbutton(frame, text="Einzelne Seitenbilder zusätzlich zum PDF behalten",
                         variable=self.keep_pages).pack(anchor="w", pady=(0, 12))
 
-        ttk.Label(frame, text="Lokales Übersetzungsmodell", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
+        ttk.Label(frame, text="Übersetzungsmodell", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
         self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
         line = ttk.Frame(frame)
         line.pack(fill="x", pady=(0, 8))
-        ttk.Combobox(line, textvariable=self.model, values=("Bergamot", *models.MODEL_SIZES),
+        ttk.Combobox(line, textvariable=self.model, values=(chatgpt.LABEL, "Bergamot", *models.MODEL_SIZES),
                      width=25).pack(side="left", padx=(0, 10))
         self.model_install = ttk.Button(line, text="Modell einrichten", command=self._install_model)
         self.model_install.pack(side="left", padx=(0, 6))
         ttk.Button(line, text="Modell testen", command=self._test_model).pack(side="left")
+        cloud = ttk.Frame(frame)
+        cloud.pack(fill="x", pady=(0, 8))
+        ttk.Label(cloud, text="ChatGPT-Modell").pack(side="left")
+        self.chatgpt_model = tk.StringVar(value=self.preferences["chatgpt_model"])
+        ttk.Entry(cloud, textvariable=self.chatgpt_model, width=19).pack(side="left", padx=8)
+        self.chatgpt_login = ttk.Button(cloud, text="Mit ChatGPT anmelden", command=self._sign_in_chatgpt)
+        self.chatgpt_login.pack(side="left")
         recommended = models.recommend(models.memory_gib())
         self.model_hint = tk.StringVar(value=(
             f"Empfehlung für diesen PC · {recommended} · {models.MODEL_SIZES[recommended]} Download"
@@ -687,6 +694,7 @@ class Desktop:
                 raise ValueError("Bitte einen Bibliotheksordner wählen.")
             language = next((code for code, label in LANGUAGES.items() if label == self.preferred_lang.get()), "en")
             self.preferences = self.service.save({"library": library, "model": self._selected_model(),
+                                                  "chatgpt_model": self.chatgpt_model.get(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.comic_detector.get()})
@@ -694,8 +702,30 @@ class Desktop:
         except (OSError, ValueError) as error:
             self._error(str(error))
 
+    def _sign_in_chatgpt(self):
+        self.chatgpt_login.configure(state="disabled")
+        self.model_install.configure(state="disabled")
+        self.model_hint.set("Warte auf die Anmeldung im Browser …")
+
+        def finished(_):
+            self.chatgpt_login.configure(state="normal")
+            self.model_install.configure(state="normal")
+            self.model.set(chatgpt.LABEL)
+            self._save_settings()
+            self.model_hint.set("Mit ChatGPT verbunden · enthaltenes Work-/Codex-Kontingent")
+
+        def failed(message):
+            self.chatgpt_login.configure(state="normal")
+            self.model_install.configure(state="normal")
+            self.model_hint.set(message)
+
+        self._task(chatgpt.sign_in, finished, failed)
+
     def _install_model(self):
         model = self._selected_model()
+        if model == chatgpt.LABEL:
+            self._sign_in_chatgpt()
+            return
         if not model:
             self.model_hint.set("Bergamot wird bereits mit dem Projekt eingerichtet.")
             return
@@ -741,8 +771,14 @@ class Desktop:
         if not model:
             self.model_hint.set("Bergamot wird beim Windows-Setup mit einer Testübersetzung geprüft.")
             return
-        self.model_hint.set(f"Teste {model} lokal …")
-        self._task(lambda: models.test_model(model), lambda translation: self.model_hint.set(f"Test · {translation}"))
+        if model == chatgpt.LABEL:
+            name = self.chatgpt_model.get().strip() or chatgpt.DEFAULT_MODEL
+            self.model_hint.set(f"Teste ChatGPT · {name} …")
+            action = lambda: chatgpt.test_model(name)
+        else:
+            self.model_hint.set(f"Teste {model} lokal …")
+            action = lambda: models.test_model(model)
+        self._task(action, lambda translation: self.model_hint.set(f"Test · {translation}"), self.model_hint.set)
 
 
 def main():

@@ -65,24 +65,20 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-class Ollama:
-    def __init__(self, base, model):
-        url = urlsplit(base)
-        if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1", "localhost"}
-                or url.username or url.password or url.path not in {"", "/"} or url.query or url.fragment):
-            raise ValueError("Die Ollama-Adresse muss eine lokale HTTP-Adresse sein.")
-        self.url = base.rstrip("/") + "/api/chat"
-        self.model = model
-        self.client = build_opener(ProxyHandler({}), _NoRedirect())
+class ProviderUnavailable(RuntimeError):
+    """An explicitly selected provider cannot be used for this job."""
 
+
+class ContextualTranslator:
     def review_dialogue(self, language, context):
         indices = context["translate_indices"]
         fields = {"index": {"type": "integer"}, "source": {"type": "string"},
                   "continues_previous": {"type": "boolean"}, "uncertain": {"type": "boolean"}}
         schema = {
             "type": "object",
+            "additionalProperties": False,
             "properties": {"bubbles": {"type": "array", "minItems": len(indices), "maxItems": len(indices),
-                                      "items": {"type": "object", "properties": fields,
+                                      "items": {"type": "object", "additionalProperties": False, "properties": fields,
                                                 "required": list(fields)}}},
             "required": ["bubbles"],
         }
@@ -102,12 +98,13 @@ class Ollama:
                 and isinstance(item.get("source"), str) and item["source"].strip()
                 and type(item.get("continues_previous")) is bool and type(item.get("uncertain")) is bool
                 for item in bubbles) or [item["index"] for item in bubbles] != indices:
-            raise RuntimeError("Ollama lieferte kein gültiges Transkript für die angeforderten Blasen.")
+            raise RuntimeError("Das Modell lieferte kein gültiges Transkript für die angeforderten Blasen.")
         return bubbles
 
     def translate(self, language, texts, context):
         schema = {
             "type": "object",
+            "additionalProperties": False,
             "properties": {"translations": {"type": "array", "items": {"type": "string"},
                                             "minItems": len(texts), "maxItems": len(texts)}},
             "required": ["translations"],
@@ -139,8 +136,19 @@ class Ollama:
         ), {"language": language, "input": texts, **context}, "translations")
         if not isinstance(result, list) or len(result) != len(texts) or not all(
                 isinstance(item, str) and item.strip() for item in result):
-            raise RuntimeError("Ollama lieferte keine gültige Übersetzung für jeden Dialog.")
+            raise RuntimeError("Das Modell lieferte keine gültige Übersetzung für jeden Dialog.")
         return result
+
+
+class Ollama(ContextualTranslator):
+    def __init__(self, base, model):
+        url = urlsplit(base)
+        if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1", "localhost"}
+                or url.username or url.password or url.path not in {"", "/"} or url.query or url.fragment):
+            raise ValueError("Die Ollama-Adresse muss eine lokale HTTP-Adresse sein.")
+        self.url = base.rstrip("/") + "/api/chat"
+        self.model = model
+        self.client = build_opener(ProxyHandler({}), _NoRedirect())
 
     def _chat(self, schema, instruction, payload, field):
         request = {
@@ -168,7 +176,7 @@ class ChapterContext:
         self.settings = settings
         self.translations = {(item["language"], _normalized(item["source"])): item["german"] for item in previous}
         self.prior_topics = [(item, _topic_words(item["source"])) for item in previous
-                             if settings["ollama_model"]]
+                             if settings.get("chatgpt_model") or settings["ollama_model"]]
         self.prior_terms = {(item["language"], item["source"]): item["german"] for item in prior_terms}
         self.proper_names = Counter()
         self.recent = []
@@ -249,6 +257,8 @@ class ChapterContext:
                          translate_indices=[item["index"] for item in batch])
             try:
                 reviewed.update((item["index"], item) for item in engine.review_dialogue(language, notes))
+            except ProviderUnavailable:
+                raise
             except RuntimeError as error:
                 print(f"Seite {number} · Transkriptprüfung fehlgeschlagen: {error}", file=sys.stderr)
 
@@ -283,7 +293,7 @@ class ChapterContext:
         records = [item for item in analysis["regions"] if item["status"] == "offen"]
         if not records:
             return [], []
-        if isinstance(engine, Ollama):
+        if isinstance(engine, ContextualTranslator):
             layout = bubble_layout(records)
             transcript = self._dialogue_transcript(engine, number, language, layout)
             answer = []
@@ -368,7 +378,7 @@ class ChapterContext:
         fragments = [part.strip() for part in spans[::2] if part.strip()]
         pieces = []
         if fragments:
-            pieces = (engine.translate(language, fragments, {"glossary": terms}) if isinstance(engine, Ollama)
+            pieces = (engine.translate(language, fragments, {"glossary": terms}) if isinstance(engine, ContextualTranslator)
                       else engine.translate(language, fragments))
         iterator = iter(pieces)
         output = [targets[part.casefold()] if index % 2 else next(iterator) if part.strip() else ""

@@ -15,7 +15,8 @@ from .context import Ollama, _NoRedirect
 
 
 BASE_URL = "http://127.0.0.1:11434"
-MODEL_SIZES = {"qwen3:4b": "ca. 2,5 GB", "qwen3:8b": "ca. 5,2 GB"}
+MODEL_SIZES = {"gemma3:4b": "ca. 3,3 GB", "gemma3:12b": "ca. 8,1 GB",
+               "qwen3:4b": "ca. 2,5 GB", "qwen3:8b": "ca. 5,2 GB"}
 CLIENT = build_opener(ProxyHandler({}), _NoRedirect())
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

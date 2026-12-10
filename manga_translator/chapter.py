@@ -13,7 +13,8 @@ import cv2
 from PIL import Image
 
 from . import formats, page
-from .context import ChapterContext, Ollama
+from .chatgpt import ChatGPT
+from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
 from .translation import Bergamot
 from .providers import PROVIDERS
@@ -57,9 +58,14 @@ def _report(queue, job, settings, elapsed):
     warnings = not settings.get("passthrough") and (
         totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"])
     status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
+    engine_name = settings["ollama_model"] or "Bergamot"
+    if settings.get("passthrough"):
+        engine_name = "Deutsches Original"
+    elif settings.get("chatgpt_model"):
+        engine_name = f"ChatGPT · {settings['chatgpt_model']}"
     return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
             "translate_sound_effects": settings["translate_sfx"],
-            "engine": "Deutsches Original" if settings.get("passthrough") else settings["ollama_model"] or "Bergamot",
+            "engine": engine_name,
             "source_metadata": settings.get("catalog"), "target_language": "de",
             "totals": totals, "elapsed_seconds": elapsed}
 
@@ -72,6 +78,8 @@ def _retry(operation, on_error=None):
     for attempt in range(2):
         try:
             return operation()
+        except ProviderUnavailable:
+            raise
         except PROCESS_ERRORS:
             if on_error is not None:
                 on_error()
@@ -121,8 +129,8 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
         fonts = assets / "fonts"
         custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
         image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                   tight=not isinstance(engine, Ollama), custom_fonts=custom)
-    if isinstance(engine, Ollama):
+                                                   tight=not isinstance(engine, ContextualTranslator), custom_fonts=custom)
+    if isinstance(engine, ContextualTranslator):
         open_regions = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -141,6 +149,8 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                                                             indices, transcript, translations, compact=shorten)
                         for index, text in zip(indices, revised, strict=True):
                             compact[index] = text
+            except ProviderUnavailable:
+                raise
             except RuntimeError as error:
                 print(f"Seite {number} · Überarbeitung fehlgeschlagen: {error}", file=sys.stderr)
             timing += page.seconds(start)
@@ -207,6 +217,8 @@ def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, 
             context.learn(result)
             count = sum(region["status"] == "übersetzt" for region in result["regions"])
             print(f"Seite {number}/{len(items)} · {item['name']} · {count} übersetzt", flush=True)
+        except ProviderUnavailable:
+            raise
         except PROCESS_ERRORS as error:
             queue.page_error(job_id, number, f"Übersetzung oder Satz: {error}")
             print(f"Seite {number} · {error}", file=sys.stderr, flush=True)
@@ -259,6 +271,8 @@ def process(queue, job, preflight, assets, worker_script):
         page_directory.mkdir(parents=True, exist_ok=True)
         if settings.get("passthrough"):
             engine = nullcontext(None)
+        elif settings.get("chatgpt_model"):
+            engine = ChatGPT(settings["chatgpt_model"])
         elif settings["ollama_model"]:
             if settings.get("desktop_ollama"):
                 from .models import ensure_server

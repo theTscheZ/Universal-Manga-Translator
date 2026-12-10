@@ -11,6 +11,8 @@
 
 ## Kapitelverarbeitung
 
+- Der ChatGPT-Modus benötigt ein vom Codex App Server bestätigtes enthaltenes Kontingent und eine Modellfreigabe. Die Cloud blockiert die Live-Abfrage der Nutzungsgrenzen. Die komplette Pipeline wurde deshalb mit simulierten Modellantworten geprüft. Der ChatGPT-Modus verarbeitet im ersten Schritt das Transkript und die Geometrie, ergänzt aber keine Seitenbilder zur Modellanfrage.
+
 - Die Transkriptprüfung umfasst von der OCR freigegebene Blasen. Eine Aussage kann sich über mehrere Blasen derselben Seite erstrecken. Seitenübergreifende Dialoge liefern Kontext, erhalten aber keine gemeinsame Gruppe. Unsichere Korrekturen bleiben beim OCR-Text.
 
 - Bergamot verwendet Übersetzungsgedächtnis und Glossar. Für satzübergreifende Formulierung ist der optionale lokale Ollama-Modus vorgesehen. Dessen HTTP-Anbindung und Kontextgrenzen sind mit einem lokalen Testserver geprüft. Ein Lauf mit einem echten Ollama-Modell steht in der Cloud-Umgebung aus.

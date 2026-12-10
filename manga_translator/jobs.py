@@ -15,7 +15,7 @@ from .exports import published_pdf
 
 def job_settings(**overrides):
     defaults = {"source": "auto", "direction": "rtl", "translate_sfx": False,
-                "series": None, "chapter": None, "ollama_model": None,
+                "series": None, "chapter": None, "ollama_model": None, "chatgpt_model": None,
                 "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
                 "node": None, "glossary": [], "context": [], "keep_pages": False,
                 "ocr_revision": 2, "comic_detector": False}

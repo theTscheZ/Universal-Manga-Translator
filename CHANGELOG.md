@@ -1,5 +1,7 @@
 # Changelog
 
+- Wahlweise ChatGPT-Anmeldung über den offiziellen Codex App Server mit GPT-6.2 Sol und Denkstufe Gering. Gemeinsame Übersetzungsschnittstelle mit lokalen Modellen, Prüfung des enthaltenen Kontingents und deutliche Fehlermeldungen bei fehlendem Zugriff.
+
 - Ollama prüft einen Dialog vor der Übersetzung auf offensichtliche Lesefehler und Fortsetzungen zwischen Blasen. Der Kapitelbericht enthält Transkript, Gruppen und Blasen-IDs.
 - Der deutsche Satz bereinigt unsichtbare und ungeeignete Zeichen. Ollama erhält bei nichtlateinischen Ausgaben einen zweiten Versuch.
 

@@ -1,4 +1,5 @@
 """Fetch the pinned OCR profiles, runtime and fonts into the local asset directory."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
@@ -46,16 +47,20 @@ def fetch(spec):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skip-bergamot", action="store_true")
+    args = parser.parse_args()
     files = [
         (TESSERACT + f"{lang}.traineddata", f"tessdata/{lang}.traineddata", digest)
         for lang, digest in OCR.items()
     ]
     files.extend((FONT + name, f"fonts/{name}", digest) for name, digest in FONTS.items())
-    release = BERGAMOT + "bergamot-translator-worker-without-wormhole."
-    files.extend([
-        (release + "js", "bergamot/runtime.js", "5351f9fd20eb212756d7fddd4a07a47bd080b4b7067b2d4ae64115a70847fce5"),
-        (release + "wasm", "bergamot/runtime.wasm", "dad40ec05e6e26f6df56aa37f0d3a208adcd5d35d3347e0f9a8a267c89d4f947"),
-    ])
+    if not args.skip_bergamot:
+        release = BERGAMOT + "bergamot-translator-worker-without-wormhole."
+        files.extend([
+            (release + "js", "bergamot/runtime.js", "5351f9fd20eb212756d7fddd4a07a47bd080b4b7067b2d4ae64115a70847fce5"),
+            (release + "wasm", "bergamot/runtime.wasm", "dad40ec05e6e26f6df56aa37f0d3a208adcd5d35d3347e0f9a8a267c89d4f947"),
+        ])
     with ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(fetch, files))
 

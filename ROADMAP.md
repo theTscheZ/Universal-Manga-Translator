@@ -44,3 +44,5 @@ Panelgrenzen und Manga-Lesereihenfolge getrennt von der OCR prüfen. Verbundene 
 Geordnete Blasen und Panelhinweise werden im Ollama-Modus übergeben. Wortbetonung, die optionale Originalschrift und enger Satz sind implementiert. Die Zuordnung von Sprechern, die Übersetzungsqualität und das Zusammenfügen von Blasen über schwierige Panellayouts hinweg bleiben Prüfpunkte für einen echten Qwen-Lauf.
 
 Die Transkriptprüfung und die anschließende Übersetzung von Satzgruppen sind eigene Schritte. Für den nächsten Vergleich dienen Transkript, Blasengruppen und PDF derselben Beelzebub-Seiten. Für einen automatischen Schriftvergleich sind ein lizenzierter Fontbestand und ein Vergleich der sichtbaren Buchstabenformen je Blase vorzubereiten.
+
+Der optionale ChatGPT-Modus verwendet den offiziellen Codex App Server. Der Kapitelablauf bis zum PDF ist mit einem Protokolltestserver geprüft. Der erste Live-Lauf hängt vom Zugriff auf das im Konto enthaltene Codex-Kontingent ab.

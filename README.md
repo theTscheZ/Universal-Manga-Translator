@@ -1,6 +1,6 @@
 # Universal Manga Translator
 
-Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Nach der Einrichtung läuft die Verarbeitung ohne Internet und ohne kostenpflichtige API.
+Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Lokale Übersetzungsmodelle funktionieren nach der Einrichtung offline. Optional steht eine ChatGPT-Anmeldung für das im Abo enthaltene Codex-Kontingent zur Verfügung.
 
 Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bibliothek und die persistente Warteschlange. Die CLI bleibt verfügbar. Der native Android-Reader folgt in einem späteren Meilenstein. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
@@ -24,11 +24,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
 Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CLI `--tesseract "C:\Pfad\tesseract.exe"` oder `--node "C:\Pfad\node.exe"` übergeben. Im Entwicklungsrechner wurden der PowerShell-Code, die Windows-Paketauflösung und der Einrichtungstest geprüft. Ein Lauf der Installer auf einem Windows-PC steht aus.
 
-## Welches Modell soll ich wählen?
+## Mit ChatGPT anmelden
+
+Installiere bei Bedarf einmalig die offizielle Codex CLI mit `winget install --id OpenAI.Codex --exact`. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Unter **Modell testen** kannst du Modellzugriff, Kontingent und Übersetzung vor dem ersten Kapitel prüfen.
+
+Voreingestellt ist **GPT-6.2 Sol** mit Denkstufe **Gering** und Standardgeschwindigkeit. Falls es in deinem Modellkatalog fehlt, kannst du ein verfügbares ChatGPT-Modell ausdrücklich auswählen. Ein fehlender Login, ein fehlendes Modell oder ein fehlendes oder unklar abgerechnetes Kontingent wird als Fehler angezeigt. Zusatzguthaben, API-Schlüssel und automatische Modellwechsel sind für diesen Modus gesperrt. Die automatisierte Nutzung läuft über den Codex App Server und dessen Responses-Anbindung. Das Kontingent normaler ChatGPT-Unterhaltungen lässt sich damit nicht verwenden. [Offizielle App-Server-Dokumentation](https://developers.openai.com/codex/app-server/)
+
+ChatGPT erhält den erkannten Quelltext, die Blasenpositionen, das kapitelbezogene Glossar und passende Kontextnotizen. OCR, Satz und PDF-Export laufen auf dem PC. Für ChatGPT oder alternative lokale Modelle lässt sich die Windows-Grundeinrichtung ohne Bergamot mit `.\setup.cmd -SkipBergamot` durchführen.
+
+## Welches lokale Modell soll ich wählen?
 
 - **Qwen3 4B** ist die erste Wahl für die meisten PCs mit rund 8 GB RAM. Der Download belegt rund 2,5 GB.
 - **Qwen3 8B** ist die Empfehlung der App ab rund 16 GB RAM. Der Download belegt rund 5,2 GB.
 - **Bergamot** funktioniert mit der normalen Installation und ist die leichtere Option für PCs mit wenig freiem Speicher.
+- **Gemma 3** steht als weitere lokale Option zur Auswahl. Eigene lokale Ollama-Modellnamen lassen sich im selben Feld eingeben.
 
 Öffne **Einstellungen** und klicke auf **Empfehlung auswählen**, dann auf **Modell einrichten**. Die App verwendet vorhandenes Ollama oder installiert es unter Windows bei Bedarf über WinGet. Anschließend lädt sie das gewählte Modell und speichert es für neue Aufträge. **Modell testen** übersetzt einen Testsatz. Auf einem PC ohne unterstützte GPU läuft Ollama auf der CPU und kann länger brauchen. Die RAM-Angaben sind Richtwerte. Die Modellübersetzung läuft lokal. Ollama erhält die Blasen in Lesereihenfolge und kann zusammengehörige Satzteile gemeinsam übersetzen. Bergamot verarbeitet die Texte einzeln.
 

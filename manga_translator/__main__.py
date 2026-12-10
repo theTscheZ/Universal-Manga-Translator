@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import detector, ocr, render
 from .chapter import PROCESS_ERRORS, process
+from .chatgpt import DEFAULT_MODEL, sign_in
 from .context import read_entries
 from .jobs import Queue, default_queue, effective_status, job_settings, worker_lock
 from .wiki import wiki_command
@@ -30,7 +31,8 @@ def _preflight(settings):
             shutil.which(tool_paths.get("node") or "node") or shutil.which("node"))
     if not tesseract:
         raise ValueError("Tesseract fehlt. Siehe README.md.")
-    if not settings["ollama_model"] and not node:
+    bergamot = not (settings.get("chatgpt_model") or settings["ollama_model"])
+    if bergamot and not node:
         raise ValueError("Für Bergamot fehlt Node.js. Siehe README.md.")
     profiles = ocr.OCR_PROFILES if settings["source"] == "auto" else [settings["source"]]
     names = {language for language in profiles}
@@ -38,7 +40,7 @@ def _preflight(settings):
     for language in names:
         pair = "en-de" if language == "en" else f"{language}-en"
         model = ROOT / "node_modules" / "@langle" / f"mt-{pair}" / "manifest.json"
-        if not settings["ollama_model"] and not model.is_file():
+        if bergamot and not model.is_file():
             raise ValueError("Übersetzungsmodelle fehlen. Bitte das Setup aus der README ausführen.")
         if language not in profiles:
             continue
@@ -49,7 +51,7 @@ def _preflight(settings):
                     raise ValueError(f"OCR-Profil fehlt: {variant}. Bitte das Setup ausführen.")
     needed = ["fonts/ComicNeue-Regular.ttf", "fonts/ComicNeue-Bold.ttf",
               "fonts/ComicNeue-Italic.ttf", "fonts/ComicNeue-BoldItalic.ttf"]
-    if not settings["ollama_model"]:
+    if bergamot:
         needed.extend(("bergamot/runtime.js", "bergamot/runtime.wasm"))
     for name in needed:
         if not (ASSETS / name).is_file():
@@ -72,7 +74,10 @@ def _chapter_arguments(parser):
     parser.add_argument("--glossary", type=Path, help="JSON-Glossar")
     parser.add_argument("--context", type=Path, help="JSON-Kontext mit Kapitelgrenzen")
     parser.add_argument("--font-directory", type=Path, help="Ordner mit den vier TTF-Schnitten der Originalschrift")
-    parser.add_argument("--ollama-model", help="Bereits installiertes lokales Ollama-Modell mit Kapitelkontext")
+    engines = parser.add_mutually_exclusive_group()
+    engines.add_argument("--chatgpt", dest="chatgpt_model", nargs="?", const=DEFAULT_MODEL,
+                         help="ChatGPT über Codex mit enthaltenem Kontingent verwenden")
+    engines.add_argument("--ollama-model", help="Bereits installiertes lokales Ollama-Modell mit Kapitelkontext")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--tesseract", help="Tesseract-Programm oder Pfad")
     parser.add_argument("--node", help="Node.js-Programm oder Pfad")
@@ -81,12 +86,12 @@ def _chapter_arguments(parser):
 def _add(queue, args, reuse=False):
     if (args.series or args.context) and args.chapter is None:
         raise ValueError("--series und --context benötigen --chapter.")
-    if args.context and not args.ollama_model:
-        raise ValueError("--context benötigt --ollama-model.")
+    if args.context and not (args.ollama_model or args.chatgpt_model):
+        raise ValueError("--context benötigt --ollama-model oder --chatgpt.")
     if args.chapter is not None and args.chapter < 0:
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
-                                                                   "chapter", "ollama_model", "ollama_url", "tesseract", "node")})
+                                                                   "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"),
                     font_directory=render.font_directory(args.font_directory))
@@ -153,6 +158,10 @@ def main():
             return _queue_command(sys.argv[2:])
         if sys.argv[1:2] == ["wiki"]:
             return wiki_command(sys.argv[2:])
+        if sys.argv[1:] == ["chatgpt-login"]:
+            sign_in()
+            print("Mit ChatGPT verbunden.")
+            return 0
         _chapter_arguments(parser)
         parser.add_argument("--queue-file", type=Path, default=default_queue())
         args = parser.parse_args()
