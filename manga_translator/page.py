@@ -1,7 +1,9 @@
 """Recognize and typeset an individual page with serializable OCR checkpoints."""
 
 import re
+import unicodedata
 from dataclasses import asdict
+from html import unescape
 from time import perf_counter
 
 import cv2
@@ -9,6 +11,26 @@ import numpy as np
 from PIL import Image
 
 from . import detector, ocr, panels, render
+
+
+def _german_text(text):
+    text = re.sub(r"&(?:#[xX][0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]+);", lambda match: unescape(match[0]), text)
+    text = unicodedata.normalize("NFKC", text).replace("−", "-").replace("⁄", "/")
+    cleaned = []
+    foreign_letters = False
+    for character in text:
+        if character.isspace():
+            cleaned.append(" ")
+        elif " " <= character <= "~" or character in "„“”‚‘’«»‹›–—…·€£¥°§©®":
+            cleaned.append(character)
+        elif character.isalpha():
+            if "LATIN" in unicodedata.name(character, ""):
+                cleaned.append(character)
+            else:
+                foreign_letters = True
+        elif unicodedata.category(character).startswith("M") and cleaned and cleaned[-1].isalpha():
+            cleaned.append(character)
+    return " ".join("".join(cleaned).split()), foreign_letters
 
 
 def seconds(start):
@@ -82,9 +104,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
         record = {key: value for key, value in proposal.items() if key != "reading"}
         if proposal["status"] == "offen":
             reading = ocr.Reading(**proposal["reading"])
-            text = re.sub(r"\s+", " ", next(results)).strip()
+            raw = next(results)
+            text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if not any(character.isalpha() for character in plain):
+            if foreign_letters:
+                record["status"] = "übersetzung_unplausibel"
+            elif not any(character.isalpha() for character in plain):
                 record["status"] = "übersetzung_leer"
             elif not ocr.SCRIPT["en"].search(plain):
                 record["status"] = "übersetzung_unplausibel"

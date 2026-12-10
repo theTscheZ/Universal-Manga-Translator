@@ -37,7 +37,7 @@ __main__.main()
 
 
 @contextmanager
-def local_model(respond):
+def local_model(respond, review=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -45,7 +45,13 @@ def local_model(respond):
             data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             context = json.loads(data["messages"][-1]["content"])
             requests.append((self.path, context))
-            message = {"translations": [respond(text, context) for text in context["input"]]}
+            if context.get("stage") == "transcript":
+                bubbles = [{"index": bubble["index"], "source": bubble["text"],
+                            "continues_previous": False, "uncertain": False}
+                           for bubble in context["bubble_layout"] if bubble["index"] in context["translate_indices"]]
+                message = {"bubbles": review(bubbles) if review else bubbles}
+            else:
+                message = {"translations": [respond(text, context) for text in context["input"]]}
             payload = json.dumps({"message": {"content": json.dumps(message)}}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Length", str(len(payload)))
@@ -214,11 +220,13 @@ class ChapterTests(unittest.TestCase):
         with local_model(lambda *_: "Wir warten noch.") as (url, requests):
             self.run_chapter(chapter, output, "--chapter", 3, "--context", notes,
                              "--ollama-model", "test", "--ollama-url", url)
-        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(requests), 4)
         for endpoint, payload in requests:
             self.assertEqual(endpoint, "/api/chat")
             self.assertEqual(payload["translate_indices"], [1, 2])
-            self.assertEqual([bubble["text"] for bubble in payload["bubble_layout"]], payload["input"])
+            if payload.get("stage") != "transcript":
+                self.assertEqual([bubble["text"] for bubble in payload["bubble_layout"]], payload["input"])
+                self.assertEqual([bubble["index"] for bubble in payload["dialogue_transcript"]], [1, 2])
             self.assertEqual([page["page"] for page in payload["chapter_text"]], [1, 2])
             self.assertEqual([note["text"] for note in payload["source_notes"]], ["Früh bekannte Information"])
         self.assertEqual(self.report(output)["totals"]["translated"], 4)
@@ -229,14 +237,81 @@ class ChapterTests(unittest.TestCase):
         with local_model(lambda *_: long_text) as (url, requests):
             self.run_chapter(self.original, output, "--ollama-model", "test", "--ollama-url", url)
 
-        self.assertEqual(len(requests), 2)
-        first, retry = [payload for _, payload in requests]
+        self.assertEqual(len(requests), 3)
+        _, first, retry = [payload for _, payload in requests]
         self.assertTrue(retry["compact"])
         self.assertEqual(retry["translate_indices"], first["translate_indices"])
         self.assertEqual(retry["bubble_layout"], first["bubble_layout"])
         report = self.report(output)
         self.assertEqual(report["totals"]["translated"], 2)
         self.assertEqual(report["totals"]["tight_typesetting"], 2)
+
+    def test_dialogue_review_changes_only_certain_source_and_preserves_bubble_ids(self):
+        output = self.directory / "reviewed-out"
+
+        def review(bubbles):
+            bubbles[0]["source"] += "!"
+            bubbles[1].update(source="Invented text", uncertain=True, continues_previous=True)
+            return bubbles
+
+        with local_model(lambda *_: "Wir warten noch.", review=review) as (url, requests):
+            self.run_chapter(self.original, output, "--ollama-model", "test", "--ollama-url", url)
+
+        _, translation = [payload for _, payload in requests]
+        page = self.report(output)["pages"][0]
+        transcript = page["dialogue_transcript"]
+        self.assertEqual(transcript, translation["dialogue_transcript"])
+        self.assertEqual([entry["group"] for entry in transcript], [1, 1])
+        self.assertEqual(translation["input"], [transcript[0]["original"] + "!", transcript[1]["original"]])
+        self.assertTrue(transcript[1]["uncertain"])
+        self.assertEqual([item["bubble_index"] for item in page["regions"] if item["status"] == "übersetzt"],
+                         [1, 2])
+
+    def test_invalid_transcript_keeps_original_ocr_and_does_not_block_translation(self):
+        output = self.directory / "unreviewed-out"
+        with local_model(lambda *_: "Wir warten noch.", review=lambda bubbles: bubbles[::-1]) as (url, requests):
+            self.run_chapter(self.original, output, "--ollama-model", "test", "--ollama-url", url)
+
+        _, translation = [payload for _, payload in requests]
+        transcript = self.report(output)["pages"][0]["dialogue_transcript"]
+        self.assertFalse(any(item["reviewed"] for item in transcript))
+        self.assertEqual(translation["input"], [item["original"] for item in transcript])
+
+    def test_dialogue_group_stays_together_across_request_boundary(self):
+        from manga_translator.context import ChapterContext, Ollama
+        from manga_translator.jobs import job_settings
+
+        analysis = {"language": "en", "regions": [{"status": "offen", "original": f"Bubble {index}"}
+                                                for index in range(1, 19)]}
+
+        def review(bubbles):
+            for bubble in bubbles:
+                bubble["continues_previous"] = bubble["index"] == 17
+            return bubbles
+
+        with local_model(lambda text, _: text, review=review) as (url, requests):
+            context = ChapterContext({1: analysis}, job_settings(ollama_model="test"), [])
+            translations, transcript = context.translate(Ollama(url, "test"), 1, analysis)
+
+        translated_indices = [payload["translate_indices"] for _, payload in requests if "input" in payload]
+        self.assertEqual(translated_indices, [list(range(1, 16)), [16, 17, 18]])
+        self.assertEqual([entry["group"] for entry in transcript[-3:]], [16, 16, 18])
+        self.assertEqual(translations, [region["original"] for region in analysis["regions"]])
+
+    def test_non_latin_output_is_retried_and_visible_artifacts_are_cleaned(self):
+        output = self.directory / "characters-out"
+
+        def respond(text, context):
+            return "Grüße\u200b &amp; Spaß 😊" if "compact" in context else "Grüße 漢字"
+
+        with local_model(respond) as (url, requests):
+            self.run_chapter(self.original, output, "--ollama-model", "test", "--ollama-url", url)
+
+        self.assertEqual(len(requests), 3)
+        self.assertFalse(requests[-1][1]["compact"])
+        regions = self.report(output)["pages"][0]["regions"]
+        self.assertEqual([item["german"] for item in regions if item["status"] == "übersetzt"],
+                         ["Grüße & Spaß", "Grüße & Spaß"])
 
     def test_memory_and_glossary_include_only_previous_chapters(self):
         records = [{"language": "en", "regions": [

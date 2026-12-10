@@ -34,6 +34,8 @@ Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CL
 
 Unter **Manga-Kontext** kann ein Ordner mit der Originalschrift hinterlegt werden. Benenne die vier Schnitte `Regular.ttf`, `Bold.ttf`, `Italic.ttf` und `BoldItalic.ttf`. In der CLI entspricht das `--font-directory PFAD`. Ohne hinterlegte Schrift verwendet die App Comic Neue. Bei Platzmangel versucht Ollama eine kurze Fassung im Kontext. Für weiterhin zu lange Texte verwendet die App engeren oder verkleinerten Satz und meldet das im Bericht.
 
+Der Ollama-Modus prüft den OCR-Text und zusammengehörige Blasen vor der Übersetzung. In `report.json` enthält `dialogue_transcript` je Seite die Blasen-ID, den gelesenen und den geprüften Text, Satzgruppen und Unsicherheiten. Über `bubble_index` lässt sich die deutsche Fassung der zugehörigen Blase im selben Bericht finden. Bei fehlgeschlagener Transkriptprüfung bleibt der OCR-Text erhalten.
+
 Alternativ installiere Ollama und lade das Modell selbst:
 
 ```powershell

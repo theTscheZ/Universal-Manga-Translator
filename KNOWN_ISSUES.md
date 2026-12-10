@@ -11,6 +11,8 @@
 
 ## Kapitelverarbeitung
 
+- Die Transkriptprüfung umfasst von der OCR freigegebene Blasen. Eine Aussage kann sich über mehrere Blasen derselben Seite erstrecken. Seitenübergreifende Dialoge liefern Kontext, erhalten aber keine gemeinsame Gruppe. Unsichere Korrekturen bleiben beim OCR-Text.
+
 - Bergamot verwendet Übersetzungsgedächtnis und Glossar. Für satzübergreifende Formulierung ist der optionale lokale Ollama-Modus vorgesehen. Dessen HTTP-Anbindung und Kontextgrenzen sind mit einem lokalen Testserver geprüft. Ein Lauf mit einem echten Ollama-Modell steht in der Cloud-Umgebung aus.
 - Bei aktivierter Soundeffekt-Übersetzung können klar erkannte Effekte in sicher bearbeitbaren Regionen ersetzt werden. Freistehende Effekte und Effekte, bei denen die Zeichnung beschädigt werden könnte, bleiben im Original.
 - Beim Wiki-Import gilt die vom Nutzer gesetzte Kapitelgrenze für den gesamten gespeicherten Artikel. Deren Inhalt ist bei der Auswahl der Grenze zu berücksichtigen.

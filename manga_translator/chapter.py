@@ -111,10 +111,11 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
 def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
     original = load()
     start = perf_counter()
+    transcript = []
     if settings.get("passthrough"):
         image, regions, render_time, timing = original, [], 0.0, 0.0
     else:
-        translations = context.translate(engine, number, analysis)
+        translations, transcript = context.translate(engine, number, analysis)
         timing = page.seconds(start)
         right_to_left = settings["direction"] == "rtl"
         fonts = assets / "fonts"
@@ -127,17 +128,21 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                               if proposal["status"] == "offen"]
         cramped = [index for index, result in enumerate(translated_regions)
                    if result["status"] == "text_passt_nicht"]
-        if cramped:
+        unreadable = [index for index, result in enumerate(translated_regions)
+                      if result["status"] in {"übersetzung_unplausibel", "übersetzung_leer"}]
+        if cramped or unreadable:
             start = perf_counter()
             compact = translations.copy()
             try:
-                for offset in range(0, len(cramped), 16):
-                    indices = cramped[offset:offset + 16]
-                    shorter = context.compact(engine, number, analysis["language"], open_regions, indices)
-                    for index, text in zip(indices, shorter, strict=True):
-                        compact[index] = text
+                for pending, shorten in ((cramped, True), (unreadable, False)):
+                    for offset in range(0, len(pending), 16):
+                        indices = pending[offset:offset + 16]
+                        revised = context.retry_translation(engine, number, analysis["language"], open_regions,
+                                                            indices, transcript, translations, compact=shorten)
+                        for index, text in zip(indices, revised, strict=True):
+                            compact[index] = text
             except RuntimeError as error:
-                print(f"Seite {number} · Kurzfassung fehlgeschlagen: {error}", file=sys.stderr)
+                print(f"Seite {number} · Überarbeitung fehlgeschlagen: {error}", file=sys.stderr)
             timing += page.seconds(start)
             if compact != translations:
                 image, regions, extra = page.typeset(original, analysis, compact, right_to_left, fonts,
@@ -145,12 +150,18 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                 render_time += extra
                 candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                                      if proposal["status"] == "offen"]
-                for index in cramped:
-                    if candidate_regions[index]["status"] == "übersetzt":
+                for index in cramped + unreadable:
+                    accepted = {"übersetzt"} if index not in unreadable else {"übersetzt", "text_passt_nicht"}
+                    if candidate_regions[index]["status"] in accepted:
                         translations[index] = compact[index]
             image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts,
                                                   tight=True, custom_fonts=custom)
             render_time += extra
+    if transcript:
+        translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
+                              if proposal["status"] == "offen"]
+        for entry, result in zip(transcript, translated_regions, strict=True):
+            result["bubble_index"] = entry["index"]
     start = perf_counter()
     temp = path.with_suffix(".tmp")
     image.save(temp, format="PNG")
@@ -160,6 +171,7 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
         "seconds": {**analysis["seconds"], "translation": timing, "cleanup_and_render": render_time,
                     "png": page.seconds(start)},
         "source": name, "output": f"pages/{path.name}",
+        **({"dialogue_transcript": transcript} if transcript else {}),
     }
 
 

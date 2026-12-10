@@ -1,5 +1,8 @@
 # Changelog
 
+- Ollama prüft einen Dialog vor der Übersetzung auf offensichtliche Lesefehler und Fortsetzungen zwischen Blasen. Der Kapitelbericht enthält Transkript, Gruppen und Blasen-IDs.
+- Der deutsche Satz bereinigt unsichtbare und ungeeignete Zeichen. Ollama erhält bei nichtlateinischen Ausgaben einen zweiten Versuch.
+
 ## Beelzebub-Stichprobe
 
 - Bergamot normalisiert englische Sätze in Versalien vor der Übersetzung.
