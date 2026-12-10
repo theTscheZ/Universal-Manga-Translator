@@ -79,13 +79,18 @@ class AppServer:
                if key.upper() not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL",
                                       "CODEX_CHATGPT_BASE_URL", "CHATGPT_BASE_URL"}}
         self.directory = TemporaryDirectory(prefix="manga-chatgpt-")
+        # An override needs a valid transport even for a disabled server.
+        disabled_config = ", ".join(
+            f'{json.dumps(name, ensure_ascii=False)}={{command="manga-mcp-disabled",enabled=false}}'
+            for name in disabled
+        )
         try:
             self.process = subprocess.Popen(
                 [executable, "app-server", "-c", 'forced_login_method="chatgpt"',
                  "-c", 'model_provider="openai"', "-c", 'web_search="disabled"',
                  "-c", "features.shell_tool=false", "-c", "features.apps=false",
                  "-c", "features.plugins=false",
-                 *(arg for name in disabled for arg in ("-c", f"mcp_servers.{json.dumps(name)}.enabled=false"))],
+                 *(("-c", f"mcp_servers={{{disabled_config}}}") if disabled else ())],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="utf-8", cwd=self.directory.name, env=env,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -158,7 +163,9 @@ class AppServer:
             except queue.Empty as error:
                 raise ProviderUnavailable("Der Codex App Server hat nicht rechtzeitig geantwortet.") from error
             if message is None:
-                raise ProviderUnavailable("Der Codex App Server wurde beendet. Prüfe die installierte Codex-Version.")
+                code = self.process.poll()
+                suffix = f" (Exitcode {code})" if code is not None else ""
+                raise ProviderUnavailable(f"Der Codex App Server wurde beendet{suffix}.")
             if "id" in message and "method" in message:
                 self._send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported request"}})
             elif matches(message):

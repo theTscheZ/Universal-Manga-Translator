@@ -88,7 +88,7 @@ class ChatGPTTests(unittest.TestCase):
 
         def start(args, **kwargs):
             if args[1:2] == ["app-server"]:
-                overridden = 'mcp_servers."existing-tool".enabled=false' in args
+                overridden = 'mcp_servers={"existing-tool"={command="manga-mcp-disabled",enabled=false}}' in args
                 server_mode = "mcp-disabled" if mode == "mcp" and overridden else mode
                 args = [sys.executable, "-u", str(self.server), server_mode]
             return popen(args, **kwargs)
