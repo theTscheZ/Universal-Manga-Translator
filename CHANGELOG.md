@@ -12,3 +12,11 @@
 - lokale INT8-Übersetzung mit Bergamot, maskierte Textentfernung und automatischer Satz mit Comic Neue.
 - Verlustfreie PNG- und PDF-Ausgabe mit maschinenlesbarem Bericht.
 - Reproduzierbare Setup-Skripte, eigene Testseiten, Pixelprüfung und Vergleich der Referenzengines.
+
+## 0.2.0 · Meilenstein 2
+
+- Persistente Kapitelwarteschlange mit Fortschritt, Wiederaufnahme, Pause und Abbruch.
+- Wiederverwendung fertiger Seiten, Fehlerbericht pro Seite und automatisches Entfernen der Zwischendateien nach dem Export.
+- Kapitel- und Seriengedächtnis, optionales Glossar sowie kapitelgebundene MediaWiki-Notizen.
+- Optionaler lokaler Ollama-Modus mit Kapitelkontext und kompakter Neuformulierung bei Platzmangel.
+- Optional übersetzbare Soundeffekte per `--translate-sfx`.

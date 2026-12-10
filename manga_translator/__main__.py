@@ -1,110 +1,43 @@
-"""Command line entry point for milestone 1."""
+"""Command line entry point for chapter translation and queue control."""
 
 import argparse
 import json
-import re
 import shutil
+import sqlite3
 import sys
-import tempfile
 from pathlib import Path
-from time import perf_counter
-from zipfile import BadZipFile
 
-import cv2
-import numpy as np
-from PIL import Image
-
-from . import formats, ocr, render
-from .translation import Bergamot
+from . import ocr
+from .chapter import PROCESS_ERRORS, process
+from .context import read_entries
+from .jobs import Queue, default_queue, worker_lock
+from .wiki import wiki_command
 
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / ".assets"
 
 
-def _seconds(start):
-    return round(perf_counter() - start, 4)
-
-
-def process_page(image, source, right_to_left, tesseract, translator):
-    cv2.setNumThreads(2)
-    result = np.array(image)
-    gray = cv2.cvtColor(result, cv2.COLOR_RGB2GRAY)
-    start = perf_counter()
-    regions = ocr.detect(gray, right_to_left)
-    detection_time = _seconds(start)
-    start = perf_counter()
-    candidates = [
-        ocr.readings(gray, region, tesseract, ASSETS / "tessdata", source) for region in regions
-    ]
-    language = ocr.preferred_language(candidates) if source == "auto" else source
-    readings = [
-        max((item for item in options if item.language == language),
-            key=lambda item: item.confidence, default=None)
-        for options in candidates
-    ]
-    records = []
-    pending = []
-    for index, (region, reading) in enumerate(zip(regions, readings, strict=True)):
-        record = {"box": region.box, "status": "ocr_unsicher"}
-        if reading:
-            record.update(original=reading.text, confidence=round(reading.confidence, 1),
-                          vertical=reading.vertical)
-            if ocr.is_sound_effect(reading.text):
-                record["status"] = "soundeffekt"
-            elif reading.confidence >= 54:
-                pending.append(index)
-        records.append(record)
-    ocr_time = _seconds(start)
-
-    start = perf_counter()
-    translated = translator.translate(language, [readings[index].text for index in pending])
-    translation_time = _seconds(start)
-    start = perf_counter()
-    for index, text in zip(pending, translated, strict=True):
-        reading = readings[index]
-        text = re.sub(r"\s+", " ", text).strip()
-        if not text or not any(character.isalpha() for character in text):
-            records[index]["status"] = "übersetzung_leer"
-            continue
-        if not ocr.SCRIPT["en"].search(text):
-            records[index]["status"] = "übersetzung_unplausibel"
-            continue
-        status, style, method = render.replace(
-            result, gray, regions[index], reading, text, ASSETS / "fonts",
-        )
-        records[index].update(status=status, german=text, font=style, cleanup=method)
-
-    return Image.fromarray(result), {
-        "language": language,
-        "regions": records,
-        "seconds": {
-            "detection": detection_time,
-            "ocr": ocr_time,
-            "translation": translation_time,
-            "cleanup_and_render": _seconds(start),
-        },
-    }
-
-
-def _preflight(args):
+def _preflight(settings):
     tool_paths = {}
-    settings = ASSETS / "windows-tools.json"
-    if sys.platform == "win32" and settings.is_file():
-        tool_paths = json.loads(settings.read_text(encoding="utf-8"))
-    tesseract = (shutil.which(args.tesseract) if args.tesseract else
+    tool_file = ASSETS / "windows-tools.json"
+    if sys.platform == "win32" and tool_file.is_file():
+        tool_paths = json.loads(tool_file.read_text(encoding="utf-8"))
+    tesseract = (shutil.which(settings["tesseract"]) if settings["tesseract"] else
                  shutil.which(tool_paths.get("tesseract") or "tesseract") or shutil.which("tesseract"))
-    node = (shutil.which(args.node) if args.node else
+    node = (shutil.which(settings["node"]) if settings["node"] else
             shutil.which(tool_paths.get("node") or "node") or shutil.which("node"))
-    if not tesseract or not node:
-        raise ValueError("Tesseract und Node.js sind erforderlich. Siehe README.md.")
-    profiles = ocr.OCR_PROFILES if args.source == "auto" else [args.source]
+    if not tesseract:
+        raise ValueError("Tesseract fehlt. Siehe README.md.")
+    if not settings["ollama_model"] and not node:
+        raise ValueError("Für Bergamot fehlt Node.js. Siehe README.md.")
+    profiles = ocr.OCR_PROFILES if settings["source"] == "auto" else [settings["source"]]
     names = {language for language in profiles}
     names.add("en")
     for language in names:
         pair = "en-de" if language == "en" else f"{language}-en"
         model = ROOT / "node_modules" / "@langle" / f"mt-{pair}" / "manifest.json"
-        if not model.is_file():
+        if not settings["ollama_model"] and not model.is_file():
             raise ValueError("Übersetzungsmodelle fehlen. Bitte das Setup aus der README ausführen.")
         if language not in profiles:
             continue
@@ -113,77 +46,119 @@ def _preflight(args):
             for variant in variants:
                 if not (ASSETS / "tessdata" / f"{variant}.traineddata").is_file():
                     raise ValueError(f"OCR-Profil fehlt: {variant}. Bitte das Setup ausführen.")
-    for name in ("fonts/ComicNeue-Regular.ttf", "fonts/ComicNeue-Bold.ttf",
-                 "fonts/ComicNeue-Italic.ttf", "fonts/ComicNeue-BoldItalic.ttf",
-                 "bergamot/runtime.js", "bergamot/runtime.wasm"):
+    needed = ["fonts/ComicNeue-Regular.ttf", "fonts/ComicNeue-Bold.ttf",
+              "fonts/ComicNeue-Italic.ttf", "fonts/ComicNeue-BoldItalic.ttf"]
+    if not settings["ollama_model"]:
+        needed.extend(("bergamot/runtime.js", "bergamot/runtime.wasm"))
+    for name in needed:
         if not (ASSETS / name).is_file():
             raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
     return tesseract, node
 
 
-def run(args):
-    source = args.input.resolve(strict=True)
-    output = args.output.resolve()
-    if output.exists():
-        raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
-    tesseract, node = _preflight(args)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    started = perf_counter()
+def _chapter_arguments(parser):
+    parser.add_argument("input", type=Path, help="Bild, Bilderordner, CBZ, ZIP oder PDF")
+    parser.add_argument("--output", "-o", type=Path, required=True, help="Ausgabeverzeichnis")
+    parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
+    parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
+    parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")
+    parser.add_argument("--series", help="Serienname für das kapitelspezifische Übersetzungsgedächtnis")
+    parser.add_argument("--chapter", type=int, help="Kapitelnummer für Spoilergrenze und Übersetzungsgedächtnis")
+    parser.add_argument("--glossary", type=Path, help="JSON-Glossar")
+    parser.add_argument("--context", type=Path, help="JSON-Kontext mit Kapitelgrenzen")
+    parser.add_argument("--ollama-model", help="Bereits installiertes lokales Ollama-Modell mit Kapitelkontext")
+    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    parser.add_argument("--tesseract", help="Tesseract-Programm oder Pfad")
+    parser.add_argument("--node", help="Node.js-Programm oder Pfad")
 
-    with tempfile.TemporaryDirectory(prefix=".übersetzung-", dir=output.parent) as temp:
-        staging = Path(temp) / "result"
-        page_directory = staging / "pages"
-        page_directory.mkdir(parents=True)
-        records, files = [], []
-        with Bergamot(node, ROOT / "scripts" / "translate.cjs") as translator:
-            for index, (name, image) in enumerate(formats.pages(source), 1):
-                page, record = process_page(image, args.source, args.direction == "rtl", tesseract, translator)
-                path = page_directory / f"{index:04d}.png"
-                start = perf_counter()
-                page.save(path)
-                record["seconds"]["png"] = _seconds(start)
-                record.update(source=name, output=f"pages/{path.name}")
-                files.append(path)
-                records.append(record)
-                count = sum(region["status"] == "übersetzt" for region in record["regions"])
-                print(f"Seite {index} · {name} · {count} übersetzt", flush=True)
 
-        if not files:
-            raise ValueError("Keine lesbaren Bildseiten gefunden.")
-        start = perf_counter()
-        formats.write_pdf(files, staging / "manga.de.pdf")
-        totals = {"translated": 0, "sound_effects": 0, "uncertain": 0, "pages_without_translation": 0}
-        for page in records:
-            statuses = [region["status"] for region in page["regions"]]
-            totals["translated"] += statuses.count("übersetzt")
-            totals["sound_effects"] += statuses.count("soundeffekt")
-            totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
-            totals["pages_without_translation"] += "übersetzt" not in statuses
-        report = {"pages": records, "totals": totals, "pdf_seconds": _seconds(start),
-                  "elapsed_seconds": _seconds(started)}
-        (staging / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        staging.rename(output)
+def _add(queue, args, reuse=False):
+    if (args.series or args.context) and args.chapter is None:
+        raise ValueError("--series und --context benötigen --chapter.")
+    if args.context and not args.ollama_model:
+        raise ValueError("--context benötigt --ollama-model.")
+    if args.chapter is not None and args.chapter < 0:
+        raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
+    settings = {key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "series",
+                                                   "chapter", "ollama_model", "ollama_url", "tesseract", "node")}
+    settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
+                    context=read_entries(args.context, ("text",), "Kontext"))
+    return queue.add(args.input.resolve(strict=True), args.output.resolve(), settings, reuse=reuse)
 
-    print(f"PDF: {output / 'manga.de.pdf'}")
-    print(f"Bericht: {output / 'report.json'}")
-    if totals["uncertain"] or totals["pages_without_translation"]:
-        print("Hinweis: Der Bericht enthält unveränderte Regionen oder Seiten ohne Übersetzung.", file=sys.stderr)
+
+def _run(queue, job):
+    process(queue, job, _preflight, ASSETS, ROOT / "scripts" / "translate.cjs")
+
+
+def _queue_command(argv):
+    parser = argparse.ArgumentParser(prog="manga_translator queue", description="Kapitelaufträge verwalten.")
+    parser.add_argument("--queue-file", type=Path, default=default_queue())
+    commands = parser.add_subparsers(dest="command", required=True)
+    _chapter_arguments(commands.add_parser("add", help="Kapitel einreihen"))
+    commands.add_parser("list", help="Aufträge und Status anzeigen")
+    run = commands.add_parser("run", help="Warteschlange oder einzelnen Auftrag abarbeiten")
+    run.add_argument("job", nargs="?", type=int)
+    for action, description in (("pause", "Auftrag pausieren"), ("resume", "Offene Seiten wieder einreihen"),
+                                ("cancel", "Auftrag abbrechen")):
+        commands.add_parser(action, help=description).add_argument("job", type=int)
+    args = parser.parse_args(argv)
+    with Queue(args.queue_file) as queue:
+        if args.command == "add":
+            print(f"Eingereiht: Auftrag {_add(queue, args)}")
+        elif args.command == "list":
+            for job in queue.list():
+                print(f"{job['id']:>4} · {job['status']} · {job['source']} → {job['output']}")
+                progress = queue.progress(job["id"])
+                if progress["pages"]:
+                    print(f"       OCR {progress['recognized']}/{progress['pages']} · "
+                          f"Seiten {progress['rendered']}/{progress['pages']} · Fehler {progress['errors']}")
+                if job["error"]:
+                    print(f"       {job['error']}")
+        elif args.command == "run":
+            failed = False
+            with worker_lock(queue.path):
+                while job := queue.next(args.job):
+                    try:
+                        _run(queue, job)
+                    except PROCESS_ERRORS as error:
+                        failed = True
+                        print(f"Auftrag {job['id']} · {error}", file=sys.stderr)
+                    if args.job is not None:
+                        break
+            return int(failed)
+        else:
+            status, allowed = {
+                "pause": ("paused", ("running", "queued")),
+                "resume": ("queued", ("paused", "failed")),
+                "cancel": ("cancelled", ("queued", "running", "paused", "failed")),
+            }[args.command]
+            if not queue.move(args.job, status, allowed):
+                raise ValueError(f"Auftrag {args.job} ist {queue.get(args.job)['status']}.")
+            print(f"Auftrag {args.job} · {status}")
+    return 0
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Lokale Mangaseiten nach Deutsch übersetzen.")
-    parser.add_argument("input", type=Path, help="Bild, Bilderordner, CBZ, ZIP oder PDF")
-    parser.add_argument("--output", "-o", type=Path, required=True, help="Neues Ausgabeverzeichnis")
-    parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
-    parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
-    parser.add_argument("--tesseract", help="Tesseract-Programm oder Pfad")
-    parser.add_argument("--node", help="Node.js-Programm oder Pfad")
+    parser = argparse.ArgumentParser(description="Lokale Mangakapitel nach Deutsch übersetzen.",
+                                     epilog="Weitere Aufträge verwalten mit: manga_translator queue --help")
     try:
-        run(parser.parse_args())
-    except (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
-            cv2.error, formats.pdfium.PdfiumError) as error:
+        if sys.argv[1:2] == ["queue"]:
+            return _queue_command(sys.argv[2:])
+        if sys.argv[1:2] == ["wiki"]:
+            return wiki_command(sys.argv[2:])
+        _chapter_arguments(parser)
+        parser.add_argument("--queue-file", type=Path, default=default_queue())
+        args = parser.parse_args()
+        with Queue(args.queue_file) as queue, worker_lock(queue.path):
+            job_id = _add(queue, args, reuse=True)
+            queue.move(job_id, "queued", ("paused", "failed"))
+            _run(queue, queue.get(job_id))
+        return 0
+    except KeyboardInterrupt:
+        parser.exit(130, "Unterbrochen. Fertige Seiten wurden zur Wiederaufnahme gespeichert.\n")
+    except (*PROCESS_ERRORS, sqlite3.Error) as error:
         parser.exit(1, f"Fehler: {error}\n")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

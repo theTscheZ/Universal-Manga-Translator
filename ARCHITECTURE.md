@@ -7,3 +7,11 @@ Die Übersetzung erhält die erkannten Textblöcke einer Seite als Liste. Der lo
 Für jedes Ergebnis wird zuerst das Layout innerhalb der Form geprüft. Erst danach wird der Ursprungsdialog lokal entfernt und ersetzt. Verlustfreie PNG-Seiten werden in ein gewöhnliches PDF eingebettet. Der JSON-Bericht hält Quelltext, Übersetzung, Regionen, Auslassungen und gemessene Zeiten fest.
 
 Später liefern Online-Provider dieselben Bilder wie lokale Quellen. Die Bibliothek verwaltet Titel, Kapitel und Status separat vom Speicher. Ein Speicher-Backend veröffentlicht PDFs und Metadaten unter stabilen IDs. Der Android-Reader lädt sie authentifiziert und verwaltet lokale Kopien und Lesefortschritt. Ein persönlicher Windows-PC kann als erste Quelle dienen, ein unabhängiges Backend nutzt dieselben Kapitel-IDs.
+
+## Auftragsverarbeitung
+
+Eine lokale SQLite-Datenbank speichert Aufträge, Eingabefingerabdruck, Einstellungen und Checkpoints pro Seite. Eine betriebssystemseitige Dateisperre lässt jeweils einen verarbeitenden Prozess pro Warteschlange zu. Statusänderungen sind währenddessen über einen separaten CLI-Aufruf möglich. Die Dateisperre wird beim Ende des Prozesses freigegeben.
+
+Ein Kapitel durchläuft zuerst die Texterkennung und anschließend Übersetzung und Satz. Die OCR-Daten und fertigen PNGs überleben Prozessabbrüche. Beschädigte Einzelbilder und andere Seitenfehler werden erneut versucht und anschließend erfasst. Der Export erscheint erst, wenn alle Seiten ein Ergebnis haben. Unterbrechungen während der Veröffentlichung lassen sich über die Auftragskennung im Bericht wiederaufnehmen.
+
+Die Bergamot-Engine bleibt lokal und nutzt ein Gedächtnis für identische Dialoge sowie das Glossar. Ollama erhält zusätzlich begrenzte Ausschnitte des Kapiteltexts, passende frühere Dialoge, Begriffe und kapitelgebundene Notizen. Wiki-Quellen werden nur beim ausdrücklichen Import abgerufen. Der Lauf verwendet eine eingefrorene Kopie der Notizen und ignoriert Einträge jenseits der Kapitelgrenze.

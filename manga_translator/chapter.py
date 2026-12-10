@@ -1,0 +1,226 @@
+"""Run and resume a chapter with persisted OCR and rendered-page checkpoints."""
+
+import json
+import shutil
+import sys
+from subprocess import TimeoutExpired
+from contextlib import nullcontext
+from pathlib import Path
+from time import perf_counter
+from zipfile import BadZipFile
+
+import cv2
+from PIL import Image
+
+from . import formats, page
+from .context import ChapterContext, Ollama
+from .translation import Bergamot
+
+
+PROCESS_ERRORS = (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
+                  cv2.error, formats.pdfium.PdfiumError, TimeoutExpired)
+
+
+def work_directory(job):
+    output = Path(job["output"])
+    return output.parent / f".{output.name}.{job['token'][:8]}.manga-work"
+
+
+def _write_json(path, value):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def _report(queue, job, settings, elapsed):
+    records, failed = [], []
+    totals = {"translated": 0, "sound_effects": 0, "sound_effects_translated": 0,
+              "uncertain": 0, "pages_without_translation": 0}
+    for item in queue.pages(job["id"]):
+        if item["result"] is None:
+            failed.append({"number": item["number"], "source": item["name"],
+                           "error": item["error"] or "Noch offen."})
+            continue
+        record = json.loads(item["result"])
+        records.append(record)
+        statuses = [region["status"] for region in record["regions"]]
+        totals["translated"] += statuses.count("übersetzt")
+        totals["sound_effects"] += statuses.count("soundeffekt")
+        totals["sound_effects_translated"] += sum(region.get("sound_effect", False)
+                                                  and region["status"] == "übersetzt"
+                                                  for region in record["regions"])
+        totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
+        totals["pages_without_translation"] += "übersetzt" not in statuses
+    status = ("incomplete" if failed else "completed_with_warnings"
+              if totals["uncertain"] or totals["pages_without_translation"] else "completed")
+    return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
+            "translate_sound_effects": settings["translate_sfx"],
+            "engine": settings["ollama_model"] or "Bergamot",
+            "totals": totals, "elapsed_seconds": elapsed}
+
+
+def _active(queue, job_id):
+    return queue.get(job_id)["status"] == "running"
+
+
+def _retry(operation, on_error=None):
+    for attempt in range(2):
+        try:
+            return operation()
+        except PROCESS_ERRORS:
+            if on_error is not None:
+                on_error()
+            if attempt == 1:
+                raise
+
+
+def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
+    for item, (_, load) in zip(queue.pages(job_id), descriptors, strict=True):
+        if not _active(queue, job_id):
+            return
+        if item["analysis"] is not None:
+            continue
+        number = item["number"]
+        try:
+            analysis = _retry(lambda: page.recognize(
+                load(), settings["source"], settings["direction"] == "rtl", tesseract,
+                assets / "tessdata", settings["translate_sfx"],
+            ))
+            queue.store_analysis(job_id, number, analysis)
+            print(f"OCR {number}/{len(descriptors)} · {item['name']}", flush=True)
+        except PROCESS_ERRORS as error:
+            queue.page_error(job_id, number, f"OCR: {error}")
+            print(f"Seite {number} · OCR fehlgeschlagen: {error}", file=sys.stderr, flush=True)
+
+
+def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
+    start = perf_counter()
+    translations = context.translate(engine, number, analysis)
+    timing = page.seconds(start)
+    original = load()
+    right_to_left = settings["direction"] == "rtl"
+    fonts = assets / "fonts"
+    image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts)
+    if isinstance(engine, Ollama):
+        translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
+                              if proposal["status"] == "offen"]
+        cramped = [index for index, result in enumerate(translated_regions)
+                   if result["status"] == "text_passt_nicht"]
+        if cramped:
+            start = perf_counter()
+            texts = [translated_regions[index]["original"] for index in cramped]
+            notes = context.model_context(number, analysis["language"], texts)
+            try:
+                shorter = engine.translate(analysis["language"], texts, {**notes, "compact": True})
+            except RuntimeError as error:
+                print(f"Seite {number} · Kurzfassung fehlgeschlagen: {error}", file=sys.stderr)
+            else:
+                for index, text in zip(cramped, shorter, strict=True):
+                    translations[index] = text
+                image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts)
+                render_time += extra
+            timing += page.seconds(start)
+    start = perf_counter()
+    temp = path.with_suffix(".tmp")
+    image.save(temp, format="PNG")
+    temp.replace(path)
+    return {
+        "number": number, "language": analysis["language"], "regions": regions,
+        "seconds": {**analysis["seconds"], "translation": timing, "cleanup_and_render": render_time,
+                    "png": page.seconds(start)},
+        "source": name, "output": f"pages/{path.name}",
+    }
+
+
+def _render_pages(queue, job_id, descriptors, settings, engine, stage, assets):
+    items = queue.pages(job_id)
+    analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
+    series, chapter = settings["series"], settings["chapter"]
+    context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
+    for item, (_, load) in zip(items, descriptors, strict=True):
+        if not _active(queue, job_id):
+            return
+        number = item["number"]
+        if number not in analyses:
+            continue
+        path = stage / "pages" / f"{number:04d}.png"
+        if item["result"] and path.is_file():
+            context.learn(json.loads(item["result"]))
+            print(f"Seite {number}/{len(items)} · Fortschritt übernommen", flush=True)
+            continue
+        try:
+            result = _retry(
+                lambda: _render_page(load, analyses[number], context, engine, number, item["name"],
+                                     settings, path, assets),
+                getattr(engine, "reset", None),
+            )
+            queue.store_result(job_id, number, result)
+            context.learn(result)
+            count = sum(region["status"] == "übersetzt" for region in result["regions"])
+            print(f"Seite {number}/{len(items)} · {item['name']} · {count} übersetzt", flush=True)
+        except PROCESS_ERRORS as error:
+            queue.page_error(job_id, number, f"Übersetzung oder Satz: {error}")
+            print(f"Seite {number} · {error}", file=sys.stderr, flush=True)
+
+
+def process(queue, job, preflight, assets, worker_script):
+    job_id = job["id"]
+    if not queue.move(job_id, "running", ("queued", "running")):
+        return
+    settings = json.loads(job["settings"])
+    source, output = Path(job["source"]), Path(job["output"])
+    work = work_directory(job)
+    try:
+        # A previous process may have published the directory just before stopping.
+        if output.exists():
+            if (output / "report.json").is_file() and (output / "manga.de.pdf").is_file():
+                report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+                if report.get("job_token") == job["token"]:
+                    if queue.publish(job_id, None, output, report, settings):
+                        shutil.rmtree(work, ignore_errors=True)
+                        print(f"PDF: {output / 'manga.de.pdf'}", flush=True)
+                    return
+            raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
+
+        tesseract, node = preflight(settings)
+        started = perf_counter()
+        fingerprint = formats.fingerprint(source)
+        stage = work / "result"
+        (stage / "pages").mkdir(parents=True, exist_ok=True)
+        if settings["ollama_model"]:
+            engine = nullcontext(Ollama(settings["ollama_url"], settings["ollama_model"]))
+        else:
+            engine = Bergamot(node, worker_script)
+        with formats.chapter_pages(source) as descriptors, engine as translator:
+            if not descriptors:
+                raise ValueError("Keine lesbaren Bildseiten gefunden.")
+            queue.prepare(job_id, fingerprint, [name for name, _ in descriptors])
+            _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets)
+            _render_pages(queue, job_id, descriptors, settings, translator, stage, assets)
+
+        report = _report(queue, job, settings, page.seconds(started))
+        _write_json(work / "report.json", report)
+        if not _active(queue, job_id):
+            print(f"Auftrag {job_id} · {queue.get(job_id)['status']}", flush=True)
+            return
+        if report["failed_pages"]:
+            raise RuntimeError(f"{len(report['failed_pages'])} Seite(n) offen. Bericht: {work / 'report.json'}")
+        if fingerprint != formats.fingerprint(source):
+            raise ValueError("Die Eingabe wurde während der Verarbeitung geändert. Ausgabe verworfen.")
+
+        start = perf_counter()
+        formats.write_pdf([stage / item["output"] for item in report["pages"]], stage / "manga.de.pdf")
+        report.update(pdf_seconds=page.seconds(start), elapsed_seconds=page.seconds(started))
+        _write_json(stage / "report.json", report)
+        if queue.publish(job_id, stage, output, report, settings):
+            shutil.rmtree(work, ignore_errors=True)
+            print(f"PDF: {output / 'manga.de.pdf'}\nBericht: {output / 'report.json'}", flush=True)
+            if report["status"] == "completed_with_warnings":
+                print("Hinweis: Der Bericht enthält unveränderte Regionen oder Seiten ohne Übersetzung.",
+                      file=sys.stderr)
+    except KeyboardInterrupt:
+        queue.move(job_id, "paused", ("running",))
+        raise
+    except PROCESS_ERRORS as error:
+        queue.move(job_id, "failed", ("running",), str(error))
+        raise

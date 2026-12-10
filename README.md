@@ -2,7 +2,7 @@
 
 Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Nach der Einrichtung läuft die Verarbeitung ohne Internet und ohne kostenpflichtige API.
 
-Die CLI ist der erste Meilenstein für die geplante Windows-Anwendung und den nativen Android-Reader. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Die CLI verarbeitet vollständige lokale Kapitel mit einer persistenten Warteschlange. Die grafische Windows-Anwendung und der native Android-Reader folgen in späteren Meilensteinen. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Installation unter Windows
 
@@ -37,9 +37,52 @@ Das Setup lädt OCR- und Übersetzungsmodelle, WASM und Schriften. Diese belegen
 
 - `--source auto` ist der Standard. `--source en`, `ja`, `ko` oder `zh` fixiert die Ausgangssprache und spart OCR-Aufrufe.
 - `--direction rtl` ist der Standard. `--direction ltr` ändert die Reihenfolge der Textblöcke innerhalb einer Zeile.
-- Bildnamen werden numerisch sortiert. Ein PDF wird mit 150 dpi gerastert. Das Zielverzeichnis muss neu sein.
+- Bildnamen werden numerisch sortiert. Ein PDF wird mit 150 dpi gerastert. Ein neues Kapitel braucht ein freies Zielverzeichnis.
 - `manga.de.pdf` enthält die ausgegebenen Seiten. `pages/` enthält die einzelnen PNG-Dateien. `report.json` enthält Sprache, OCR-Ergebnisse, Übersetzungen, Auslassungen und gemessene Zeiten. Der Bericht kann Originaldialoge enthalten.
 - Unsichere Regionen werden unverändert exportiert. Auch bei einer hohen OCR-Konfidenz kann der erkannte Text falsch sein. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
+
+## Kapitelaufträge fortsetzen
+
+Der bisherige Direktaufruf funktioniert wie gewohnt. Während der Verarbeitung werden OCR-Daten und fertige Seiten gespeichert. Nach einem Abbruch kannst du denselben Aufruf erneut starten. Für eine geplante Warteschlange nutze:
+
+```powershell
+.\manga.cmd queue add "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
+.\manga.cmd queue add "C:\Manga\Kapitel 02.cbz" -o ".\out\Kapitel 02" --translate-sfx
+.\manga.cmd queue run
+.\manga.cmd queue list
+```
+
+`queue pause ID` hält einen Auftrag nach dem laufenden Schritt an. `queue resume ID` reiht einen pausierten oder fehlgeschlagenen Auftrag wieder ein. `queue run ID` verarbeitet einen einzelnen Auftrag. `queue cancel ID` beendet einen Auftrag. Die Datenbank liegt unter `%LOCALAPPDATA%\UniversalMangaTranslator` beziehungsweise unter Linux in `${XDG_DATA_HOME:-~/.local/share}/UniversalMangaTranslator`. Mit `--queue-file` lässt sich ihr Pfad ändern. Bei `queue` steht die Option vor dem Unterbefehl.
+
+Das PDF wird erst veröffentlicht, wenn alle Seiten verarbeitet wurden. Ein Auftrag mit Seitenfehlern behält seine fertigen Seiten und einen Fehlerbericht in einem temporären Verzeichnis neben dem Ziel, dessen Pfad in der Fehlermeldung steht. Nach erfolgreicher Ausgabe werden die Zwischendateien entfernt. Der Bericht kann zusätzlich unveränderte unsichere Textregionen ausweisen.
+
+**Soundeffekte bleiben standardmäßig erhalten.** Mit `--translate-sfx` werden Effekte in sicher bearbeitbaren Regionen mitübersetzt. Die Einstellung gilt für den gesamten Auftrag einschließlich Wiederaufnahme.
+
+## Kapitelkontext und Glossar
+
+Bergamot ist die voreingestellte lokale Übersetzung. Sie verwendet ein Glossar und übernimmt bereits übersetzte, identische Dialoge aus dem Übersetzungsgedächtnis. Mit `--series "Meine Serie" --chapter 2` speichert der Auftrag Dialoge und Begriffe für spätere Kapitel derselben Serie. Beim Übersetzen eines früheren Kapitels werden neuere Einträge ausgefiltert. Wiederholt gleich geschriebene Namen können als Begriffe übernommen werden.
+
+Mit `--glossary glossar.json` kannst du Begriffe vorgeben:
+
+```json
+[
+  {"language": "en", "source": "Watchtower", "target": "Wachturm"}
+]
+```
+
+Für ein Modell, das beim Formulieren den erkannten Kapiteltext, vorangegangene Dialoge und Kontextnotizen berücksichtigt, starte lokal [Ollama](https://ollama.com/download) und verwende ein bereits installiertes Modell:
+
+```powershell
+.\manga.cmd ".\Kapitel 02.cbz" -o ".\out\Kapitel 02" --series "Meine Serie" --chapter 2 --ollama-model qwen2.5:3b --glossary ".\glossar.json"
+```
+
+Optional kann der lokale Ollama-Modus mit `--context kontext.json` kapitelgebundene Notizen berücksichtigen. Jedes Element hat `text`, `known_by` und optional `source`. `known_by` ist das früheste Kapitel, für das die Notiz spoilerfrei ist. Der Wiki-Befehl speichert die Einleitung einer öffentlichen MediaWiki-Seite:
+
+```powershell
+.\manga.cmd wiki "https://de.wikipedia.org/wiki/Manga" --known-by 2 -o ".\kontext.json"
+```
+
+Wähle die Kapitelgrenze nach dem Inhalt der Einleitung. Mit `--append` kannst du weitere Quellen mit eigener Kapitelgrenze zur Datei hinzufügen. Kapitelaufträge lesen die gespeicherte Datei lokal.
 
 ## Reproduzierbaren Vergleich erzeugen
 

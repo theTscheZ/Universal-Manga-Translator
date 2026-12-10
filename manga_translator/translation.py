@@ -16,10 +16,11 @@ class Bergamot(AbstractContextManager):
         self.process = None
         self.replies = queue.Queue()
 
-    def _read_replies(self):
-        for line in self.process.stdout:
-            self.replies.put(line)
-        self.replies.put(None)
+    @staticmethod
+    def _read_replies(process, replies):
+        for line in process.stdout:
+            replies.put(line)
+        replies.put(None)
 
     def translate(self, language: str, texts: list[str]) -> list[str]:
         if not texts:
@@ -29,7 +30,8 @@ class Bergamot(AbstractContextManager):
                 [self.executable, str(self.script)], text=True, encoding="utf-8",
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             )
-            threading.Thread(target=self._read_replies, daemon=True).start()
+            self.replies = queue.Queue()
+            threading.Thread(target=self._read_replies, args=(self.process, self.replies), daemon=True).start()
 
         translated = []
         batch = []
@@ -60,6 +62,9 @@ class Bergamot(AbstractContextManager):
         return result
 
     def __exit__(self, *exc):
+        self.reset()
+
+    def reset(self):
         if self.process:
             try:
                 self.process.stdin.close()
@@ -72,3 +77,4 @@ class Bergamot(AbstractContextManager):
                 self.process.wait()
             finally:
                 self.process.stdout.close()
+                self.process = None

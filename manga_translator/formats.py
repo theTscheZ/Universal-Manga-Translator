@@ -2,6 +2,8 @@
 
 import re
 from contextlib import contextmanager
+from functools import partial
+from hashlib import sha256
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
@@ -32,16 +34,57 @@ def _rgb(image):
     return rotated.convert("RGB")
 
 
-def pages(path: Path):
+def _images(path):
+    if not path.is_dir():
+        return [path]
+    return sorted(
+        (file for file in path.iterdir() if file.is_file() and file.suffix.casefold() in IMAGE_TYPES),
+        key=lambda file: (_order(file.name), file.name),
+    )
+
+
+def fingerprint(path: Path) -> str:
+    digest = sha256()
+    for file in _images(path):
+        digest.update(file.name.encode("utf-8") + b"\0")
+        with file.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        digest.update(b"\0" + str(file.stat().st_size).encode("ascii") + b"\0")
+    return digest.hexdigest()
+
+
+def _load_image(file):
+    with Image.open(file) as image:
+        return _rgb(image)
+
+
+def _load_member(archive, entry):
+    if entry.file_size > MAX_MEMBER_BYTES:
+        raise ValueError(f"Archivseite zu groß: {entry.filename}")
+    with archive.open(entry) as stream, Image.open(stream) as image:
+        return _rgb(image)
+
+
+def _load_pdf_page(document, index):
+    scale = 150 / 72
+    with _pdf_page(document, index) as page:
+        width, height = page.get_size()
+        if width * height * scale**2 > MAX_PAGE_PIXELS:
+            raise ValueError(f"PDF-Seite {index + 1} überschreitet das Pixellimit.")
+        bitmap = page.render(scale=scale)
+        try:
+            return _rgb(bitmap.to_pil())
+        finally:
+            bitmap.close()
+
+
+@contextmanager
+def chapter_pages(path: Path):
+    """Describe pages without decoding them so a damaged page can be handled on its own."""
     extension = path.suffix.casefold()
     if path.is_dir() or extension in IMAGE_TYPES:
-        files = sorted(
-            (file for file in path.iterdir() if file.is_file() and file.suffix.casefold() in IMAGE_TYPES),
-            key=lambda file: (_order(file.name), file.name),
-        ) if path.is_dir() else [path]
-        for file in files:
-            with Image.open(file) as image:
-                yield file.name, _rgb(image)
+        yield [(file.name, partial(_load_image, file)) for file in _images(path)]
     elif extension in {".cbz", ".zip"}:
         with ZipFile(path) as archive:
             members = []
@@ -50,25 +93,12 @@ def pages(path: Path):
                 if (not entry.is_dir() and name.suffix.casefold() in IMAGE_TYPES
                         and not any(part.startswith((".", "__MACOSX")) for part in name.parts)):
                     members.append(entry)
-            for entry in sorted(members, key=lambda member: (_order(member.filename), member.filename)):
-                if entry.file_size > MAX_MEMBER_BYTES:
-                    raise ValueError(f"Archivseite zu groß: {entry.filename}")
-                with archive.open(entry) as stream, Image.open(stream) as image:
-                    yield entry.filename, _rgb(image)
+            ordered = sorted(members, key=lambda member: (_order(member.filename), member.filename))
+            yield [(entry.filename, partial(_load_member, archive, entry)) for entry in ordered]
     elif extension == ".pdf":
-        scale = 150 / 72
         with pdfium.PdfDocument(path) as document:
-            for index in range(len(document)):
-                with _pdf_page(document, index) as page:
-                    width, height = page.get_size()
-                    if width * height * scale**2 > MAX_PAGE_PIXELS:
-                        raise ValueError(f"PDF-Seite {index + 1} überschreitet das Pixellimit.")
-                    bitmap = page.render(scale=scale)
-                    try:
-                        result = _rgb(bitmap.to_pil())
-                    finally:
-                        bitmap.close()
-                    yield f"{path.name} · {index + 1}", result
+            yield [(f"{path.name} · {index + 1}", partial(_load_pdf_page, document, index))
+                   for index in range(len(document))]
     else:
         raise ValueError(f"Unbekanntes Eingabeformat: {path}")
 

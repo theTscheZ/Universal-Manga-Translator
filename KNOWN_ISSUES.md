@@ -1,10 +1,17 @@
 # Bekannte Einschränkungen
 
 - Tesseract las im vertikalen japanischen Beispiel `嵐が近づいている。` als `内が近づいている。`. Die Folge war „Das Innere nähert sich“ statt „Der Sturm nähert sich“. Die hohe OCR-Konfidenz erkannte diesen Fehler nicht.
-- Bergamot übersetzt satzweise. Bei Japanisch, Koreanisch und Chinesisch kostet das englische Zwischenmodell Nuancen. Aus „Warten wir hier bis zum Morgen“ wurde im japanischen Beispiel „Ich werde hier bis zum Morgen warten“. Kapitelkontext und Glossar stehen auf der Roadmap.
+- Bergamot übersetzt satzweise. Bei Japanisch, Koreanisch und Chinesisch kostet das englische Zwischenmodell Nuancen. Aus „Warten wir hier bis zum Morgen“ wurde im japanischen Beispiel „Ich werde hier bis zum Morgen warten“. Der optionale Ollama-Modus verwendet Kapitelkontext. Die CLI unterstützt ein Glossar.
 - Die Erkennung bevorzugt vollständig umrandete, helle und annähernd konvexe Blasen und Kästen. Dunkle, offene, filigrane oder stark strukturierte Textbereiche, freistehender Dialog und sehr kleine Blasen können ausfallen. Text in einer unerkannten Region erscheint nicht in der Regionsliste.
 - Der SFX-Schutz nutzt Form, Lage und bekannte Lautwörter. Stilistisch ungewöhnliche Effekte innerhalb normaler Blasen können fehlklassifiziert werden. Im Test blieb das koreanische `쾅!` wegen unsicherer OCR stehen.
 - Die Erkennung verwendet eine bevorzugte Ausgangssprache pro Seite. Seiten mit gemischten Sprachen und Seiten mit sehr wenig Text profitieren von einer expliziten Sprachwahl.
 - Comic Neue ersetzt die Ausgangsschrift in wenigen Schnitten. Exakte Schriftidentifikation, Outline-Rekonstruktion, absichtliche Verzerrungen und allgemeine Schriftvergleiche fehlen. Zu große Texte bleiben unverändert, wenn der Satz in der Region scheitert.
 - OpenCV Telea eignet sich für kleine Masken in leichten Texturen. Für komplexe Zeichnungen und Raster sind weitere Modelltests nötig.
 - Unter Linux verifiziert. Installation und Inferenz unter Windows sowie GPU-Messungen stehen aus.
+
+## Kapitelverarbeitung
+
+- Bergamot verwendet Übersetzungsgedächtnis und Glossar. Für satzübergreifende Formulierung ist der optionale lokale Ollama-Modus vorgesehen. Dessen HTTP-Anbindung und Kontextgrenzen sind mit einem lokalen Testserver geprüft. Ein Lauf mit einem echten Ollama-Modell steht in der Cloud-Umgebung aus.
+- Bei aktivierter Soundeffekt-Übersetzung können klar erkannte Effekte in sicher bearbeitbaren Regionen ersetzt werden. Freistehende Effekte und Effekte, bei denen die Zeichnung beschädigt werden könnte, bleiben im Original.
+- Beim Wiki-Import gilt die vom Nutzer gesetzte Kapitelgrenze für die ganze gespeicherte Einleitung. Deren Inhalt ist bei der Auswahl der Grenze zu berücksichtigen.
+- Die neue Warteschlange wurde unter Linux geprüft. Die Abnahme dieses Meilensteins unter Windows steht aus.

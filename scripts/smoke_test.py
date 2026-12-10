@@ -26,7 +26,7 @@ def main():
         image.save(original)
         subprocess.run(
             [sys.executable, "-m", "manga_translator", str(original), "-o", str(output),
-             "--source", "en", "--node", args.node, "--tesseract", args.tesseract],
+             "--source", "en", "--queue-file", str(path / "queue.sqlite3"), "--node", args.node, "--tesseract", args.tesseract],
             cwd=root, check=True, timeout=120,
         )
         report = json.loads((output / "report.json").read_text(encoding="utf-8"))

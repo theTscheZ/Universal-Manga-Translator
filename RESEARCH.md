@@ -64,3 +64,9 @@ Im mittleren Lauf entfielen rund 10,0 s auf OCR, 2,6 s auf Modellstart und Über
 - **Koreanisch und Chinesisch:** Der Prototyp erkannte beide Ausgangssprachen und ersetzte sämtliche vier Dialoge. In „Der Sturm kommt.“ und „Wir warten bis zum Morgen.“ ging jeweils ein Detail verloren. Das reicht als Funktionsnachweis und zeigt den Bedarf an stärkerer Kontextübersetzung.
 
 Für den Prototyp bleibt die leichte, konservative Pipeline die Basis. Der stärkste Kandidat für einen nächsten OCR-Vergleich ist 48px-OCR auf zugeschnittenen sicheren Regionen, zusammen mit Manga OCR oder PaddleOCR für vertikale und komplexe Seiten. Vor einer Übernahme stehen Modelllizenz, Windows-Installation, größere Testseiten und eine eindeutige SFX-Rückfallstrategie an. Die gezeigten Messungen belegen die gewählten Konfigurationen und erlauben keine allgemeine Rangfolge der Projekte.
+
+## Meilenstein 2 · Kapitelprüfung
+
+Ein selbst erstelltes englisches Testkapitel mit drei Seiten wurde zweimal mit derselben Glossarvorgabe verarbeitet. „Captain Vale“ erschien durchgängig als „Kapitän Vale“. Die Standardeinstellung ersetzte sechs Dialoge und erhielt alle Soundeffekte. Der aktivierte Auftrag ersetzte zusätzlich drei sicher erkannte `BANG!` durch `KNALL!`. Die drei freistehenden `KRAK!` blieben erhalten. Gemessen wurden 2,6 s und 2,2 s pro vollständigem Lauf auf der Cloud-CPU mit bereits installierten Gewichten. Das sind einzelne Läufe auf kleinen, ähnlichen Seiten.
+
+Ein automatisierter Regressionstest beendete den Prozess nach dem ersten geschriebenen Ergebnis. Der Neustart übernahm alle OCR-Daten und die fertige Seite aus der Warteschlange. Weitere Tests prüfen beschädigte Archivseiten, beide Soundeffekt-Einstellungen, Pause und Abbruch, die Kapitelgrenzen von Glossar und Notizen sowie das Format der Ollama-Anfragen. Letztere wurden gegen einen lokalen Testserver ausgeführt. Die Cloud konnte beim Test den veröffentlichten Modellendpunkt nicht erreichen.

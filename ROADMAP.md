@@ -3,7 +3,7 @@
 | Meilenstein | Umfang | Stand |
 | --- | --- | --- |
 | 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Erster lokaler Test vom Nutzer bestätigt. Vertikale OCR und weitere Seitenstile bleiben Qualitätsschwerpunkte. |
-| 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung, bessere Typografie und optionale Soundeffekt-Übersetzung pro Auftrag. | Als Nächstes geplant |
+| 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung, bessere Typografie und optionale Soundeffekt-Übersetzung pro Auftrag. | CLI umgesetzt und unter Linux getestet. Windows-Abnahme und echter Ollama-Modelltest stehen aus. |
 | 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl, Fortschritt und Schalter für Soundeffekte. | Geplant |
 | 4 · Android | Vorhandenen Reader als Grundlage nutzen, Bibliothek, Offline-Downloads, WLAN/Tailscale und installierbare APK. | Geplant |
 | 5 · Unabhängiger Speicher | Backend evaluieren und integrieren, authentifizierte Synchronisation und Zugriff bei ausgeschaltetem PC. | Geplant |
@@ -26,3 +26,5 @@ Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enth�
 - Ein vollständiges lokales Kapitel wird mit Kapitelkontext und einem konsistenten Glossar ohne manuelle Nachbearbeitung übersetzt und als PDF ausgegeben.
 - Nach einer Unterbrechung setzt der Auftrag bei den noch offenen Seiten fort. Dauerhaft fehlgeschlagene Seiten werden im Bericht ausgewiesen.
 - Die CLI erhält je Auftrag die Option „Soundeffekte übersetzen“. Sie ist standardmäßig aus. Bei aktivierter Option werden zuverlässig erkannte Soundeffekte zur Übersetzung freigegeben, sofern sich der deutsche Text einsetzen lässt und die Zeichnung erhalten bleibt. Die Auswahl wird beim Fortsetzen des Auftrags übernommen. In Meilenstein 3 erscheint dieselbe Option in der Windows-Oberfläche.
+
+Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollständigen PDF-Export, Wiederaufnahme, Seitenfehler und den Schalter für Soundeffekte ab. Meilenstein 3 umfasst die Windows-Oberfläche und MangaDex.
