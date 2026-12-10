@@ -254,6 +254,15 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         outline_margin = np.ones((5, 5), np.uint8)
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
         raw = (grayscale < threshold) & (region.mask > 0)
+        if np.any(ink & (erase_area == 0)):
+            # Padding can pick up the contour beside a letter. Preserve it,
+            # but keep the failure if actual OCR glyphs reach the edge.
+            word_boxes = np.zeros_like(erase_area)
+            for x, y, w, h in reading.words:
+                cv2.rectangle(word_boxes, (x, y), (x + w - 1, y + h - 1), 255, cv2.FILLED)
+            if np.any(ink & (erase_area == 0) & (word_boxes > 0)):
+                return "tinte_am_rand", style, None
+            ink &= erase_area > 0
         ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
     erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     erase &= erase_area > 0

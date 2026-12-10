@@ -141,12 +141,15 @@ def sort_regions(regions, right_to_left):
     ]
 
 
-def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1) -> Reading | None:
+def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1, shear=0.0) -> Reading | None:
     vertical = segmentation == 5
     ink = cv2.findNonZero(255 - binary)
     x, y, width, height = cv2.boundingRect(ink)
     margin = 14
     cropped = binary[y:y + height, x:x + width]
+    if shear:
+        transform = np.float32([[1, shear, 0], [0, 1, 0]])
+        cropped = cv2.warpAffine(cropped, transform, (width + int(shear * height) + 1, height), borderValue=255)
     if scale > 1:
         cropped = cv2.resize(cropped, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     cropped = cv2.copyMakeBorder(cropped, margin, margin, margin, margin, cv2.BORDER_CONSTANT, value=255)
@@ -171,6 +174,10 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
         top = (int(row["top"]) - margin) // scale
         width = (int(row["width"]) + scale - 1) // scale
         height = (int(row["height"]) + scale - 1) // scale
+        if shear:
+            right = left + width - int(shear * top)
+            left -= int(np.ceil(shear * (top + height)))
+            width = right - left
         words.append((x + left, y + top, width, height))
         texts.append(text)
         if any(character.isalnum() for character in text):
@@ -242,6 +249,13 @@ def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Read
                 alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=2)
                 if alternative and (result is None or alternative.confidence > result.confidence):
                     result = alternative
+            if adaptive and language == "en" and not region.detected_text and (
+                result is None or result.confidence < 54 or (region.extra_outline and result.confidence < 64)
+            ):
+                for shear, scale in ((.10, 1), (.32, 2)):
+                    alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=scale, shear=shear)
+                    if alternative and (result is None or alternative.confidence > result.confidence):
+                        result = alternative
             if language in {"ja", "zh"} and np.ptp(x) > 3 * np.ptp(y) and (
                 result is None or result.confidence < 54
             ):
