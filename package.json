@@ -1,0 +1,11 @@
+{
+  "name": "universal-manga-translator-models",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@langle/mt-en-de": "2026.1125.0",
+    "@langle/mt-ja-en": "2026.1207.0",
+    "@langle/mt-ko-en": "2026.1210.0",
+    "@langle/mt-zh-en": "2026.1207.0"
+  }
+}

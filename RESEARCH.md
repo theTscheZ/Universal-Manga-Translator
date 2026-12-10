@@ -1,0 +1,66 @@
+# Recherche und CPU-Benchmark
+
+Stand 10. Dezember 2026. Revisionen wurden über Git ermittelt, öffentliche Releases separat über GitHub geprüft. Für die eigenen Repositories waren weder in den geprüften Ständen noch in den GitHub-Repositorydaten explizite Lizenzen ausgewiesen. Der Prototyp enthält eigenen Code. Für spätere Übernahme und Verteilung sind die Rechte an den jeweiligen Komponenten und Assets zu dokumentieren.
+
+## Eigene Referenzprojekte
+
+| Projekt | Geprüfter Stand | Relevanz |
+| --- | --- | --- |
+| [OnePieceTube_to_PDF](https://github.com/theTscheZ/OnePieceTube_to_PDF) | `main` `1b0fdc3`, veröffentlichtes Android-APK 1.1.0 | `scraper.py` und `onepiece_downloader.py` bieten Kapitellisten, Seitenabruf und PDF-Export. Die quellenspezifische Seitenermittlung gehört später in einen Provider. |
+| [Android-Branch](https://github.com/theTscheZ/OnePieceTube_to_PDF/tree/codex/android-manga-reader) | `e2b3b86`, App-Versionsname 1.1.1, zuletzt veröffentlichter Stand 1.1.0 | Wertvollste Reader-Grundlage. Kotlin/Compose, `MangaPageView.kt`, `ReadingOrder.kt`, `Library.kt`, `JpegPdfWriter.kt`, `DownloadWorker.kt` und `AutoUpdates.kt` decken PDF-Rendering, RTL, Lesefortschritt und automatische Downloads ab. Android SDK 35, Java 17, minSdk 26, AndroidX WorkManager, OkHttp und Jsoup. Reader- und Kapiteltests vorhanden. Der neuere Branch wurde hier gelesen, sein APK-Build und die Funktion des älteren Release-APKs wurden noch nicht geprüft. |
+| [SD-Remote-Generation](https://github.com/theTscheZ/SD-Remote-Generation) | `main` `390d340`, im Quellcode 0.10.8, veröffentlichtes APK 0.10.3 | `PcControlClient.kt`, `A1111Api.kt`, `RemoteViewModel.kt`, `GenerationStatusService.kt`, `SecureStore.kt` und Python-PC-Helper zeigen Endpunktauswahl, Tailscale, Statusabfragen und sichere Speicherung. Interessant für Transfer und Auftragsstatus. |
+| [DeviantArt-App-multi-img-download-fix](https://github.com/theTscheZ/DeviantArt-App-multi-img-download-fix) | `main` `de42fd0`, Versionsstand 0.1.8 im Commit, kein öffentliches GitHub-Release | Android-Bilddownload und Dateiverwaltung als ergänzende Referenz. |
+| [Samsung-TV-Remote-for-Android](https://github.com/theTscheZ/Samsung-TV-Remote-for-Android) | `main` `62117c3`, im Code 0.16, veröffentlichtes APK 0.10 | Verbindungszustände und Wiederverbindung als Referenz für Android-Netzwerkfehler. |
+| [Rhythm-Runner](https://github.com/theTscheZ/Rhythm-Runner) | `main` `b9641ed`, zusätzlicher Testbranch, kein öffentliches GitHub-Release | Struktur der Android-Oberfläche, langlebige Einstellungen und Hintergrundarbeit. |
+
+## Externe Referenzen
+
+| Projekt | Geprüfter Stand und Lizenz | Bewertung |
+| --- | --- | --- |
+| [Manga Image Translator](https://github.com/zyddnys/manga-image-translator) | `main` `89d7a8e`, Release `beta-0.3` als Modellquelle, GPL-3.0 im Repository | Vollständige lokale CLI und Renderer. CTD, 48px-OCR, M2M100 und LaMa-MPE sind gemeinsam ausführbar. Das Projekt warnt beim Start vor der experimentellen Python-Version. Die empfohlene Rust-Neufassung ist ein eigener, ungeprüfter Kandidat. |
+| [BallonsTranslator](https://github.com/dmMaze/BallonsTranslator) | `dev` `e170663`, Release 1.5.26, GPL-3.0 | Automatische Schriftgröße und Farben, Qt6-Satz, Headless-Modus, Plugin-Registry. Vorschau, manuelle Editorfunktionen und YSGDetector für SFX sind interessant. Modellzugriff auf Hugging Face war in der Cloud gesperrt. Offizielle GitHub-Release-Dateien von Manga Image Translator lieferten dieselben SHA-256-Werte für CTD, 48px-OCR und LaMa-MPE und ermöglichten den alternativen Vergleich. YSG-Gewichte und die optionale Yuzu-Schrifterkennung wurden nicht vermessen. |
+| [Manga OCR](https://github.com/kha-white/manga-ocr) | `master` `c333b5d`, 0.1.16, Apache-2.0 im Repository | Japanisches Spezialmodell für zugeschnittene Texte, auch vertikal. Benötigt Torch, Transformers und Modellgewichte. Gewichte am vorgesehenen Hugging-Face-Endpunkt waren hier nicht abrufbar. |
+| [Comic Text Detector](https://github.com/dmMaze/comic-text-detector) | `master` `440b978`, GPL-3.0 | ONNX auf CPU für Textregionen und Masken. In beiden großen Engines auf denselben Seiten gemessen. Keine verlässliche eigenständige SFX-Klassifizierung. |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | `main` `5cf9233`, 3.8.0, Apache-2.0 | Mehrsprachige OCR mit separaten Detektoren und Modellen. Kandidat für einen Vergleich an realen Panels, ohne End-to-End-Messung in diesem Lauf. |
+| [LaMa](https://github.com/advimman/lama) | `main` `786f593`, Apache-2.0 | Basis für KI-Inpainting. Die MPE-Variante aus den Manga-Engines wurde auf CPU ausgeführt. Modellgewichte sind separat zu lizenzieren. |
+| [Mihon](https://github.com/mihonapp/mihon) | `main` `aa491cf`, 0.21.3, Apache-2.0 | Modularer Android-Reader, Downloadverwaltung und Bibliothek. Der eigene Reader bleibt die Grundlage mit höherer Priorität. |
+| [Ollama](https://github.com/ollama/ollama) | `main` `ffc796e`, 0.40.21, MIT | Lokale API für Kapitelkontext und Glossar. Installationsgröße, RAM und Geschwindigkeit hängen von Modell und Plattform ab. |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | `master` `7de1119`, GitHub „Latest“ 1.1.1, MIT | GGUF und quantisierte lokale Modelle. Interessant für einen Windows-GPU-Test mit demselben Dialogkorpus und ausgewiesenen Kontextgrößen. |
+| [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | `main` `7047368`, 2.2, AGPL-3.0 oder kommerziell | Ausgereifte PDF-Bibliothek. Der Prototyp verwendet PDFium für die Rasterung und img2pdf für den verlustfreien Export. |
+
+## Entscheidung für den Prototyp
+
+- **OCR und Regionen:** Tesseract 5.5 mit Apache-2.0-`tessdata_fast` für vier Sprachen. OpenCV-Regionen sind bei klaren Blasen schnell und reduzieren Änderungen außerhalb der Dialoge. Die Modell-OCR aus den Referenzengines ist ein konkret belegter Kandidat für schwierige vertikale Texte.
+- **Übersetzung:** Bergamot v0.4.4 mit WASM, EN→DE direkt und JA/KO/ZH über EN. Die vier Mozilla-Gewichte werden aus den versionierten `@langle/mt-*`-Paketen installiert und sind laut beigefügten Modellhinweisen MPL-2.0. Der Prototyp lädt nur das deutsche Zielmodell und höchstens ein CJK-Modell gleichzeitig. Die Runner-Version und Modellpakete sind gepinnt. Bergamot selbst wird unter MPL-2.0 veröffentlicht.
+- **Bildbearbeitung:** Helle, gleichmäßige Hintergründe werden mit der lokalen Hintergrundfarbe rekonstruiert. Für kleine Masken auf ungleichmäßigen Flächen kommt OpenCV Telea zum Einsatz. OpenCV steht unter Apache-2.0. Der Prototyp behält LaMa als späteren Kandidaten für schwierige Hintergründe.
+- **Satz:** Comic Neue (SIL OFL 1.1) mit Regular, Bold, Italic und BoldItalic. Die Schrift deckt deutsche Sonderzeichen ab. Der Satz verwendet die Binnengrenze der erkannten Region und versucht balancierte Zeilen. Tintenfarbe und Strichstärke werden lokal geschätzt.
+- **PDF:** pypdfium2/PDFium für Import und img2pdf für PNG-Einbettung. Kein PDF-Optimierungsdienst oder kostenpflichtiger Renderer erforderlich.
+- **Kapitelkontext:** Lokale Instruct-Modelle sind für spätere Dialogkonsistenz interessant. Bergamot und M2M100 sind im Vergleich satzbasierte Maschinenübersetzung. Aussagen zu deutscher Qualität, Kontextfenster, Tokenrate oder VRAM von Instruct-Modellen erfordern einen eigenen Benchmark.
+
+Setup lädt Software und Gewichte aus den verlinkten Ursprüngen. Upstream-Quellcode aus den Manga-Engines und Modellgewichte werden nicht mit diesem Checkout verteilt. Bei einer späteren Distribution die Lizenz jedes eingebundenen Komponentenstands separat prüfen.
+
+## Benchmark
+
+Cloud-Linux x86_64 mit 2 CPU-Kernen Rechenbudget und 8 GiB Container-RAM. Keine GPU sichtbar. Vier selbst gezeichnete Seiten mit 840 × 1080 Pixeln, ovaler Dialogregion, getöntem Erzählerkasten, einem freien und einem umrandeten Soundeffekt pro Seite. Die japanische Dialogblase enthält vertikalen Satz. Alle drei Varianten erhielten dieselben PNG-Quellseiten. Alle Zeitmessungen erfolgten mit bereits installierten Gewichten. Die Messintervalle sind unter der Tabelle angegeben.
+
+Die vier Seiten liefern acht Dialoge und acht SFX-Regionen. `scripts/verify_demo.py` prüft Pixel außerhalb der freigegebenen Dialogzonen und in den SFX-Rechtecken sowie Maß und Inhalt jedes PDF-Bildes. Sprachliche Qualität und OCR-Fehler wurden zusätzlich anhand des erkannten Texts und der deutschen Ausgabe geprüft. Die Stichprobe erlaubt keine Aussagen über beliebige gedruckte oder gescannte Manga.
+
+| Variante | Laufzeit auf den vier Seiten | Veränderte SFX-Zonen | Pixeländerungen außerhalb der Dialogrechtecke |
+| --- | ---: | ---: | ---: |
+| Universal Manga Translator · Tesseract, Bergamot, OpenCV, PNG/PDF | **12,9 s** Median, drei Läufe zwischen 12,4 und 14,1 s | **0 von 8** | **0** |
+| BallonsTranslator · CTD, 48px-OCR, lokaler Bergamot-Testadapter, LaMa-MPE, PNG | 53,4 s, ein Lauf | 7 von 8 | 148.267 |
+| Manga Image Translator · CTD, 48px-OCR, M2M100 418M, LaMa-MPE, PNG | Drei PNGs nach 180 s Zeitlimit, chinesische Seite separat in 53,0 s | 6 von 8 | 64.638 |
+
+BallonsTranslator wurde mit seinem Headless-Modus, explizitem Ziel German und einem lokalen Testadapter über die Plugin-Registry ausgeführt. Der Adapter übergab die per Schriftzeichen zugeordnete OCR-Ausgabe an denselben Bergamot-Prozess wie der Prototyp. Sein reguläres M2M100-1.2B-Modell war in der Cloud nicht verfügbar. Manga Image Translator lief im lokalen Python-Modus mit `ctd` bei 1024 px, `48px`, `m2m100` mit Ziel `DEU`, `lama_mpe` bei 1024 px und horizontalem Satz. Die Messung des Prototyps verwendet das CLI-interne Intervall nach Prüfung der Eingaben, die Referenzmessungen enthalten zusätzlich Interpreter- und Programmstart. Die MIT-Messung umfasst einen Abbruch und einen separaten Neustart für die letzte Seite.
+
+Der Prototyp ersetzte acht Dialogblöcke. Drei umrandete SFX erkannte er als Soundeffekte. Ein koreanischer SFX blieb wegen unsicherer OCR stehen, die vier freistehenden SFX wurden von der Auswahl ausgeschlossen. Die Pixelprüfung schloss die Blasenränder aus dem bearbeitbaren Bereich aus. Alle vier PDF-Seiten enthielten genau ein RGB-Bild, das pixelgleich zum erzeugten PNG war. Ein echtes Original-PDF wurde wieder eingelesen und vollständig übersetzt. Ein CBZ-Test bestätigte numerische Sortierung (`2.png` vor `10.png`). Leere Eingaben und bestehende Ausgabeverzeichnisse wurden mit Fehler beendet.
+
+Im mittleren Lauf entfielen rund 10,0 s auf OCR, 2,6 s auf Modellstart und Übersetzung, 0,10 s auf Entfernen und Satz, 0,09 s auf PNG-Export und 0,03 s auf PDF-Export. Die CPU-Prozessgruppe belegte in den drei Läufen maximal rund 1,0 GiB beobachtetes RSS. Messwerte für VRAM und größere Originalseiten stehen aus.
+
+### Stichproben zur Textqualität
+
+- **Englisch:** Der Prototyp las „The storm is getting closer.“ vollständig und erzeugte „Der Sturm rückt näher.“ CTD zerlegte dieselbe Blase in den beiden Referenzläufen in zwei Blöcke. Manga Image Translator erzeugte „Die Sturm ist“ und „Genießen sich näher“, BallonsTranslator „Der Sturm ist“ und „näher kommen“.
+- **Japanischer Vertikalsatz:** Der Prototyp las `嵐` als `内`. 48px-OCR las `嵐が近づいている。` in beiden Referenzläufen korrekt. M2M100 erzeugte „Der Sturm nimmt nahe.“ Bergamot mit der 48px-OCR-Ausgabe erzeugte „Der Sturm nähert sich.“
+- **Koreanisch und Chinesisch:** Der Prototyp erkannte beide Ausgangssprachen und ersetzte sämtliche vier Dialoge. In „Der Sturm kommt.“ und „Wir warten bis zum Morgen.“ ging jeweils ein Detail verloren. Das reicht als Funktionsnachweis und zeigt den Bedarf an stärkerer Kontextübersetzung.
+
+Für den Prototyp bleibt die leichte, konservative Pipeline die Basis. Der stärkste Kandidat für einen nächsten OCR-Vergleich ist 48px-OCR auf zugeschnittenen sicheren Regionen, zusammen mit Manga OCR oder PaddleOCR für vertikale und komplexe Seiten. Vor einer Übernahme stehen Modelllizenz, Windows-Installation, größere Testseiten und eine eindeutige SFX-Rückfallstrategie an. Die gezeigten Messungen belegen die gewählten Konfigurationen und erlauben keine allgemeine Rangfolge der Projekte.

@@ -1,0 +1,7 @@
+.venv/
+.assets/
+__pycache__/
+*.py[cod]
+out/
+demo-output/
+/node_modules/

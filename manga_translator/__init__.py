@@ -1,0 +1,1 @@
+"""Lokaler Übersetzungsprototyp für Mangaseiten."""
