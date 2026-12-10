@@ -83,7 +83,8 @@ class Ollama:
                     "Schreibe natürliches, gesprochenes Deutsch. Aufeinanderfolgende Blasen können einen Satz bilden. "
                     "input und bubble_layout stehen in Lesereihenfolge. Übersetze zusammengehörige "
                     "Satzteile zuerst als eine Aussage und verteile sie anschließend auf ihre ursprünglichen "
-                    "Blasen. Bewahre dabei die Antwortpositionen und erkennbare Sprecherwechsel. "
+                    "Blasen. Bewahre erkennbare Sprecherwechsel. Panelgrenzen sind ein Hinweis auf Szenenwechsel. "
+                    "Gib nur Ausgaben für translate_indices zurück, sofern diese angegeben sind. "
                     "Wiederholte Wörter können je nach Szene unterschiedlich gemeint sein. "
                     "Lass Namen, Tonfall und Humor stehen. Füge keine Erklärungen zur Übersetzung hinzu. "
                     "Schreibe knapp genug für Sprechblasen. Wenn compact wahr ist, formuliere deutlich kürzer "
@@ -192,7 +193,8 @@ class ChapterContext:
         if not records:
             return []
         if isinstance(engine, Ollama):
-            layout = [{"index": index + 1, "box": item.get("box"), "text": item["original"]}
+            layout = [{"index": index + 1, "box": item.get("box"), "panel": item.get("panel"),
+                       "text": item["original"]}
                       for index, item in enumerate(records)]
             answer = []
             for start in range(0, len(records), 16):

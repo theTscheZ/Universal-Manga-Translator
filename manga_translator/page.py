@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import detector, ocr, render
+from . import detector, ocr, panels, render
 
 
 def seconds(start):
@@ -28,6 +28,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     regions = ocr.detect(gray, right_to_left, extended)
     if comic_detector:
         regions = ocr.sort_regions(regions + detector.proposals(gray, regions, assets), right_to_left)
+    ordered = panels.reading_order(gray, regions, right_to_left)
+    regions = [region for _, region in ordered]
     detection_time = seconds(start)
     start = perf_counter()
     candidates = [ocr.readings(gray, region, tesseract, assets / "tessdata", source, extended)
@@ -37,10 +39,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     language = ocr.preferred_language(candidates) if source == "auto" else source
 
     records = []
-    for region, options in zip(regions, candidates, strict=True):
+    for (panel_number, region), options in zip(ordered, candidates, strict=True):
         reading = max((item for item in options if item.language == language),
                       key=lambda item: item.confidence, default=None)
         record = {"box": list(region.box), "status": "ocr_unsicher"}
+        if panel_number is not None:
+            record["panel"] = panel_number
         if region.detected_text:
             record["detector"] = "comic"
         if region.extra_outline and reading is None:
