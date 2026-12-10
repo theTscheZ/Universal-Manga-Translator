@@ -98,6 +98,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
     pixels, gray = _pixels(image)
     extended = analysis.get("extended", False)
     regions = {tuple(region.box): region for region in ocr.detect(gray, right_to_left, extended)}
+    previous_regions = None
     records = []
     results = iter(translations)
     for proposal in analysis["regions"]:
@@ -118,6 +119,10 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             else:
                 box = tuple(proposal["box"])
                 region = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
+                if region is None:
+                    if previous_regions is None:
+                        previous_regions = {item.box: item for item in ocr.detect(gray, right_to_left, extended, split=False)}
+                    region = previous_regions.get(box)
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)

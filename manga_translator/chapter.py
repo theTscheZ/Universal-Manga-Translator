@@ -128,8 +128,9 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
         right_to_left = settings["direction"] == "rtl"
         fonts = assets / "fonts"
         custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+        tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)
         image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                   tight=not isinstance(engine, ContextualTranslator), custom_fonts=custom)
+                                                   tight=tight, custom_fonts=custom)
     if isinstance(engine, ContextualTranslator):
         open_regions = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
@@ -138,6 +139,9 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                    if result["status"] == "text_passt_nicht"]
         unreadable = [index for index, result in enumerate(translated_regions)
                       if result["status"] in {"übersetzung_unplausibel", "übersetzung_leer"}]
+        groups = {transcript[index]["group"] for index in cramped}
+        cramped = [index for index, entry in enumerate(transcript) if entry["group"] in groups]
+        unreadable = [index for index in unreadable if index not in cramped]
         if cramped or unreadable:
             start = perf_counter()
             compact = translations.copy()
@@ -156,11 +160,13 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
             timing += page.seconds(start)
             if compact != translations:
                 image, regions, extra = page.typeset(original, analysis, compact, right_to_left, fonts,
-                                                      custom_fonts=custom)
+                                                      tight=tight, custom_fonts=custom)
                 render_time += extra
                 candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                                      if proposal["status"] == "offen"]
-                for index in cramped + unreadable:
+                fitting_groups = groups - {transcript[index]["group"] for index in cramped
+                                           if candidate_regions[index]["status"] != "übersetzt"}
+                for index in [index for index in cramped if transcript[index]["group"] in fitting_groups] + unreadable:
                     accepted = {"übersetzt"} if index not in unreadable else {"übersetzt", "text_passt_nicht"}
                     if candidate_regions[index]["status"] in accepted:
                         translations[index] = compact[index]

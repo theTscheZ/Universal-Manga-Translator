@@ -164,7 +164,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11):
                     if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
                         continue
                     if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
-                        continue
+                        columns = blocked[y2] - blocked[y1]
+                        span = x2 - x1
+                        starts = np.flatnonzero(columns[span:] == columns[:-span])
+                        if not len(starts):
+                            continue
+                        x = int(starts[np.argmin(abs(starts - x1))]) - left
                     tail = fit(row + 1, end)
                     if tail is None:
                         continue
@@ -185,48 +190,16 @@ def _draw_lines(draw, placements, color):
             draw.text((x + offset, baseline), text, font=font, anchor="ls", fill=color)
 
 
-def _scaled_text(words, safe, paths, color):
-    # A square centred on the point with the most clearance is wholly inside
-    # the safe mask. Scale the complete typeset block into it as a last resort.
-    distance = cv2.distanceTransform(cv2.copyMakeBorder(
-        safe, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    _, radius, _, (x, y) = cv2.minMaxLoc(distance)
-    half = int((radius - 0.5) / np.sqrt(2))
-    if radius <= 0:
-        return None
-    fonts = tuple(_font(path, 24) for path in paths)
-    stride = max(sum(font.getmetrics()) for font in fonts)
-    width = max(stride * 2, round(np.sqrt(_line(words, fonts)[0][2] * stride)))
-    lines = []
-    current = []
-    for word in words:
-        trial = [*current, word]
-        if current and _line(trial, fonts)[0][2] > width:
-            lines.append(_line(current, fonts))
-            current = [word]
-        else:
-            current = trial
-    lines.append(_line(current, fonts))
-    width = max(right - left for (left, _, right, _), _ in lines) + 2
-    height = stride * len(lines)
-    ascent = max(font.getmetrics()[0] for font in fonts)
-    layer = Image.new("RGBA", (width, height))
-    placements = [(runs, (width - right - left) // 2, ascent + stride * index)
-                  for index, ((left, _, right, _), runs) in enumerate(lines)]
-    _draw_lines(ImageDraw.Draw(layer), placements, (*color, 255))
-    side = 2 * half + 1
-    scale = side / max(width, height)
-    layer = layer.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.Resampling.LANCZOS)
-    return layer, (x - 1 - layer.width // 2, y - 1 - layer.height // 2)
-
-
 def _nearby_letters(raw, ink, interior, glyph_size, vertical):
     # OCR word boxes may miss a letter or a short line. Recover adjacent
     # glyph-sized components only when entirely inside the known bubble.
     _, labels, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
     reach = max(4, round(glyph_size * .85))
-    search = cv2.dilate(ink.astype(np.uint8), cv2.getStructuringElement(
-        cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))) > 0
+    # A missed line can be farther away than the gap between letters.
+    along_line = 2 * reach + 1
+    across_lines = 2 * max(reach, round(glyph_size * 1.8)) + 1
+    window = (across_lines, along_line) if vertical else (along_line, across_lines)
+    search = cv2.dilate(ink.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, window)) > 0
     nearby = np.unique(labels[search & raw])
     unsafe = set(np.unique(labels[raw & ~interior]))
     out = ink.copy()
@@ -235,7 +208,7 @@ def _nearby_letters(raw, ink, interior, glyph_size, vertical):
             continue
         x, y, w, h, area = stats[index]
         width, height = (h, w) if vertical else (w, h)
-        if area >= 3 and width <= 3 * glyph_size and height <= 1.65 * glyph_size:
+        if area >= 3 and width <= 5 * glyph_size and height <= 1.65 * glyph_size:
             out[y:y+h, x:x+w] |= labels[y:y+h, x:x+w] == index
     return out
 
@@ -264,8 +237,14 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     glyph_axis = 2 if reading.vertical else 3
     original_size = np.median([word[glyph_axis] for word in reading.words])
     maximum = min(maximum, max(14, int(original_size * 1.55)))
-    layout = _layout(words, safe, paths, maximum)
-    if layout is None and not tight:
+    minimum = min(maximum, max(11, round(original_size * .85)))
+    layout = _layout(words, safe, paths, maximum, min_size=minimum)
+    tighter = layout is None and tight and not region.detected_text
+    if tighter:
+        narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
+                           borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        layout = _layout(words, narrow, paths, maximum, min_size=minimum)
+    if layout is None:
         return "text_passt_nicht", style, None
 
     # Typesetting needs a visual margin. Erasing recognised letters can go closer
@@ -299,16 +278,6 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     dark_core = ink & (grayscale <= np.quantile(grayscale[ink], 0.30))
     color = tuple(int(channel) for channel in np.median(source[dark_core], axis=0))
     rendered = Image.fromarray(cleaned)
-    if layout is None:
-        layout = _layout(words, erase_area, paths, 10, min_size=7)
-        if layout is None:
-            scaled = _scaled_text(words, erase_area, paths, color)
-            if scaled is None:
-                return "text_passt_nicht", style, None
-            layer, position = scaled
-            rendered.paste(layer, position, layer)
-        method += "+enger_satz"
-    if layout is not None:
-        _draw_lines(ImageDraw.Draw(rendered), layout, color)
+    _draw_lines(ImageDraw.Draw(rendered), layout, color)
     source[:] = np.asarray(rendered)
-    return "übersetzt", style, method
+    return "übersetzt", style, method + ("+enger_satz" if tighter else "")

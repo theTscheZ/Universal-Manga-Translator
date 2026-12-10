@@ -70,10 +70,12 @@ class ProviderUnavailable(RuntimeError):
 
 
 class ContextualTranslator:
-    def review_dialogue(self, language, context):
+    def review_dialogue(self, language, context, translate=False):
         indices = context["translate_indices"]
         fields = {"index": {"type": "integer"}, "source": {"type": "string"},
                   "continues_previous": {"type": "boolean"}, "uncertain": {"type": "boolean"}}
+        if translate:
+            fields["german"] = {"type": "string"}
         schema = {
             "type": "object",
             "additionalProperties": False,
@@ -92,11 +94,17 @@ class ContextualTranslator:
             "unmittelbar vorherigen Blase fortsetzt. Thematische Ähnlichkeit allein genügt nicht. "
             "Beachte Sprecherwechsel, Panelgrenzen, Satzzeichen und den Kapitelkontext. "
             "Ein Lautwort zählt als eigene Einheit."
+            + (" Lass source leer, wenn der OCR-Text unverändert bleibt. Fülle german. Übersetze zusammenhängende Aussagen zuerst vollständig ins "
+               "natürliche Deutsche und verteile sie auf die ursprünglichen IDs. Nutze box als Platzhinweis, "
+               "vermeide Wiederholungen und halte dich an das Glossar. Wenn zwei benachbarte Blasen Platz "
+               "teilen, verteile die Wörter dort gleichmäßig. Übertrage erkennbare Fettschrift mit **. "
+               "Nutze lateinische Buchstaben und übliche deutsche Satzzeichen." if translate else "")
         ), {"language": language, "stage": "transcript", **context}, "bubbles")
         if not isinstance(bubbles, list) or not all(
                 isinstance(item, dict) and type(item.get("index")) is int
-                and isinstance(item.get("source"), str) and item["source"].strip()
+                and isinstance(item.get("source"), str) and (translate or item["source"].strip())
                 and type(item.get("continues_previous")) is bool and type(item.get("uncertain")) is bool
+                and (not translate or isinstance(item.get("german"), str) and item["german"].strip())
                 for item in bubbles) or [item["index"] for item in bubbles] != indices:
             raise RuntimeError("Das Modell lieferte kein gültiges Transkript für die angeforderten Blasen.")
         return bubbles
@@ -207,8 +215,11 @@ class ChapterContext:
         # Prioritize the target page and its neighbours, then use the remaining context budget.
         neighbors = sorted(self.analyses, key=lambda index: (abs(index - number), index))
         extracts = {}
-        remaining = 7600
+        economical = bool(self.settings.get("chatgpt_model"))
+        remaining = 600 if economical else 7600
         for index in neighbors:
+            if economical and (index == number or abs(index - number) > 1):
+                continue
             excerpt = " | ".join(item["original"] for item in self.analyses[index]["regions"]
                                  if item["status"] == "offen" and not item.get("sound_effect"))
             if excerpt and remaining:
@@ -227,8 +238,10 @@ class ChapterContext:
                     if passage:
                         passages.append((len(topics & _topic_words(passage)), item.get("source", ""), passage))
         sources = []
-        remaining = 2200
-        for _, source, passage in sorted(passages, key=lambda item: item[0], reverse=True):
+        remaining = 450 if economical else 2200
+        for matches, source, passage in sorted(passages, key=lambda item: item[0], reverse=True):
+            if economical and not matches:
+                break
             if remaining <= 0:
                 break
             snippet = passage[:remaining]
@@ -245,21 +258,25 @@ class ChapterContext:
         catalog = self.settings.get("catalog") or {}
         return {"manga": catalog.get("manga", ""), "chapter": chapter, "current_page": number,
                 "chapter_text": [{"page": index, "text": extracts[index]} for index in sorted(extracts)],
-                "recent_translations": self.recent[-6:], "matching_memory": examples[:8],
+                "recent_translations": self.recent[-2 if economical else -6:],
+                "matching_memory": examples[:2 if economical else 8],
                 "glossary": self.terms(language, text), "source_notes": sources}
 
-    def _dialogue_transcript(self, engine, number, language, layout):
+    def _dialogue_transcript(self, engine, number, language, layout, translate=False):
         reviewed = {}
-        for start in range(0, len(layout), 16):
-            batch = layout[start:start + 16]
+        batch_size = 24 if translate else 16
+        for start in range(0, len(layout), batch_size):
+            batch = layout[start:start + batch_size]
             notes = self.model_context(number, language, [item["text"] for item in batch])
             notes.update(bubble_layout=layout[max(0, start - 2):start + len(batch) + 2],
                          translate_indices=[item["index"] for item in batch])
             try:
-                reviewed.update((item["index"], item) for item in engine.review_dialogue(language, notes))
+                reviewed.update((item["index"], item) for item in engine.review_dialogue(language, notes, translate=translate))
             except ProviderUnavailable:
                 raise
             except RuntimeError as error:
+                if translate:
+                    raise
                 print(f"Seite {number} · Transkriptprüfung fehlgeschlagen: {error}", file=sys.stderr)
 
         transcript = []
@@ -273,7 +290,7 @@ class ChapterContext:
             source = original
             uncertain = False
             if entry:
-                candidate = _normalized(entry["source"])
+                candidate = _normalized(entry["source"]) or original
                 uncertain = (entry["uncertain"] or
                              SequenceMatcher(None, original.casefold(), candidate.casefold(),
                                              autojunk=False).ratio() < 0.8)
@@ -286,7 +303,7 @@ class ChapterContext:
                                "reviewed": entry is not None, "uncertain": uncertain})
             previous_reviewed = entry is not None
             previous_effect = bubble["sound_effect"]
-        return transcript
+        return transcript, reviewed
 
     def translate(self, engine, number, analysis):
         language = analysis["language"]
@@ -295,7 +312,11 @@ class ChapterContext:
             return [], []
         if isinstance(engine, ContextualTranslator):
             layout = bubble_layout(records)
-            transcript = self._dialogue_transcript(engine, number, language, layout)
+            economical = bool(self.settings.get("chatgpt_model"))
+            transcript, reviewed = self._dialogue_transcript(engine, number, language, layout, translate=economical)
+            if economical:
+                return [self._apply_terms(engine, language, item["source"], reviewed[item["index"]]["german"])
+                        for item in transcript], transcript
             answer = []
             start = 0
             while start < len(records):

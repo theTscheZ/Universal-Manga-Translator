@@ -19,6 +19,7 @@ import sys
 
 mode = sys.argv[1]
 logged_in = mode != 'login'
+turns = 0
 for line in sys.stdin:
     call = json.loads(line)
     method = call.get('method')
@@ -40,7 +41,7 @@ for line in sys.stdin:
         events = [{'method': 'account/login/completed', 'params': {'loginId': 'login', 'success': True}}]
         logged_in = True
     elif method == 'model/list':
-        result = {'data': [{'displayName': 'GPT-6.2-Sol', 'model': 'gpt-6.2-sol',
+        result = {'data': [{'displayName': 'GPT-6-Luna', 'model': 'gpt-6-luna',
                             'supportedReasoningEfforts': [{'reasoningEffort': 'low'}]}]}
     elif method == 'thread/start':
         assert params['ephemeral'] and params['approvalPolicy'] == 'never'
@@ -50,14 +51,16 @@ for line in sys.stdin:
                   'credits': {'hasCredits': mode == 'paid', 'unlimited': False}}}
     elif method == 'turn/start':
         assert mode != 'paid'
-        assert params['model'] == 'gpt-6.2-sol' and params['effort'] == 'low'
+        turns += 1
+        assert mode != 'chapter' or turns == 1, 'A short page should use one model turn'
+        assert params['model'] == 'gpt-6-luna' and params['effort'] == 'low'
         assert params['serviceTier'] == 'default'
         assert params['outputSchema']['additionalProperties'] is False
         payload = json.loads(params['input'][0]['text'])
         if payload.get('stage') == 'transcript':
             entries = payload['bubble_layout']
             output = {'bubbles': [{'index': entry['index'], 'source': entry['text'],
-                                   'continues_previous': False, 'uncertain': False}
+                                   'continues_previous': False, 'uncertain': False, 'german': 'Wir warten noch.'}
                                   for entry in entries if entry['index'] in payload['translate_indices']]}
         else:
             assert payload['dialogue_transcript']
@@ -123,7 +126,7 @@ class ChatGPTTests(unittest.TestCase):
         with self.launch("chapter"), patch.object(sys, "argv", args):
             self.assertEqual(__main__.main(), 0)
         report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-        self.assertEqual(report["engine"], "ChatGPT · GPT-6.2 Sol")
+        self.assertEqual(report["engine"], "ChatGPT · GPT-6 Luna")
         self.assertEqual(report["totals"]["translated"], 2)
         self.assertEqual(len(report["pages"][0]["dialogue_transcript"]), 2)
         self.assertEqual((output / report["pdf"]).read_bytes()[:4], b"%PDF")

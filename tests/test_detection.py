@@ -36,7 +36,7 @@ def sample():
 
 
 class DetectionTests(unittest.TestCase):
-    def test_long_word_is_typeset_inside_the_bubble(self):
+    def test_long_word_is_not_shrunk_below_readable_size(self):
         gray = np.full((30, 50), 255, dtype=np.uint8)
         gray[12:19, 20:25] = 0
         rgb = np.repeat(gray[:, :, None], 3, axis=2)
@@ -46,9 +46,9 @@ class DetectionTests(unittest.TestCase):
         text = "Die **Donaudampfschifffahrtsgesellschaft** kommt."
         self.assertEqual(replace(rgb, gray, region, reading, text, FONT_DIR)[0], "text_passt_nicht")
         status, _, method = replace(rgb, gray, region, reading, text, FONT_DIR, tight=True)
-        self.assertEqual(status, "übersetzt")
-        self.assertTrue(method.endswith("+enger_satz"))
-        self.assertFalse(np.array_equal(rgb, original))
+        self.assertEqual(status, "text_passt_nicht")
+        self.assertIsNone(method)
+        np.testing.assert_array_equal(rgb, original)
         np.testing.assert_array_equal(rgb[[0, -1]], original[[0, -1]])
         np.testing.assert_array_equal(rgb[:, [0, -1]], original[:, [0, -1]])
 

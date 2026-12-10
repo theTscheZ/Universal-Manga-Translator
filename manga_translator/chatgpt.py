@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from .context import ContextualTranslator, ProviderUnavailable
 
 
-DEFAULT_MODEL = "GPT-6.2 Sol"
+DEFAULT_MODEL = "GPT-6 Luna"
 LABEL = "ChatGPT"
 EFFORT = "low"
 

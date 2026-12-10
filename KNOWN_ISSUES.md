@@ -5,7 +5,7 @@
 - Die Erkennung bevorzugt vollständig umrandete, helle und annähernd konvexe Blasen und Kästen. Dunkle, offene, filigrane oder stark strukturierte Textbereiche, freistehender Dialog und sehr kleine Blasen können ausfallen. Text in einer unerkannten Region erscheint nicht in der Regionsliste.
 - Der SFX-Schutz nutzt Form, Lage und bekannte Lautwörter. Stilistisch ungewöhnliche Effekte innerhalb normaler Blasen können fehlklassifiziert werden. Im Test blieb das koreanische `쾅!` wegen unsicherer OCR stehen.
 - Die Erkennung verwendet eine bevorzugte Ausgangssprache pro Seite. Seiten mit gemischten Sprachen und Seiten mit sehr wenig Text profitieren von einer expliziten Sprachwahl.
-- Comic Neue ist die Standardschrift. Eine mitgelieferte Originalschrift lässt sich im Manga-Profil hinterlegen. Die automatische Identifikation der Schriftfamilie, Kontureffekte und absichtliche Verzerrungen fehlen. Hervorhebungen einzelner Wörter hängen von OCR, gemessener Strichstärke und der Zuordnung zur Übersetzung ab. In sehr kleinen Blasen kann der verkleinerte Satz schwer lesbar werden.
+- Comic Neue ist die Standardschrift. Eine mitgelieferte Originalschrift lässt sich im Manga-Profil hinterlegen. Die automatische Identifikation der Schriftfamilie, Kontureffekte und absichtliche Verzerrungen fehlen. Hervorhebungen einzelner Wörter hängen von OCR, gemessener Strichstärke und der Zuordnung zur Übersetzung ab. Wenn die deutsche Fassung bei der Mindestgröße nicht in die Blase passt, wird sie im Bericht als offen ausgewiesen.
 - OpenCV Telea eignet sich für kleine Masken in leichten Texturen. Für komplexe Zeichnungen und Raster sind weitere Modelltests nötig.
 - Unter Linux verifiziert. Installation und Inferenz unter Windows sowie GPU-Messungen stehen aus.
 

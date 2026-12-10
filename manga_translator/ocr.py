@@ -87,14 +87,41 @@ def covered(candidate, existing, threshold=0.68):
     return False
 
 
-def detect(gray: np.ndarray, right_to_left: bool, extended=False) -> list[Region]:
+def _split_touching(region):
+    height, width = region.mask.shape
+    if min(height, width) < 70:
+        return [region]
+    padded = cv2.copyMakeBorder(region.mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    distance = cv2.distanceTransform(padded, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    core = (distance >= min(height, width) * 0.13).astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(core)
+    large = [index for index, row in enumerate(stats[1:], 1) if row[4] > height * width * 0.045]
+    if len(large) != 2:
+        return [region]
+    seeds = np.isin(labels, large)
+    _, nearest = cv2.distanceTransformWithLabels((~seeds).astype(np.uint8), cv2.DIST_L2, 5,
+                                                  labelType=cv2.DIST_LABEL_CCOMP)
+    result = []
+    x, y, _, _ = region.box
+    for index in large:
+        label = nearest[labels == index][0]
+        mask = np.where((nearest == label) & (region.mask > 0), 255, 0).astype(np.uint8)
+        left, top, w, h = cv2.boundingRect(mask)
+        result.append(Region((x + left, y + top, w, h), mask[top:top+h, left:left+w],
+                             extra_outline=region.extra_outline))
+    return result
+
+
+def detect(gray: np.ndarray, right_to_left: bool, extended=False, split=True) -> list[Region]:
     regions = list(_outlined_regions(gray, 168, True))
     if extended:
-        for threshold in (150, 195, 168):
+        for threshold in (150, 195, 168, 210, 225):
             for region in _outlined_regions(gray, threshold, False):
                 if not covered(region.box, regions):
                     region.extra_outline = True
                     regions.append(region)
+    if split and extended:
+        regions = [part for region in regions for part in _split_touching(region)]
     return sort_regions(regions, right_to_left)
 
 

@@ -231,7 +231,7 @@ class ChapterTests(unittest.TestCase):
             self.assertEqual([note["text"] for note in payload["source_notes"]], ["Früh bekannte Information"])
         self.assertEqual(self.report(output)["totals"]["translated"], 4)
 
-    def test_compact_ollama_retry_keeps_order_and_can_use_tight_typesetting(self):
+    def test_compact_ollama_retry_keeps_order_and_reports_unreadable_size(self):
         long_text = "Ein ziemlich langer deutscher Satz mit mehreren Wörtern. " * 18
         output = self.directory / "compact-out"
         with local_model(lambda *_: long_text) as (url, requests):
@@ -243,8 +243,9 @@ class ChapterTests(unittest.TestCase):
         self.assertEqual(retry["translate_indices"], first["translate_indices"])
         self.assertEqual(retry["bubble_layout"], first["bubble_layout"])
         report = self.report(output)
-        self.assertEqual(report["totals"]["translated"], 2)
-        self.assertEqual(report["totals"]["tight_typesetting"], 2)
+        self.assertEqual(report["totals"]["translated"], 0)
+        self.assertEqual(report["totals"]["tight_typesetting"], 0)
+        self.assertEqual(report["totals"]["uncertain"], 2)
 
     def test_dialogue_review_changes_only_certain_source_and_preserves_bubble_ids(self):
         output = self.directory / "reviewed-out"
