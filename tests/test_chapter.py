@@ -1,6 +1,7 @@
 """Regression coverage for chapter checkpoints, SFX and context boundaries."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from manga_translator.jobs import Queue
+from manga_translator.translation import Bergamot
 from manga_translator.wiki import wiki_note
 from scripts.make_demo import make_page
 
@@ -64,6 +66,13 @@ def local_model(respond):
 
 
 class ChapterTests(unittest.TestCase):
+    def test_bergamot_reads_comic_capitals_and_transfers_bold(self):
+        with Bergamot(shutil.which("node"), ROOT / "scripts" / "translate.cjs") as engine:
+            results = engine.translate("en", ["DO I REALLY HAVE TO SIT THROUGH THIS?", "This is my book."],
+                                       emphasis=[(), ("my",)])
+        self.assertIn("durchstehen", results[0])
+        self.assertIn("**mein**", results[1])
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -213,6 +222,21 @@ class ChapterTests(unittest.TestCase):
             self.assertEqual([page["page"] for page in payload["chapter_text"]], [1, 2])
             self.assertEqual([note["text"] for note in payload["source_notes"]], ["Früh bekannte Information"])
         self.assertEqual(self.report(output)["totals"]["translated"], 4)
+
+    def test_compact_ollama_retry_keeps_order_and_can_use_tight_typesetting(self):
+        long_text = "Ein ziemlich langer deutscher Satz mit mehreren Wörtern. " * 18
+        output = self.directory / "compact-out"
+        with local_model(lambda *_: long_text) as (url, requests):
+            self.run_chapter(self.original, output, "--ollama-model", "test", "--ollama-url", url)
+
+        self.assertEqual(len(requests), 2)
+        first, retry = [payload for _, payload in requests]
+        self.assertTrue(retry["compact"])
+        self.assertEqual(retry["translate_indices"], first["translate_indices"])
+        self.assertEqual(retry["bubble_layout"], first["bubble_layout"])
+        report = self.report(output)
+        self.assertEqual(report["totals"]["translated"], 2)
+        self.assertEqual(report["totals"]["tight_typesetting"], 2)
 
     def test_memory_and_glossary_include_only_previous_chapters(self):
         records = [{"language": "en", "regions": [

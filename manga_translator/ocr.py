@@ -44,6 +44,7 @@ class Reading:
     confidence: float
     words: list[tuple[int, int, int, int]]
     vertical: bool
+    word_texts: list[str] | None = None
 
 
 def _outlined_regions(gray, threshold, conservative):
@@ -163,7 +164,7 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
         score = min(100, score + 5)
     if len(script_characters) == 1 and score < 80 and not is_sound_effect(joined):
         return None
-    return Reading(language, joined, score, words, vertical)
+    return Reading(language, joined, score, words, vertical, texts)
 
 
 def _korean_spacing(texts, words):

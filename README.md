@@ -30,7 +30,9 @@ Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CL
 - **Qwen3 8B** ist die Empfehlung der App ab rund 16 GB RAM. Der Download belegt rund 5,2 GB.
 - **Bergamot** funktioniert mit der normalen Installation und ist die leichtere Option für PCs mit wenig freiem Speicher.
 
-Öffne **Einstellungen** und klicke auf **Empfehlung auswählen**, dann auf **Modell einrichten**. Die App verwendet vorhandenes Ollama oder installiert es unter Windows bei Bedarf über WinGet. Anschließend lädt sie das gewählte Modell und speichert es für neue Aufträge. **Modell testen** übersetzt einen Testsatz. Auf einem PC ohne unterstützte GPU läuft Ollama auf der CPU und kann länger brauchen. Die RAM-Angaben sind Richtwerte. Die Modellübersetzung läuft lokal.
+Öffne **Einstellungen** und klicke auf **Empfehlung auswählen**, dann auf **Modell einrichten**. Die App verwendet vorhandenes Ollama oder installiert es unter Windows bei Bedarf über WinGet. Anschließend lädt sie das gewählte Modell und speichert es für neue Aufträge. **Modell testen** übersetzt einen Testsatz. Auf einem PC ohne unterstützte GPU läuft Ollama auf der CPU und kann länger brauchen. Die RAM-Angaben sind Richtwerte. Die Modellübersetzung läuft lokal. Ollama erhält die Blasen in Lesereihenfolge und kann zusammengehörige Satzteile gemeinsam übersetzen. Bergamot verarbeitet die Texte einzeln.
+
+Unter **Manga-Kontext** kann ein Ordner mit der Originalschrift hinterlegt werden. Benenne die vier Schnitte `Regular.ttf`, `Bold.ttf`, `Italic.ttf` und `BoldItalic.ttf`. In der CLI entspricht das `--font-directory PFAD`. Ohne hinterlegte Schrift verwendet die App Comic Neue. Bei Platzmangel versucht Ollama eine kurze Fassung im Kontext. Für weiterhin zu lange Texte verwendet die App engeren oder verkleinerten Satz und meldet das im Bericht.
 
 Alternativ installiere Ollama und lade das Modell selbst:
 

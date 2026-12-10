@@ -7,6 +7,8 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from .translation import sentence_case
+
 
 def _normalized(text):
     return " ".join(text.split())
@@ -26,6 +28,13 @@ def _topic_words(text):
 def preserved_names(original, german):
     return {name for name in re.findall(r"(?<![.?!])\s([A-Z][a-z]{2,})\b", original)
             if re.search(_term_pattern(name), german)}
+
+
+def bubble_layout(records):
+    return [{"index": index, "box": item.get("box"), "panel": item.get("panel"),
+             "text": item["original"], "emphasis": item.get("emphasis", [])}
+            for index, item in enumerate(records, 1)]
+
 
 def read_entries(path, required, label):
     if path is None:
@@ -87,6 +96,11 @@ class Ollama:
                     "Gib nur Ausgaben für translate_indices zurück, sofern diese angegeben sind. "
                     "Wiederholte Wörter können je nach Szene unterschiedlich gemeint sein. "
                     "Lass Namen, Tonfall und Humor stehen. Füge keine Erklärungen zur Übersetzung hinzu. "
+                    "Übertrage sinngemäß, besonders bei Redewendungen. Prüfe jede Übersetzung auf "
+                    "Sprecher, Verneinung und Bedeutung. Nutze matching_memory nur als Anhaltspunkt. "
+                    "Wenn bubble_layout emphasis enthält, markiere die inhaltlich entsprechenden "
+                    "deutschen Wörter mit **, zum Beispiel: Das ist **mein** Buch. "
+                    "Die Markierung soll nur die betonten Wörter umfassen. "
                     "Schreibe knapp genug für Sprechblasen. Wenn compact wahr ist, formuliere deutlich kürzer "
                     "und behalte die Kernaussage. Gib genau eine Übersetzung je Text zurück."
                 )},
@@ -193,9 +207,7 @@ class ChapterContext:
         if not records:
             return []
         if isinstance(engine, Ollama):
-            layout = [{"index": index + 1, "box": item.get("box"), "panel": item.get("panel"),
-                       "text": item["original"]}
-                      for index, item in enumerate(records)]
+            layout = bubble_layout(records)
             answer = []
             for start in range(0, len(records), 16):
                 batch = records[start:start + 16]
@@ -212,23 +224,39 @@ class ChapterContext:
         pending = []
         for record in records:
             text = record["original"]
-            reuse = len(text) >= 10 and not record.get("sound_effect")
+            reuse = (len(text) >= 10 and not record.get("sound_effect") and not record.get("emphasis")
+                     and sentence_case(language, text) == text)
             known = self.translations.get((language, _normalized(text))) if reuse else None
             answer.append(known if known and not self.terms(language, text) else None)
             if answer[-1] is None:
                 pending.append(len(answer) - 1)
 
-        # Send bounded batches. The same source text within a page gets the same output.
-        unique = list(dict.fromkeys(records[index]["original"] for index in pending))
+        # Send bounded batches, keeping variants with different emphasis distinct.
+        keys = {index: (records[index]["original"], tuple(records[index].get("emphasis", ())))
+                for index in pending}
+        unique = list(dict.fromkeys(keys.values()))
         translated = {}
         for start in range(0, len(unique), 16):
-            texts = unique[start:start + 16]
-            results = engine.translate(language, texts)
-            translated.update(zip(texts, results, strict=True))
+            batch = unique[start:start + 16]
+            texts, emphasis = zip(*batch, strict=True)
+            results = engine.translate(language, texts, emphasis=emphasis) if any(emphasis) else engine.translate(
+                language, texts)
+            translated.update(zip(batch, results, strict=True))
         for index in pending:
-            text = records[index]["original"]
-            answer[index] = self._apply_terms(engine, language, text, translated[text])
+            key = keys[index]
+            answer[index] = self._apply_terms(engine, language, key[0], translated[key])
         return answer
+
+    def compact(self, engine, number, language, records, indices):
+        layout = bubble_layout(records)
+        texts = [records[index]["original"] for index in indices]
+        notes = self.model_context(number, language, texts)
+        neighbors = {neighbor for index in indices
+                     for neighbor in range(max(0, index - 2), min(len(records), index + 3))}
+        notes.update(compact=True, bubble_layout=[layout[index] for index in sorted(neighbors)],
+                     translate_indices=[index + 1 for index in indices])
+        return [self._apply_terms(engine, language, original, german)
+                for original, german in zip(texts, engine.translate(language, texts, notes), strict=True)]
 
     def _apply_terms(self, engine, language, source, german):
         terms = self.terms(language, source)

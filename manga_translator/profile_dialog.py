@@ -2,9 +2,10 @@
 
 import sqlite3
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 from .providers import chapter_number
+from .render import font_directory
 from .wiki import wiki_note
 
 
@@ -17,7 +18,7 @@ class ProfileDialog:
         self.window = tk.Toplevel(desktop.root)
         self.window.title(f"Manga-Kontext · {title}")
         self.window.transient(desktop.root)
-        self.window.minsize(630, 545)
+        self.window.minsize(630, 590)
         frame = ttk.Frame(self.window, padding=18)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="Manga-Kontext", style="Title.TLabel").pack(anchor="w")
@@ -29,6 +30,13 @@ class ProfileDialog:
         self.glossary.pack(fill="x", pady=(4, 12))
         self.typed_terms = {item["source"]: item for item in profile["glossary"]}
         self.glossary.insert("1.0", "\n".join(f"{item['source']} = {item['target']}" for item in profile["glossary"]))
+
+        ttk.Label(frame, text="Ordner mit Originalschrift · optional").pack(anchor="w")
+        self.font_folder = tk.StringVar(value=profile.get("font_directory") or "")
+        fonts = ttk.Frame(frame)
+        fonts.pack(fill="x", pady=(4, 12))
+        ttk.Entry(fonts, textvariable=self.font_folder).pack(side="left", fill="x", expand=True)
+        ttk.Button(fonts, text="Auswählen", command=self._browse_fonts).pack(side="left", padx=(8, 0))
 
         ttk.Label(frame, text="Wiki-Link oder eigene Notiz").pack(anchor="w")
         self.note = ttk.Entry(frame)
@@ -53,6 +61,11 @@ class ProfileDialog:
         self.list.column("source", width=480, stretch=True)
         self.list.pack(fill="both", expand=True, pady=(8, 0))
         self._refresh()
+
+    def _browse_fonts(self):
+        chosen = filedialog.askdirectory(parent=self.window)
+        if chosen:
+            self.font_folder.set(chosen)
 
     def _refresh(self):
         for item in self.list.get_children():
@@ -107,7 +120,9 @@ class ProfileDialog:
             glossary.append({**self.typed_terms.get(original.strip(), {}),
                              "source": original.strip(), "target": target.strip()})
         try:
-            self.desktop.service.save_series_profile(self.series, {"glossary": glossary, "context": self.notes})
+            folder = font_directory(self.font_folder.get().strip())
+            self.desktop.service.save_series_profile(self.series, {"glossary": glossary, "context": self.notes,
+                                                                   "font_directory": folder})
         except (OSError, ValueError, sqlite3.Error) as error:
             self.status.set(str(error))
         else:

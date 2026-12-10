@@ -8,8 +8,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from manga_translator.detector import model_path
+from manga_translator.ocr import Reading, Region
 from manga_translator.page import recognize
-from manga_translator.render import _nearby_letters
+from manga_translator.render import _nearby_letters, replace
 from scripts.make_demo import FONT_DIR
 
 
@@ -35,6 +36,22 @@ def sample():
 
 
 class DetectionTests(unittest.TestCase):
+    def test_long_word_is_typeset_inside_the_bubble(self):
+        gray = np.full((30, 50), 255, dtype=np.uint8)
+        gray[12:19, 20:25] = 0
+        rgb = np.repeat(gray[:, :, None], 3, axis=2)
+        original = rgb.copy()
+        region = Region((0, 0, 50, 30), np.full_like(gray, 255))
+        reading = Reading("en", "Yes", 99, [(20, 12, 5, 7)], False)
+        text = "Die **Donaudampfschifffahrtsgesellschaft** kommt."
+        self.assertEqual(replace(rgb, gray, region, reading, text, FONT_DIR)[0], "text_passt_nicht")
+        status, _, method = replace(rgb, gray, region, reading, text, FONT_DIR, tight=True)
+        self.assertEqual(status, "übersetzt")
+        self.assertTrue(method.endswith("+enger_satz"))
+        self.assertFalse(np.array_equal(rgb, original))
+        np.testing.assert_array_equal(rgb[[0, -1]], original[[0, -1]])
+        np.testing.assert_array_equal(rgb[:, [0, -1]], original[:, [0, -1]])
+
     def test_adjacent_letters_are_recovered_without_touching_the_outline(self):
         ink = np.zeros((32, 40), dtype=bool)
         ink[12:20, 7:10] = True

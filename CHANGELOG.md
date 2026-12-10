@@ -2,6 +2,8 @@
 
 ## Beelzebub-Stichprobe
 
+- Bergamot normalisiert englische Sätze in Versalien vor der Übersetzung.
+- Wortweise Fettschrift, optionale Originalschrift je Manga und engerer Satz für zu lange Übersetzungen. Ollama behält bei kurzen Fassungen die Blasennachbarn als Kontext.
 - Die adaptive englische Texterkennung liest schwache Ergebnisse in kleinen Ausschnitten erneut in doppelter Größe.
 - In geschlossenen Sprechblasen kann die Textentfernung näher an den Rand reichen. Benachbarte, von der OCR ausgelassene Buchstaben werden nur innerhalb der sicheren Blasenfläche entfernt.
 

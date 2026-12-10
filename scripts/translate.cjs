@@ -59,7 +59,7 @@ async function main() {
     let pivot;
     let pivotLanguage;
 
-    async function translate(language, texts) {
+    async function translate(language, texts, html) {
         if (!supported.has(language) || !Array.isArray(texts) || texts.some(text => typeof text !== 'string')) {
             throw new Error('Ungültiger Übersetzungsauftrag.');
         }
@@ -77,7 +77,7 @@ async function main() {
         try {
             for (const text of texts) {
                 sources.push_back(text);
-                options.push_back({ qualityScores: false, alignment: false, html: false });
+                options.push_back({ qualityScores: false, alignment: false, html });
             }
             results = language === 'en'
                 ? service.translate(direct, sources, options)
@@ -99,7 +99,7 @@ async function main() {
 
     for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
         const request = JSON.parse(line);
-        const translations = await translate(request.language, request.texts);
+        const translations = await translate(request.language, request.texts, request.html === true);
         process.stdout.write(JSON.stringify(translations) + '\n');
     }
     pivot?.delete();

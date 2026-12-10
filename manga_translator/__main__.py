@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import detector, ocr
+from . import detector, ocr, render
 from .chapter import PROCESS_ERRORS, process
 from .context import read_entries
 from .jobs import Queue, default_queue, effective_status, job_settings, worker_lock
@@ -19,6 +19,7 @@ ASSETS = ROOT / ".assets"
 
 
 def _preflight(settings):
+    render.font_directory(settings.get("font_directory"))
     tool_paths = {}
     tool_file = ASSETS / "windows-tools.json"
     if sys.platform == "win32" and tool_file.is_file():
@@ -70,6 +71,7 @@ def _chapter_arguments(parser):
     parser.add_argument("--chapter", type=int, help="Kapitelnummer für Spoilergrenze und Übersetzungsgedächtnis")
     parser.add_argument("--glossary", type=Path, help="JSON-Glossar")
     parser.add_argument("--context", type=Path, help="JSON-Kontext mit Kapitelgrenzen")
+    parser.add_argument("--font-directory", type=Path, help="Ordner mit den vier TTF-Schnitten der Originalschrift")
     parser.add_argument("--ollama-model", help="Bereits installiertes lokales Ollama-Modell mit Kapitelkontext")
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     parser.add_argument("--tesseract", help="Tesseract-Programm oder Pfad")
@@ -86,7 +88,8 @@ def _add(queue, args, reuse=False):
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "ollama_url", "tesseract", "node")})
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
-                    context=read_entries(args.context, ("text",), "Kontext"))
+                    context=read_entries(args.context, ("text",), "Kontext"),
+                    font_directory=render.font_directory(args.font_directory))
     return queue.add(args.input.resolve(strict=True), args.output.resolve(), settings, reuse=reuse)
 
 

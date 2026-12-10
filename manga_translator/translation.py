@@ -2,11 +2,21 @@
 
 import json
 import queue
+import re
 import subprocess
 import threading
 from contextlib import AbstractContextManager
+from html import escape, unescape
 
 MAX_REQUEST_CHARS = 6000
+
+
+def sentence_case(language, text):
+    if language != "en" or not text.isupper() or len(re.findall(r"[A-Z]{2,}", text)) < 3:
+        return text
+    lower = re.sub(r"\bi\b", "I", text.lower())
+    return re.sub(r"(^|[.!?]\s+)([^\w]*)([a-z])",
+                  lambda match: match[1] + match[2] + match[3].upper(), lower)
 
 
 class Bergamot(AbstractContextManager):
@@ -22,7 +32,7 @@ class Bergamot(AbstractContextManager):
             replies.put(line)
         replies.put(None)
 
-    def translate(self, language: str, texts: list[str]) -> list[str]:
+    def translate(self, language: str, texts: list[str], emphasis=None) -> list[str]:
         if not texts:
             return []
         if not self.process:
@@ -36,18 +46,31 @@ class Bergamot(AbstractContextManager):
         translated = []
         batch = []
         size = 0
-        for text in texts:
+        html = emphasis is not None
+        if emphasis is None:
+            emphasis = [()] * len(texts)
+        for text, words in zip(texts, emphasis, strict=True):
+            text = sentence_case(language, text)
+            if html:
+                # HTML mode transfers the emphasis tags via Bergamot's word alignment.
+                marked = {word.casefold() for word in words}
+                text = re.sub(r"\S+", lambda m: f"<b>{escape(m[0], quote=False)}</b>"
+                              if m[0].casefold() in marked else escape(m[0], quote=False), text)
             if len(text) > MAX_REQUEST_CHARS:
                 raise ValueError("Ein OCR-Block ist für die lokale Übersetzung zu lang.")
             if size + len(text) > MAX_REQUEST_CHARS:
-                translated.extend(self._request(language, batch))
+                translated.extend(self._request(language, batch, html))
                 batch, size = [], 0
             batch.append(text)
             size += len(text)
-        return translated + self._request(language, batch)
+        translated.extend(self._request(language, batch, html))
+        if html:
+            return [unescape(re.sub(r"<b>(.*?)</b>", lambda m: f"**{m[1]}**" if m[1].strip() else m[1],
+                                    text, flags=re.DOTALL)) for text in translated]
+        return translated
 
-    def _request(self, language, texts):
-        request = json.dumps({"language": language, "texts": texts}, ensure_ascii=False)
+    def _request(self, language, texts, html):
+        request = json.dumps({"language": language, "texts": texts, "html": html}, ensure_ascii=False)
         try:
             self.process.stdin.write(request + "\n")
             self.process.stdin.flush()

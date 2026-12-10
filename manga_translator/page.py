@@ -62,13 +62,16 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             threshold = 79 if region.detected_text else 75 if sound_effect else 54
             if (translate_sfx or not sound_effect) and reading.confidence >= threshold:
                 record.update(status="offen", reading=asdict(reading))
+                threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
+                if emphasized := render.emphasis(gray, region, reading, threshold):
+                    record["emphasis"] = emphasized
         records.append(record)
 
     return {"language": language, "regions": records, "extended": extended,
             "seconds": {"detection": detection_time, "ocr": seconds(start)}}
 
 
-def typeset(image, analysis, translations, right_to_left, fonts):
+def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None):
     start = perf_counter()
     pixels, gray = _pixels(image)
     extended = analysis.get("extended", False)
@@ -80,11 +83,12 @@ def typeset(image, analysis, translations, right_to_left, fonts):
         if proposal["status"] == "offen":
             reading = ocr.Reading(**proposal["reading"])
             text = re.sub(r"\s+", " ", next(results)).strip()
-            if not any(character.isalpha() for character in text):
+            plain = render.plain_text(text)
+            if not any(character.isalpha() for character in plain):
                 record["status"] = "übersetzung_leer"
-            elif not ocr.SCRIPT["en"].search(text):
+            elif not ocr.SCRIPT["en"].search(plain):
                 record["status"] = "übersetzung_unplausibel"
-            elif record.get("sound_effect") and _letters(text) == _letters(reading.text):
+            elif record.get("sound_effect") and _letters(plain) == _letters(reading.text):
                 record["status"] = "soundeffekt"
             else:
                 box = tuple(proposal["box"])
@@ -92,8 +96,14 @@ def typeset(image, analysis, translations, right_to_left, fonts):
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
-                status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold)
-                record.update(status=status, german=text, font=style, cleanup=method)
+                status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
+                                                       tight=tight, custom_fonts=custom_fonts)
+                if method and method.endswith("+enger_satz"):
+                    method = method.removesuffix("+enger_satz")
+                    record["tight_typesetting"] = True
+                record.update(status=status, german=plain, font=style, cleanup=method)
+                if text != plain:
+                    record["formatted_german"] = text
         records.append(record)
     return Image.fromarray(pixels), records, seconds(start)
 

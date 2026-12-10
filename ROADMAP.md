@@ -40,3 +40,5 @@ PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Vers
 ## Dialogqualität auf echten Seiten
 
 Panelgrenzen und Manga-Lesereihenfolge getrennt von der OCR prüfen. Verbundene Blasen als Aussage übersetzen und auf ihre ursprünglichen Positionen verteilen. Schwierige Schrift und Soundeffekte mit klaren Testbeispielen abdecken. Manga109Dialog ist ein Kandidat für die Bewertung von Sprecherzuordnung. Bildfähige Modelle kommen für unklare Blasenverbindungen und Sprecher infrage.
+
+Geordnete Blasen und Panelhinweise werden im Ollama-Modus übergeben. Wortbetonung, die optionale Originalschrift und enger Satz sind implementiert. Die Zuordnung von Sprechern, die Übersetzungsqualität und das Zusammenfügen von Blasen über schwierige Panellayouts hinweg bleiben Prüfpunkte für einen echten Qwen-Lauf.

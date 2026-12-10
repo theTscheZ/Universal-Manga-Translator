@@ -37,7 +37,7 @@ def _write_json(path, value):
 def _report(queue, job, settings, elapsed):
     records, failed = [], []
     totals = {"translated": 0, "sound_effects": 0, "sound_effects_translated": 0,
-              "uncertain": 0, "pages_without_translation": 0}
+              "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0}
     for item in queue.pages(job["id"]):
         if item["result"] is None:
             failed.append({"number": item["number"], "source": item["name"],
@@ -52,8 +52,10 @@ def _report(queue, job, settings, elapsed):
                                                   and region["status"] == "übersetzt"
                                                   for region in record["regions"])
         totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
+        totals["tight_typesetting"] += sum(region.get("tight_typesetting", False) for region in record["regions"])
         totals["pages_without_translation"] += "übersetzt" not in statuses
-    warnings = not settings.get("passthrough") and (totals["uncertain"] or totals["pages_without_translation"])
+    warnings = not settings.get("passthrough") and (
+        totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"])
     status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
     return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
             "translate_sound_effects": settings["translate_sfx"],
@@ -116,26 +118,39 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
         timing = page.seconds(start)
         right_to_left = settings["direction"] == "rtl"
         fonts = assets / "fonts"
-        image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts)
+        custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+        image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts,
+                                                   tight=not isinstance(engine, Ollama), custom_fonts=custom)
     if isinstance(engine, Ollama):
+        open_regions = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
         cramped = [index for index, result in enumerate(translated_regions)
                    if result["status"] == "text_passt_nicht"]
         if cramped:
             start = perf_counter()
-            texts = [translated_regions[index]["original"] for index in cramped]
-            notes = context.model_context(number, analysis["language"], texts)
+            compact = translations.copy()
             try:
-                shorter = engine.translate(analysis["language"], texts, {**notes, "compact": True})
+                for offset in range(0, len(cramped), 16):
+                    indices = cramped[offset:offset + 16]
+                    shorter = context.compact(engine, number, analysis["language"], open_regions, indices)
+                    for index, text in zip(indices, shorter, strict=True):
+                        compact[index] = text
             except RuntimeError as error:
                 print(f"Seite {number} · Kurzfassung fehlgeschlagen: {error}", file=sys.stderr)
-            else:
-                for index, text in zip(cramped, shorter, strict=True):
-                    translations[index] = text
-                image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts)
-                render_time += extra
             timing += page.seconds(start)
+            if compact != translations:
+                image, regions, extra = page.typeset(original, analysis, compact, right_to_left, fonts,
+                                                      custom_fonts=custom)
+                render_time += extra
+                candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
+                                     if proposal["status"] == "offen"]
+                for index in cramped:
+                    if candidate_regions[index]["status"] == "übersetzt":
+                        translations[index] = compact[index]
+            image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts,
+                                                  tight=True, custom_fonts=custom)
+            render_time += extra
     start = perf_counter()
     temp = path.with_suffix(".tmp")
     image.save(temp, format="PNG")
