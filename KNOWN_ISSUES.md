@@ -21,3 +21,8 @@
 - Der Entwicklungsrechner blockierte Livezugriffe auf MangaDex und die Ollama-Registry. Suche, Kapitelauswahl, Download und Modelleinrichtung wurden mit simulierten API-Antworten geprüft. Ein Live-Test mit MangaDex und echte Qwen3-Inferenz stehen aus.
 - Die Oberfläche wurde unter Linux auf einem virtuellen Display getestet. Der Start über das Windows-Batchscript sowie der automatische WinGet-Lauf für Ollama stehen auf einem Windows-PC zur Abnahme an.
 - Extern verlinkte, nicht verfügbare und für die OCR noch nicht unterstützte Kapitelausgaben werden beim Import ausgelassen. Verfügbarkeit und Sprachvarianten kommen aus der öffentlichen MangaDex-API.
+
+## Aktualisierte Texterkennung
+
+- Der optionale ONNX-Comic-Textdetektor ergänzt die geometrische Suche. Tesseract liest weiterhin den gefundenen Text. Vertikalsatz, gezeichnete Schrift und komplexe Hintergründe bleiben Fälle für eine gesonderte Qualitätsprüfung.
+- Bereits exportierte Kapitel behalten ihren bisherigen Namen und Ordner. Der aktualisierte Import erzeugt lesbare Namen. Die Bibliothek prüft für beide Formate, ob die PDF vorhanden ist.

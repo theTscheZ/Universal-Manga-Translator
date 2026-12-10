@@ -7,10 +7,10 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import ocr
+from . import detector, ocr
 from .chapter import PROCESS_ERRORS, process
 from .context import read_entries
-from .jobs import Queue, default_queue, job_settings, worker_lock
+from .jobs import Queue, default_queue, effective_status, job_settings, worker_lock
 from .wiki import wiki_command
 
 
@@ -53,6 +53,8 @@ def _preflight(settings):
     for name in needed:
         if not (ASSETS / name).is_file():
             raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
+    if settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
+        raise ValueError("Comic-Textdetektor fehlt. In der App unter Einstellungen einrichten.")
     return tesseract, node
 
 
@@ -61,6 +63,8 @@ def _chapter_arguments(parser):
     parser.add_argument("--output", "-o", type=Path, required=True, help="Ausgabeverzeichnis")
     parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
     parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
+    parser.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
+    parser.add_argument("--keep-pages", action="store_true", help="Einzelne PNG-Seiten zusätzlich zum PDF behalten")
     parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")
     parser.add_argument("--series", help="Serienname für das kapitelspezifische Übersetzungsgedächtnis")
     parser.add_argument("--chapter", type=int, help="Kapitelnummer für Spoilergrenze und Übersetzungsgedächtnis")
@@ -79,7 +83,7 @@ def _add(queue, args, reuse=False):
         raise ValueError("--context benötigt --ollama-model.")
     if args.chapter is not None and args.chapter < 0:
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
-    settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "series",
+    settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "ollama_url", "tesseract", "node")})
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"))
@@ -107,7 +111,7 @@ def _queue_command(argv):
             print(f"Eingereiht: Auftrag {_add(queue, args)}")
         elif args.command == "list":
             for job in queue.list():
-                print(f"{job['id']:>4} · {job['status']} · {job['source']} → {job['output']}")
+                print(f"{job['id']:>4} · {effective_status(job)} · {job['source']} → {job['output']}")
                 progress = queue.progress(job["id"])
                 if progress["pages"]:
                     print(f"       OCR {progress['recognized']}/{progress['pages']} · "

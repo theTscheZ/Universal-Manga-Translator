@@ -98,11 +98,11 @@ def _layout(text, safe_region, path, max_size):
     return None
 
 
-def replace(rgb, gray, region, reading, text, fonts):
+def replace(rgb, gray, region, reading, text, fonts, threshold=155):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
-    ink = (grayscale < 155) & (allowed > 0) & (region.mask > 0)
+    ink = (grayscale < threshold) & (allowed > 0) & (region.mask > 0)
     if not np.any(ink):
         return "keine_tintenmaske", None, None
     style = _style(ink, reading)
@@ -124,13 +124,15 @@ def replace(rgb, gray, region, reading, text, fonts):
     erase &= safe > 0
     if np.any(ink & ~erase):
         return "tinte_am_rand", style, None
-    background = source[(safe > 0) & ~erase & (grayscale >= 155)]
+    background = source[(safe > 0) & ~erase & (grayscale >= threshold)]
     if not len(background):
         return "kein_sicherer_hintergrund", style, None
 
     cleaned = source.copy()
     lo, hi = np.quantile(background, [0.1, 0.9], axis=0)
-    if np.max(hi - lo) <= 8:
+    if region.detected_text and np.max(hi - lo) > 10:
+        return "kein_sicherer_hintergrund", style, None
+    if np.max(hi - lo) <= 8 or region.detected_text:
         cleaned[erase] = np.median(background, axis=0)
         method = "flach"
     else:

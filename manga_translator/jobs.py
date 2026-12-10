@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .context import preserved_names
+from .exports import published_pdf
 
 
 
@@ -16,7 +17,8 @@ def job_settings(**overrides):
     defaults = {"source": "auto", "direction": "rtl", "translate_sfx": False,
                 "series": None, "chapter": None, "ollama_model": None,
                 "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
-                "node": None, "glossary": [], "context": []}
+                "node": None, "glossary": [], "context": [], "keep_pages": False,
+                "ocr_revision": 2, "comic_detector": False}
     return {**defaults, **overrides}
 
 def default_queue():
@@ -48,6 +50,13 @@ def worker_lock(path):
         except OSError as error:
             raise RuntimeError("Diese Warteschlange wird bereits verarbeitet.") from error
         yield
+
+
+def effective_status(job):
+    if (job["status"] in {"completed", "completed_with_warnings"}
+            and published_pdf(Path(job["output"])) is None):
+        return "missing"
+    return job["status"]
 
 
 class Queue:
@@ -85,6 +94,10 @@ class Queue:
                 german TEXT NOT NULL,
                 PRIMARY KEY (series, chapter, language, source)
             );
+            CREATE TABLE IF NOT EXISTS series_profiles (
+                series TEXT PRIMARY KEY,
+                settings TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS activity (
                 job INTEGER PRIMARY KEY REFERENCES jobs(id),
                 phase TEXT NOT NULL,
@@ -113,10 +126,24 @@ class Queue:
     def add(self, source, output, settings, reuse=False):
         data = encode(settings)
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             current = self.db.execute("SELECT * FROM jobs WHERE output=?", (str(output),)).fetchone()
+            if current is not None and current["status"] in {"completed", "completed_with_warnings"} and not output.exists():
+                for table in ("activity", "pages"):
+                    self.db.execute(f"DELETE FROM {table} WHERE job=?", (current["id"],))
+                self.db.execute("DELETE FROM jobs WHERE id=?", (current["id"],))
+                current = None
             if current is not None:
-                if reuse and current["status"] in {"queued", "running", "paused", "failed"} and (
-                        current["source"] == str(source) and current["settings"] == data):
+                previous = json.loads(current["settings"])
+                comparable = dict(settings)
+                # Previously queued work used the legacy export layout and retains its persisted layout.
+                for key in ("keep_pages", "ocr_revision"):
+                    if key not in previous:
+                        comparable.pop(key, None)
+                if "comic_detector" not in previous and not comparable.get("comic_detector"):
+                    comparable.pop("comic_detector", None)
+                if (reuse and current["status"] in {"queued", "running", "paused", "failed"}
+                        and current["source"] == str(source) and previous == comparable):
                     return current["id"]
                 raise ValueError(f"Ziel bereits reserviert (Auftrag {current['id']}, {current['status']}): {output}")
             if output.exists():
@@ -201,6 +228,17 @@ class Queue:
     def page_error(self, job, number, message):
         with self.db:
             self.db.execute("UPDATE pages SET error=?, result=NULL WHERE job=? AND number=?", (message, job, number))
+
+    def series_profile(self, series):
+        row = self.db.execute("SELECT settings FROM series_profiles WHERE series=?", (series,)).fetchone()
+        return json.loads(row["settings"]) if row else {"glossary": [], "context": []}
+
+    def save_series_profile(self, series, settings):
+        with self.db:
+            self.db.execute("""
+                INSERT INTO series_profiles VALUES (?, ?)
+                ON CONFLICT(series) DO UPDATE SET settings=excluded.settings
+            """, (series, encode(settings)))
 
     def memories(self, series, chapter):
         if not series:

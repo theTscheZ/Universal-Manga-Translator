@@ -18,7 +18,7 @@ def verify(inputs, outputs):
     truth = json.loads((inputs / "truth.json").read_text(encoding="utf-8"))
     report = json.loads((outputs / "report.json").read_text(encoding="utf-8"))
     pairs = []
-    with pikepdf.Pdf.open(outputs / "manga.de.pdf") as pdf:
+    with pikepdf.Pdf.open(outputs / report.get("pdf", "manga.de.pdf")) as pdf:
         assert len(truth) == len(report["pages"]) == len(pdf.pages), "Falsche Seitenzahl"
         for page, pdf_page in zip(report["pages"], pdf.pages, strict=True):
             name = page["source"]

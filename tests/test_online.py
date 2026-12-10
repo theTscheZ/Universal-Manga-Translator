@@ -46,7 +46,7 @@ class OnlineTests(unittest.TestCase):
         self.queue = self.root / "queue.sqlite3"
         self.service = DesktopService(self.queue)
         self.service.save({"library": str(self.root / "library"), "model": "",
-                           "preferred_language": "en", "keep_german": True})
+                           "preferred_language": "en", "keep_german": True, "keep_pages": True})
 
     def remote(self, url, _):
         path = urlsplit(url).path
@@ -87,13 +87,50 @@ class OnlineTests(unittest.TestCase):
         first_report = json.loads((first / "report.json").read_text())
         self.assertEqual(first_report["totals"]["sound_effects_translated"], 2)
         self.assertEqual(first_report["source_metadata"]["chapter_id"], CHAPTER_ID)
-        self.assertTrue((first / "manga.de.pdf").is_file())
+        self.assertEqual(first_report["pdf"], "Kapitel 2.5 – The signal.pdf")
+        self.assertTrue((first / first_report["pdf"]).is_file())
         second_report = json.loads((second / "report.json").read_text())
         self.assertEqual(second_report["status"], "completed")
         self.assertEqual(second_report["engine"], "Deutsches Original")
-        self.assertTrue((second / "manga.de.pdf").is_file())
+        self.assertTrue((second / second_report["pdf"]).is_file())
         with Image.open(second / "pages" / "0001.png") as original, Image.open(self.data) as sample:
             np.testing.assert_array_equal(np.asarray(original), np.asarray(sample))
+
+    def test_missing_pdf_can_be_enqueued_again_without_id_labels(self):
+        manga = MangaDex._manga(manga_document())
+        chapter = MangaDex._chapter(chapter_document())
+        [identifier], _ = self.service.add_online(manga, [chapter], False)
+        with patch.object(MangaDex, "_get", side_effect=self.remote):
+            with Queue(self.queue) as queue:
+                job = queue.get(identifier)
+                _run(queue, job)
+                output = Path(job["output"])
+        self.assertEqual(output.parent.parent.name, "Storm over Vale")
+        self.assertEqual(output.name, "Kapitel 2.5 – The signal")
+        self.assertEqual(self.service.jobs()[0]["status"], "completed")
+        pdf = output / "Kapitel 2.5 – The signal.pdf"
+        pdf.unlink()
+        self.assertEqual(self.service.jobs()[0]["status"], "missing")
+        new, skipped = self.service.add_online(manga, [chapter], False)
+        self.assertEqual(len(new), 1)
+        self.assertEqual(skipped, [])
+        self.assertEqual(self.service.jobs()[-1]["status"], "queued")
+        self.assertEqual(Path(self.service.jobs()[-1]["output"]).name, "Kapitel 2.5 – The signal (2)")
+
+    def test_series_profile_is_snapshotted_into_local_and_online_jobs(self):
+        manga = MangaDex._manga(manga_document())
+        chapter = MangaDex._chapter(chapter_document())
+        profile = {"glossary": [{"source": "signal", "target": "Feuerzeichen"}],
+                   "context": [{"text": "Vale leitet die Wache.", "known_by": 2}]}
+        self.service.save_series_profile(manga.id, profile)
+        self.service.save_series_profile(self.service.local_series("Storm over Vale"), profile)
+        self.service.add_online(manga, [chapter], False)
+        self.service.add_local(self.data, "Storm over Vale", "en", False, "3", "Der Turm")
+        for job in self.service.jobs():
+            self.assertEqual(job["options"]["glossary"], profile["glossary"])
+            self.assertEqual(job["options"]["context"], profile["context"])
+        self.service.save_series_profile(manga.id, {"glossary": [], "context": []})
+        self.assertEqual(self.service.jobs()[0]["options"]["context"], profile["context"])
 
     def test_at_home_uses_existing_pages_after_interruption(self):
         with patch.object(MangaDex, "_get", side_effect=self.remote):

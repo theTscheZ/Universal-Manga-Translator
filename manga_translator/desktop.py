@@ -12,8 +12,10 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from . import models
+from . import detector, models
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
+from .exports import local_metadata, published_pdf
+from .profile_dialog import ProfileDialog
 from .providers import LANGUAGES
 
 
@@ -26,6 +28,7 @@ ACCENT = "#7de0be"
 ACTIVE = "#30445a"
 UI_FONT = "Segoe UI" if os.name == "nt" else "Helvetica"
 
+ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 SOURCES = {"auto": "Automatisch", **{code: LANGUAGES[code] for code in ("en", "ja", "ko", "zh")}}
 
 
@@ -238,6 +241,7 @@ class Desktop:
         self.languages.pack(side="left")
         self.languages.bind("<<ComboboxSelected>>", lambda _: self._show_chapters())
         ttk.Button(controls, text="Alle Kapitel laden", command=self._load_feed).pack(side="right")
+        ttk.Button(controls, text="Manga-Kontext", command=self._online_context).pack(side="right", padx=6)
 
         wrapped, self.chapter_tree = _tree(detail, (("chapter", "Kapitel", 155, True),
                                                        ("vol", "Band", 50, False),
@@ -263,6 +267,19 @@ class Desktop:
                                             command=self._enqueue_online)
         self.process_selection.pack(side="right")
         wrapped.pack(fill="both", expand=True)
+
+    def _online_context(self):
+        if self.manga is None:
+            self.status.set("Wähle zuerst einen Manga aus.")
+        else:
+            ProfileDialog(self, self.manga.id, self.manga.title)
+
+    def _local_context(self):
+        title = self.import_title.get().strip()
+        if not title:
+            self.status.set("Gib zuerst den Manga-Titel ein.")
+        else:
+            ProfileDialog(self, self.service.local_series(title), title)
 
     def _describe(self, description):
         self.description.configure(state="normal")
@@ -385,10 +402,10 @@ class Desktop:
             if mode == "range":
                 chapters = chapter_range(chapters, self.from_chapter.get().strip(), self.to_chapter.get().strip())
             known = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
-                     if job["status"] != "cancelled"}
+                     if job["status"] not in {"cancelled", "missing"}}
             known_labels = {job["options"].get("catalog", {}).get("chapter_number") for job in self.jobs.values()
                             if self.manga and job["options"].get("catalog", {}).get("manga_id") == self.manga.id
-                            and job["status"] != "cancelled"}
+                            and job["status"] not in {"cancelled", "missing"}}
             preferred = self.preferences["preferred_language"]
             grouped = {}
             for chapter in chapters:
@@ -413,8 +430,17 @@ class Desktop:
             self.status.set("Wähle zuerst ein Kapitel aus.")
             return
         try:
-            ids, skipped = self.service.add_online(self.manga, [chapter for chapter in self.chapters
-                                                               if chapter.id in selection], self.remote_sfx.get())
+            chapters = [chapter for chapter in self.chapters if chapter.id in selection]
+            ids, skipped = self.service.add_online(self.manga, chapters, self.remote_sfx.get())
+            completed = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
+                         if job["status"] in FINISHED}
+            repeat = [chapter for chapter in chapters if chapter.id in completed]
+            if not ids and repeat and messagebox.askyesno(
+                "Kapitel erneut übersetzen",
+                "Für diese Auswahl gibt es bereits fertige PDFs. Erneut mit den aktuellen Einstellungen verarbeiten? "
+                "Die vorhandenen PDFs bleiben erhalten.", parent=self.root,
+            ):
+                ids, skipped = self.service.add_online(self.manga, repeat, self.remote_sfx.get(), retranslate=True)
             self.status.set(f"{len(ids)} Kapitel eingereiht" + (f" · {len(skipped)} übersprungen" if skipped else ""))
             if ids:
                 self.service.start_queue()
@@ -426,6 +452,8 @@ class Desktop:
         frame = self._tab("Dateiimport", "Lokales Kapitel importieren", "Wähle ein CBZ, ZIP, PDF, Bild oder einen Seitenordner.")
         self.import_path = tk.StringVar()
         self.import_title = tk.StringVar()
+        self.import_number = tk.StringVar()
+        self.import_chapter_title = tk.StringVar()
         self.import_source = tk.StringVar(value="Automatisch")
         self.local_sfx = tk.BooleanVar()
 
@@ -435,8 +463,16 @@ class Desktop:
         ttk.Entry(path, textvariable=self.import_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
         ttk.Button(path, text="Datei wählen", command=lambda: self._browse_import(False)).pack(side="left", padx=(0, 6))
         ttk.Button(path, text="Ordner wählen", command=lambda: self._browse_import(True)).pack(side="left")
-        ttk.Label(frame, text="Titel in der Bibliothek").pack(anchor="w", pady=(0, 6))
-        ttk.Entry(frame, textvariable=self.import_title, width=46).pack(anchor="w", pady=(0, 18))
+        ttk.Label(frame, text="Manga-Titel").pack(anchor="w", pady=(0, 6))
+        title_line = ttk.Frame(frame)
+        title_line.pack(anchor="w", pady=(0, 12))
+        ttk.Entry(title_line, textvariable=self.import_title, width=40).pack(side="left")
+        ttk.Button(title_line, text="Manga-Kontext", command=self._local_context).pack(side="left", padx=8)
+        ttk.Label(frame, text="Kapitelnummer und Kapiteltitel").pack(anchor="w", pady=(0, 6))
+        chapter_line = ttk.Frame(frame)
+        chapter_line.pack(anchor="w", pady=(0, 12))
+        ttk.Entry(chapter_line, textvariable=self.import_number, width=8).pack(side="left")
+        ttk.Entry(chapter_line, textvariable=self.import_chapter_title, width=36).pack(side="left", padx=(8, 0))
         ttk.Label(frame, text="Ausgangssprache").pack(anchor="w", pady=(0, 6))
         ttk.Combobox(frame, textvariable=self.import_source, values=tuple(SOURCES.values()),
                      state="readonly", width=26).pack(anchor="w", pady=(0, 10))
@@ -449,7 +485,11 @@ class Desktop:
                 filedialog.askopenfilename(parent=self.root, filetypes=[("Manga-Dateien", "*.cbz *.zip *.pdf *.png *.jpg *.jpeg *.webp *.gif"), ("Alle Dateien", "*")]))
         if path:
             self.import_path.set(path)
-            self.import_title.set(Path(path).stem)
+            if not self.import_title.get().strip():
+                self.import_title.set(Path(path).parent.name or Path(path).stem)
+            number, title = local_metadata(Path(path).stem)
+            self.import_number.set(number)
+            self.import_chapter_title.set(title)
 
     def _enqueue_import(self):
         path = self.import_path.get().strip()
@@ -459,7 +499,8 @@ class Desktop:
         source = next(code for code, label in SOURCES.items() if label == self.import_source.get())
         try:
             identifier = self.service.add_local(path, self.import_title.get().strip() or Path(path).stem,
-                                                source, self.local_sfx.get())
+                                                source, self.local_sfx.get(), self.import_number.get(),
+                                                self.import_chapter_title.get() or None)
             self.service.start_queue()
             self.status.set(f"Auftrag {identifier} eingereiht.")
             self.show("Warteschlange")
@@ -473,18 +514,23 @@ class Desktop:
                                                       ("src", "Quelle", 90, False),
                                                       ("status", "Status", 140, False)))
         wrapped.pack(fill="both", expand=True)
-        self.library_tree.bind("<Double-1>", lambda _: self._open_library("manga.de.pdf"))
+        self.library_tree.bind("<Double-1>", lambda _: self._open_library(None))
         actions = ttk.Frame(frame)
         actions.pack(fill="x", pady=(9, 0))
         ttk.Button(actions, text="PDF öffnen", style="Accent.TButton",
-                   command=lambda: self._open_library("manga.de.pdf")).pack(side="left")
+                   command=lambda: self._open_library(None)).pack(side="left")
         ttk.Button(actions, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left", padx=6)
         ttk.Button(actions, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
 
     def _open_library(self, item):
         selection = self.library_tree.selection()
         if selection and int(selection[0]) in self.jobs:
-            self._open(Path(self.jobs[int(selection[0])]["output"]) / item)
+            directory = Path(self.jobs[int(selection[0])]["output"])
+            location = published_pdf(directory) if item is None else directory / item
+            if location is None:
+                self._error("Die Kapitel-PDF fehlt.")
+            else:
+                self._open(location)
 
     def _open(self, location):
         try:
@@ -564,7 +610,7 @@ class Desktop:
                 detail = (progress_text(job["activity"]) if job["status"] == "running" else
                           f"{progress['rendered']}/{progress['pages']} Seiten" if progress["pages"] else "")
                 rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
-                if job["status"] in FINISHED and (Path(job["output"]) / "manga.de.pdf").is_file():
+                if job["status"] in FINISHED and published_pdf(Path(job["output"])):
                     provider = catalog.get("provider")
                     books.append((str(identifier), (manga, chapter or "Lokal",
                                                      "MangaDex" if provider == "mangadex" else "Lokal",
@@ -580,6 +626,8 @@ class Desktop:
         frame = self._tab("Einstellungen", "Einstellungen", "Bibliothek, Ausgangssprache und lokales Übersetzungsmodell.")
         self.library_path = tk.StringVar(value=self.preferences["library"])
         self.german = tk.BooleanVar(value=self.preferences["keep_german"])
+        self.keep_pages = tk.BooleanVar(value=self.preferences["keep_pages"])
+        self.comic_detector = tk.BooleanVar(value=self.preferences["comic_detector"])
         langs = {code: LANGUAGES[code] for code in ("en", "ja", "ko", "zh")}
         self.preferred_lang = tk.StringVar(value=langs.get(self.preferences["preferred_language"], "Englisch"))
         ttk.Label(frame, text="Bibliotheksordner", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
@@ -591,7 +639,9 @@ class Desktop:
         ttk.Combobox(frame, textvariable=self.preferred_lang, state="readonly", values=tuple(langs.values()),
                      width=24).pack(anchor="w")
         ttk.Checkbutton(frame, text="Vorhandene deutsche Kapitel direkt übernehmen", variable=self.german).pack(
-            anchor="w", pady=(3, 16))
+            anchor="w", pady=(3, 0))
+        ttk.Checkbutton(frame, text="Einzelne Seitenbilder zusätzlich zum PDF behalten",
+                        variable=self.keep_pages).pack(anchor="w", pady=(0, 12))
 
         ttk.Label(frame, text="Lokales Übersetzungsmodell", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
         self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
@@ -611,6 +661,13 @@ class Desktop:
         if recommended:
             ttk.Button(frame, text="Empfehlung auswählen", command=lambda: self.model.set(recommended)).pack(
                 anchor="w", pady=(9, 4))
+        ocr_options = ttk.Frame(frame)
+        ocr_options.pack(fill="x", pady=(10, 4))
+        ttk.Checkbutton(ocr_options, text="Comic-Textdetektor zusätzlich verwenden",
+                        variable=self.comic_detector).pack(side="left")
+        self.install_detector = ttk.Button(ocr_options, text="Comic-Textdetektor einrichten",
+                                           command=self._install_comic_detector)
+        self.install_detector.pack(side="left", padx=12)
         ttk.Button(frame, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(
             anchor="w", pady=(13, 0))
 
@@ -630,7 +687,9 @@ class Desktop:
                 raise ValueError("Bitte einen Bibliotheksordner wählen.")
             language = next((code for code, label in LANGUAGES.items() if label == self.preferred_lang.get()), "en")
             self.preferences = self.service.save({"library": library, "model": self._selected_model(),
-                                                  "keep_german": self.german.get(), "preferred_language": language})
+                                                  "keep_german": self.german.get(), "preferred_language": language,
+                                                 "keep_pages": self.keep_pages.get(),
+                                                 "comic_detector": self.comic_detector.get()})
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
         except (OSError, ValueError) as error:
             self._error(str(error))
@@ -657,6 +716,25 @@ class Desktop:
             self.events.put((self.model_hint.set, text))
 
         self._task(lambda: models.pull(model, progress), finished, failed)
+
+    def _install_comic_detector(self):
+        self.install_detector.configure(state="disabled")
+        self.status.set("Lade Comic-Textdetektor …")
+
+        def progress(message):
+            self.events.put((self.status.set, message))
+
+        def success(_):
+            self.install_detector.configure(state="normal")
+            self.comic_detector.set(True)
+            self._save_settings()
+            self.status.set("Comic-Textdetektor ist für neue Aufträge aktiv.")
+
+        def failed(message):
+            self.install_detector.configure(state="normal")
+            self._error(message)
+
+        self._task(lambda: detector.install(ASSETS, progress), success, failed)
 
     def _test_model(self):
         model = self._selected_model()

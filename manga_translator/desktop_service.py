@@ -3,31 +3,26 @@
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 from datetime import timedelta
 from pathlib import Path
-from uuid import uuid4
+from tempfile import NamedTemporaryFile
 
 from . import models
-from .jobs import Queue, default_queue, job_settings
+from .exports import chapter_filename, local_metadata, safe_name
+from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
 
 
 STATUSES = {"queued": "Eingereiht", "running": "Läuft", "paused": "Pausiert",
             "failed": "Fehlgeschlagen", "cancelled": "Abgebrochen", "completed": "Fertig",
-            "completed_with_warnings": "Fertig mit Hinweisen"}
+            "completed_with_warnings": "Fertig mit Hinweisen", "missing": "PDF fehlt"}
 PHASES = {"download": "Lade Mangaseiten", "ocr": "Texterkennung", "render": "Übersetzung und Satz",
           "import": "Lese Original", "copy": "Übernehme Original",
           "export": "PDF-Export"}
 FINISHED = {"completed", "completed_with_warnings"}
-
-
-def safe_name(label, limit=58):
-    label = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", label).strip(" .")
-    return label[:limit].rstrip(" .") or "Manga"
 
 
 def chapter_range(chapters, first, last):
@@ -78,7 +73,7 @@ class DesktopService:
 
     def settings(self):
         defaults = {"library": str(Path.home() / "Manga Translator"), "model": "",
-                    "keep_german": True, "preferred_language": "en"}
+                    "keep_german": True, "preferred_language": "en", "keep_pages": False, "comic_detector": False}
         if self.settings_path.is_file():
             defaults.update(json.loads(self.settings_path.read_text(encoding="utf-8")))
         return defaults
@@ -94,52 +89,104 @@ class DesktopService:
 
     def jobs(self):
         with Queue(self.queue) as queue:
-            return [dict(row, options=json.loads(row["settings"]), activity=queue.activity(row["id"]),
+            return [dict(row, status=effective_status(row), options=json.loads(row["settings"]), activity=queue.activity(row["id"]),
                          progress=queue.progress(row["id"])) for row in queue.list()]
 
     def _options(self, settings, sfx):
         model = settings["model"] or None
-        return job_settings(translate_sfx=sfx, ollama_model=model, desktop_ollama=bool(model))
+        return job_settings(translate_sfx=sfx, keep_pages=settings.get("keep_pages", False),
+                            comic_detector=settings.get("comic_detector", False),
+                            ollama_model=model, desktop_ollama=bool(model))
 
-    def add_local(self, path, title, source, sfx):
-        path = Path(path).resolve(strict=True)
-        preferences = self.settings()
-        output = Path(preferences["library"]) / "Lokale Kapitel" / f"{safe_name(title)}-{uuid4().hex[:6]}"
-        settings = self._options(preferences, sfx)
-        settings.update(source=source, catalog={"manga": title, "chapter": path.stem, "language": source,
-                                                "provider": "local"})
+    @staticmethod
+    def local_series(title):
+        return f"local:{' '.join(title.casefold().split())}"
+
+    def series_profile(self, series):
         with Queue(self.queue) as queue:
+            return queue.series_profile(series)
+
+    def save_series_profile(self, series, profile):
+        with Queue(self.queue) as queue:
+            queue.save_series_profile(series, profile)
+
+    @staticmethod
+    def _output_path(base, reserved):
+        path = base
+        index = 2
+        while str(path) in reserved or path.exists():
+            path = base.with_name(f"{base.name} ({index})")
+            index += 1
+        return path
+
+    @staticmethod
+    def _reserved(rows):
+        return {row["output"] for row in rows
+                if Path(row["output"]).exists() or effective_status(row) != "missing"}
+
+    def add_local(self, path, title, source, sfx, number="", chapter_title=None):
+        path = Path(path).resolve(strict=True)
+        inferred_number, inferred_title = local_metadata(path.stem)
+        number = number.strip().replace(",", ".") or inferred_number
+        order = chapter_number(number)
+        if number and order is None:
+            raise ValueError("Bitte eine Kapitelnummer wie 12 oder 12.5 eingeben.")
+        chapter_title = inferred_title if chapter_title is None else chapter_title.strip()
+        preferences = self.settings()
+        library = Path(preferences["library"]) / "Lokale Kapitel" / safe_name(title, 44)
+        settings = self._options(preferences, sfx)
+        series = self.local_series(title)
+        caption = f"Kapitel {number}" if number else path.stem
+        if number and chapter_title:
+            caption += f" · {chapter_title}"
+        settings.update(source=source, series=series if order is not None else None,
+                        chapter=float(order) if order is not None else None,
+                        catalog={"manga": title, "chapter": caption, "chapter_number": number,
+                                 "chapter_title": chapter_title, "language": source, "provider": "local"})
+        with Queue(self.queue) as queue:
+            settings.update(queue.series_profile(series))
+            name = Path(chapter_filename(settings, path)).stem
+            output = self._output_path(library / name, self._reserved(queue.list()))
             return queue.add(path, output, settings)
 
-    def add_online(self, manga, chapters, sfx):
+    def add_online(self, manga, chapters, sfx, retranslate=False):
         preferences = self.settings()
         options = self._options(preferences, sfx)
         library = Path(preferences["library"])
         ids, skipped = [], []
         with Queue(self.queue) as queue:
-            reserved = {job["output"] for job in queue.list()}
+            jobs = queue.list()
+            reserved = self._reserved(jobs)
+            known = {}
+            for job in jobs:
+                key = (json.loads(job["settings"]).get("remote") or {}).get("chapter")
+                if key:
+                    known.setdefault(key, set()).add(effective_status(job))
+            profile = queue.series_profile(manga.id)
             for chapter in chapters:
-                if not selectable(chapter, preferences["keep_german"]):
+                previous = known.get(chapter.id, set())
+                busy = previous - FINISHED - {"missing", "cancelled"}
+                if (not selectable(chapter, preferences["keep_german"]) or busy
+                        or (previous & FINISHED and not retranslate)):
                     skipped.append(chapter.label)
                     continue
                 volume = f"Band {safe_name(chapter.volume, 20)}" if chapter.volume else "Ohne Band"
-                name = f"{safe_name(chapter.label, 48)} [{safe_name(chapter.language)}]-{chapter.id[:12]}"
-                output = library / f"{safe_name(manga.title, 48)}-{manga.id[:12]}" / volume / name
-                if str(output) in reserved or output.exists():
-                    skipped.append(chapter.label)
-                    continue
+                name = safe_name(chapter.label.replace(" · ", " – ", 1), 65)
+                base = library / safe_name(manga.title, 44) / volume / name
+                output = self._output_path(base, reserved)
                 number = chapter_number(chapter.number)
                 passthrough = chapter.language == "de"
-                settings = {**options, "source": OCR_LANGUAGES.get(chapter.language, "auto"),
+                settings = {**options, **profile, "source": OCR_LANGUAGES.get(chapter.language, "auto"),
                             "series": manga.id if number is not None else None,
                             "chapter": float(number) if number is not None else None,
                             "passthrough": passthrough, "remote": {"provider": self.provider.id, "chapter": chapter.id},
                             "catalog": {"provider": self.provider.id, "manga": manga.title, "manga_id": manga.id,
                                         "chapter": chapter.label, "chapter_id": chapter.id, "chapter_number": chapter.number,
-                                        "volume": chapter.volume,
+                                        "volume": chapter.volume, "chapter_title": chapter.title,
                                         "language": chapter.language, "cover": manga.cover}}
                 ids.append(queue.add(f"https://mangadex.org/chapter/{chapter.id}", output, settings))
                 reserved.add(str(output))
+                known.setdefault(chapter.id, set()).add("queued")
         return ids, skipped
 
     def change(self, job, action):
@@ -177,7 +224,7 @@ class DesktopService:
         body = self.provider.cover(manga)
         if body:
             folder.mkdir(parents=True, exist_ok=True)
-            temporary = folder / f"{key}.{uuid4().hex}.tmp"
-            temporary.write_bytes(body)
-            temporary.replace(file)
+            with NamedTemporaryFile(dir=folder, delete=False) as temporary:
+                temporary.write(body)
+            Path(temporary.name).replace(file)
         return body

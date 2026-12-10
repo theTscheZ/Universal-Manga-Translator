@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import ocr, render
+from . import detector, ocr, render
 
 
 def seconds(start):
@@ -21,13 +21,19 @@ def _pixels(image):
     return result, cv2.cvtColor(result, cv2.COLOR_RGB2GRAY)
 
 
-def recognize(image, source, right_to_left, tesseract, tessdata, translate_sfx):
+def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
+              extended=False, comic_detector=False):
     _, gray = _pixels(image)
     start = perf_counter()
-    regions = ocr.detect(gray, right_to_left)
+    regions = ocr.detect(gray, right_to_left, extended)
+    if comic_detector:
+        regions = ocr.sort_regions(regions + detector.proposals(gray, regions, assets), right_to_left)
     detection_time = seconds(start)
     start = perf_counter()
-    candidates = [ocr.readings(gray, region, tesseract, tessdata, source) for region in regions]
+    candidates = [ocr.readings(gray, region, tesseract, assets / "tessdata", source, extended)
+                  for region in regions]
+    candidates = [[reading for reading in options if not region.extra_outline or reading.confidence >= 64]
+                  for region, options in zip(regions, candidates, strict=True)]
     language = ocr.preferred_language(candidates) if source == "auto" else source
 
     records = []
@@ -35,25 +41,30 @@ def recognize(image, source, right_to_left, tesseract, tessdata, translate_sfx):
         reading = max((item for item in options if item.language == language),
                       key=lambda item: item.confidence, default=None)
         record = {"box": list(region.box), "status": "ocr_unsicher"}
+        if region.detected_text:
+            record["detector"] = "comic"
+        if region.extra_outline and reading is None:
+            continue
         if reading:
             record.update(original=reading.text, confidence=round(reading.confidence, 1),
                           vertical=reading.vertical)
             sound_effect = ocr.is_sound_effect(reading.text)
             if sound_effect:
                 record.update(sound_effect=True, status="soundeffekt")
-            threshold = 75 if sound_effect else 54
+            threshold = 79 if region.detected_text else 75 if sound_effect else 54
             if (translate_sfx or not sound_effect) and reading.confidence >= threshold:
                 record.update(status="offen", reading=asdict(reading))
         records.append(record)
 
-    return {"language": language, "regions": records,
+    return {"language": language, "regions": records, "extended": extended,
             "seconds": {"detection": detection_time, "ocr": seconds(start)}}
 
 
 def typeset(image, analysis, translations, right_to_left, fonts):
     start = perf_counter()
     pixels, gray = _pixels(image)
-    regions = {tuple(region.box): region for region in ocr.detect(gray, right_to_left)}
+    extended = analysis.get("extended", False)
+    regions = {tuple(region.box): region for region in ocr.detect(gray, right_to_left, extended)}
     records = []
     results = iter(translations)
     for proposal in analysis["regions"]:
@@ -68,10 +79,12 @@ def typeset(image, analysis, translations, right_to_left, fonts):
             elif record.get("sound_effect") and _letters(text) == _letters(reading.text):
                 record["status"] = "soundeffekt"
             else:
-                region = regions.get(tuple(proposal["box"]))
+                box = tuple(proposal["box"])
+                region = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
-                status, style, method = render.replace(pixels, gray, region, reading, text, fonts)
+                threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
+                status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold)
                 record.update(status=status, german=text, font=style, cleanup=method)
         records.append(record)
     return Image.fromarray(pixels), records, seconds(start)

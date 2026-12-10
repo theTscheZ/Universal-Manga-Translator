@@ -21,3 +21,9 @@ Die Bergamot-Engine bleibt lokal und nutzt ein Gedächtnis für identische Dialo
 Die native Tk-Oberfläche verwendet dieselbe SQLite-Warteschlange wie die CLI. Netzwerk und Modelleinrichtung laufen außerhalb des UI-Threads. Der vorhandene Worker verarbeitet Aufträge separat. Die Oberfläche liest Status, Phase, Seitenzahl und die aus der laufenden Phase abgeleitete Schätzung aus der Datenbank.
 
 Der Provider bietet Suche, Linkauflösung, Kapitellisten, Cover und Downloads an. MangaDex verwendet seine öffentliche API und die offiziellen At-Home-Adressen. Bereits abgelegte Seiten bleiben bei Unterbrechungen erhalten. Nach vollständigem Download verarbeitet die bestehende Kapitelpipeline denselben lokalen Bildordner wie bei einem Dateiimport. Katalogmetadaten bleiben im Auftragsbericht und in der Bibliothek erhalten. Deutschsprachige Kapitel können ohne OCR und Bildbearbeitung als PDF eingebettet werden.
+
+## Ausgabe und Profile
+
+Der Abschlussbericht speichert den PDF-Namen. Die Bibliothek unterstützt zusätzlich den bisherigen Dateinamen und zeigt vorhandene PDFs an. Ohne aktivierte PNG-Option bleiben Zwischenbilder bis zur Veröffentlichung neben dem Ergebnisordner im Arbeitsverzeichnis. Nach Erfolg entfernt der Worker das Arbeitsverzeichnis. Bei einer Unterbrechung stehen die gespeicherten Seiten zur Wiederaufnahme bereit.
+
+Manga-Profile speichern Glossar und Notizen unter einer Serienkennung. Die Einstellungen eines Auftrags enthalten einen Snapshot des Profils. Kapitelgrenzen werden beim Zusammenstellen des Modellkontexts angewendet. Der optionale ONNX-Detektor schlägt zusätzliche Textrechtecke vor. Die OCR bestimmt weiterhin die Zeichen und Positionsmasken. Für vom Detektor allein vorgeschlagene Rechtecke erlaubt der Satz nur einen hinreichend gleichmäßigen Hintergrund.

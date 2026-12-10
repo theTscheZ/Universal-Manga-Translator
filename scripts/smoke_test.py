@@ -32,7 +32,7 @@ def main():
         report = json.loads((output / "report.json").read_text(encoding="utf-8"))
         if report["totals"]["translated"] != 2 or report["totals"]["sound_effects"] != 1:
             raise RuntimeError("Der Einrichtungstest lieferte nicht die erwarteten Dialoge und Soundeffekte.")
-        with pypdfium2.PdfDocument(output / "manga.de.pdf") as document:
+        with pypdfium2.PdfDocument(output / report["pdf"]) as document:
             if len(document) != 1:
                 raise RuntimeError("Das Test-PDF hat nicht genau eine Seite.")
     print("Einrichtungstest bestanden.")

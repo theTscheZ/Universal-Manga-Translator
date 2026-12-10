@@ -115,13 +115,26 @@ class ChapterTests(unittest.TestCase):
         self.assertEqual([page["source"] for page in report["pages"]], ["2.png", "10.png"])
         self.assertIn("Unwetter", report["pages"][0]["regions"][0]["german"])
         self.assertEqual(report["totals"]["sound_effects"], 2)
+        self.assertTrue((output / report["pdf"]).is_file())
+        self.assertFalse((output / "pages").exists())
+        self.assertTrue(all("output" not in page for page in report["pages"]))
         self.assertFalse(list(self.directory.glob("*.manga-work")))
+
+    def test_deleted_chapter_directory_reuses_previous_output_path(self):
+        import shutil
+
+        output = self.directory / "finished"
+        self.run_chapter(self.original, output)
+        shutil.rmtree(output)
+        self.assertIn("missing", self.queue_cli("list"))
+        self.run_chapter(self.original, output)
+        self.assertTrue((output / self.report(output)["pdf"]).is_file())
 
     def test_sound_effect_toggle_changes_only_the_safe_letters(self):
         off = self.directory / "sfx-off"
         output = self.directory / "sfx"
-        self.run_chapter(self.original, off)
-        self.run_chapter(self.original, output, "--translate-sfx")
+        self.run_chapter(self.original, off, "--keep-pages")
+        self.run_chapter(self.original, output, "--translate-sfx", "--keep-pages")
         report = self.report(output)
         self.assertEqual(self.report(off)["totals"]["sound_effects"], 1)
         self.assertEqual(report["totals"]["sound_effects_translated"], 1)
@@ -151,7 +164,7 @@ class ChapterTests(unittest.TestCase):
             file.write(self.original, "3.png")
         output = self.directory / "broken-out"
         self.run_chapter(archive, output, status=1)
-        self.assertFalse((output / "manga.de.pdf").exists())
+        self.assertFalse(output.exists())
         with Queue(self.queue) as queue:
             self.assertEqual(queue.get(1)["status"], "failed")
         report = self.report(next(self.directory.glob("*.manga-work")))

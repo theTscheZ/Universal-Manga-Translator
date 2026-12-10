@@ -27,3 +27,11 @@
 - Offizielle MangaDex-Suche, Titel- und Kapitellinks, Cover, Sprachauswahl und Kapitelauswahl.
 - Direkte Übernahme verfügbarer deutscher Kapitel, lokale Dateiimporte und über die Warteschlange gespeicherte Downloads.
 - Integrierte Qwen3-Empfehlung sowie optionale Installation, Download und Test über lokales Ollama.
+
+## 0.3.1 · Desktop-Qualitätsrunde
+
+- Kapitel-PDFs und Ausgabeordner mit lesbaren Namen. Die Bibliothek behandelt fehlende PDFs als offene Kapitel.
+- PDF-Ausgabe mit optionalem Behalten der PNG-Seiten. Abgeschlossene ältere Exporte bleiben in der Bibliothek lesbar.
+- Wiederholte Übersetzung desselben MangaDex-Kapitels mit aktuell gewähltem Modell und eigener Ausgabe.
+- Manga-Kontext und Glossar in der Oberfläche für Online- und lokale Titel. Wiki-Quellen mit Kapitelgrenze.
+- Erkennung kleinerer und grauer Sprechblasen sowie optionaler Comic-Textdetektor.

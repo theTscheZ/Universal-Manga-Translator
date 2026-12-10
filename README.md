@@ -10,7 +10,7 @@ Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bi
 2. Starte `setup.cmd` per Doppelklick. Für fehlende Programme verwendet das Skript WinGet. Windows kann für systemweite Installationen eine Bestätigung verlangen. Falls WinGet fehlt, installiere oder aktualisiere den [App-Installer von Microsoft](https://aka.ms/getwinget).
 3. Sobald der Einrichtungstest bestanden ist, starte **`start.cmd`** per Doppelklick. Unter **Entdecken** kannst du nach einem Manga suchen oder einen Titel- oder Kapitellink von MangaDex einfügen. Wähle die Kapitel und anschließend **Auswahl verarbeiten**.
 
-In der Warteschlange siehst du die laufende Phase, Seitenfortschritt und Fehler. Die fertigen PDFs öffnen sich aus der Bibliothek. Der Dateiimport und der Soundeffekt-Schalter sind auch in der Oberfläche verfügbar. Du kannst weiterhin PowerShell verwenden:
+In der Warteschlange siehst du die laufende Phase, Seitenfortschritt und Fehler. Die fertigen PDFs öffnen sich aus der Bibliothek. Fehlt eine PDF auf der Festplatte, gilt das Kapitel wieder als offen. Wählst du ein bereits verfügbares Kapitel erneut allein aus, erlaubt die App eine zweite Übersetzung mit den aktuellen Einstellungen. Die vorige PDF bleibt dabei erhalten. Der Dateiimport und der Soundeffekt-Schalter sind auch in der Oberfläche verfügbar. Du kannst weiterhin PowerShell verwenden:
 
 ```powershell
 .\manga.cmd "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
@@ -57,7 +57,8 @@ Das Setup lädt OCR- und Übersetzungsmodelle, WASM und Schriften. Diese belegen
 - `--source auto` ist der Standard. `--source en`, `ja`, `ko` oder `zh` fixiert die Ausgangssprache und spart OCR-Aufrufe.
 - `--direction rtl` ist der Standard. `--direction ltr` ändert die Reihenfolge der Textblöcke innerhalb einer Zeile.
 - Bildnamen werden numerisch sortiert. Ein PDF wird mit 150 dpi gerastert. Ein neues Kapitel braucht ein freies Zielverzeichnis.
-- `manga.de.pdf` enthält die ausgegebenen Seiten. `pages/` enthält die einzelnen PNG-Dateien. `report.json` enthält Sprache, OCR-Ergebnisse, Übersetzungen, Auslassungen und gemessene Zeiten. Der Bericht kann Originaldialoge enthalten.
+- Die PDF heißt beispielsweise `Kapitel 7 – Der Turm.pdf`. Windows erlaubt im Dateinamen keinen Doppelpunkt. Lokale Importe haben Felder für Kapitelnummer und Kapiteltitel. Ordner erhalten lesbare Namen. Falls ein Ordnername schon belegt ist, wird er durchnummeriert.
+- Standardmäßig bleiben nach dem Export die PDF und `report.json` erhalten. Für Einzelbilder aktiviere unter **Einstellungen** die Option **Einzelne Seitenbilder zusätzlich zum PDF behalten** oder nutze `--keep-pages` in der CLI. Der Bericht enthält Sprache, OCR-Ergebnisse, Auslassungen und Laufzeiten.
 - Unsichere Regionen werden unverändert exportiert. Auch bei einer hohen OCR-Konfidenz kann der erkannte Text falsch sein. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
 
 ## Kapitelaufträge fortsetzen
@@ -77,7 +78,15 @@ Das PDF wird erst veröffentlicht, wenn alle Seiten verarbeitet wurden. Ein Auft
 
 **Soundeffekte bleiben standardmäßig erhalten.** Mit `--translate-sfx` werden Effekte in sicher bearbeitbaren Regionen mitübersetzt. Die Einstellung gilt für den gesamten Auftrag einschließlich Wiederaufnahme.
 
+## Fehlende Sprechblasen
+
+Die Texterkennung läuft vor der Übersetzung. Qwen kann erkannte Dialoge flüssiger formulieren und in den Kapitelzusammenhang einordnen. Übersehene Blasen brauchen eine bessere Texterkennung.
+
+Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für zusätzliche Textbereiche aktiviere unter **Einstellungen → Comic-Textdetektor einrichten** das optionale Modell. Es lädt rund 95 MB. Der Detektor schlägt unter anderem freistehenden Text auf hellem, einheitlichem Hintergrund vor. Bereiche mit unsicherem Hintergrund bleiben geschützt. In der CLI kann das installierte Modell mit `--comic-detector` ausgewählt werden.
+
 ## Kapitelkontext und Glossar
+
+In der Oberfläche öffnest du **Manga-Kontext** beim ausgewählten MangaDex-Titel oder im **Dateiimport**. Dort kannst du Begriffe im Format `Original = Deutsch` festlegen und Wiki-Links oder eigene Notizen hinterlegen. Weise jeder Notiz das früheste spoilerfreie Kapitel zu. Neue Aufträge des Mangas übernehmen diese Daten. Nutze bei lokalen Importen denselben Manga-Titel und gib eine Kapitelnummer an, damit frühere Kapitel und Notizen zugeordnet werden.
 
 Bergamot ist die voreingestellte lokale Übersetzung. Sie verwendet ein Glossar und übernimmt bereits übersetzte, identische Dialoge aus dem Übersetzungsgedächtnis. Mit `--series "Meine Serie" --chapter 2` speichert der Auftrag Dialoge und Begriffe für spätere Kapitel derselben Serie. Beim Übersetzen eines früheren Kapitels werden neuere Einträge ausgefiltert. Wiederholt gleich geschriebene Namen können als Begriffe übernommen werden.
 
@@ -109,7 +118,7 @@ Die Demoseiten werden aus eigenen Zeichnungen und Texten erzeugt. Unter Linux nu
 
 ```bash
 .venv/bin/python scripts/make_demo.py demo-output/original
-.venv/bin/python -m manga_translator demo-output/original -o demo-output/de
+.venv/bin/python -m manga_translator demo-output/original -o demo-output/de --keep-pages
 .venv/bin/python scripts/verify_demo.py demo-output/original demo-output/de --comparison demo-output/vergleich.png
 ```
 

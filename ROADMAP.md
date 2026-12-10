@@ -28,3 +28,7 @@ Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enth�
 - Die CLI erhält je Auftrag die Option „Soundeffekte übersetzen“. Sie ist standardmäßig aus. Bei aktivierter Option werden zuverlässig erkannte Soundeffekte zur Übersetzung freigegeben, sofern sich der deutsche Text einsetzen lässt und die Zeichnung erhalten bleibt. Die Auswahl wird beim Fortsetzen des Auftrags übernommen. In Meilenstein 3 erscheint dieselbe Option in der Windows-Oberfläche.
 
 Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollständigen PDF-Export, Wiederaufnahme, Seitenfehler und den Schalter für Soundeffekte ab. Meilenstein 3 umfasst die Windows-Oberfläche und MangaDex.
+
+## Qualitätsrunde vor dem Android-Reader
+
+PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Die Texterkennung wurde mit einer zusätzlichen lokalen Option für schwierige Seiten erweitert. Der nächste Qualitätstest verwendet ein repräsentatives Kapitel und misst erkannte Dialoge, OCR-Fehler und die Übersetzung mit Qwen getrennt. Anschließend folgt der Android-Reader aus Meilenstein 4.

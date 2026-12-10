@@ -14,6 +14,7 @@ from PIL import Image
 
 from . import formats, page
 from .context import ChapterContext, Ollama
+from .exports import chapter_filename, published_pdf
 from .translation import Bergamot
 from .providers import PROVIDERS
 
@@ -93,7 +94,8 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
             else:
                 analysis = _retry(lambda: page.recognize(
                     load(), settings["source"], settings["direction"] == "rtl", tesseract,
-                    assets / "tessdata", settings["translate_sfx"],
+                    assets, settings["translate_sfx"], settings.get("ocr_revision", 1) >= 2,
+                    settings.get("comic_detector", False),
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
@@ -146,12 +148,12 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
     }
 
 
-def _render_pages(queue, job_id, descriptors, settings, engine, stage, assets):
+def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, assets):
     items = queue.pages(job_id)
     analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
     series, chapter = settings["series"], settings["chapter"]
     context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
-    rendered = sum(item["result"] is not None and (stage / "pages" / f"{item['number']:04d}.png").is_file()
+    rendered = sum(item["result"] is not None and (page_directory / f"{item['number']:04d}.png").is_file()
                    for item in items)
     phase = "copy" if settings.get("passthrough") else "render"
     queue.update_activity(job_id, phase, rendered, len(items))
@@ -161,7 +163,7 @@ def _render_pages(queue, job_id, descriptors, settings, engine, stage, assets):
         number = item["number"]
         if number not in analyses:
             continue
-        path = stage / "pages" / f"{number:04d}.png"
+        path = page_directory / f"{number:04d}.png"
         if item["result"] and path.is_file():
             context.learn(json.loads(item["result"]))
             print(f"Seite {number}/{len(items)} · Fortschritt übernommen", flush=True)
@@ -193,12 +195,13 @@ def process(queue, job, preflight, assets, worker_script):
     try:
         # A previous process may have published the directory just before stopping.
         if output.exists():
-            if (output / "report.json").is_file() and (output / "manga.de.pdf").is_file():
+            if (output / "report.json").is_file():
                 report = json.loads((output / "report.json").read_text(encoding="utf-8"))
-                if report.get("job_token") == job["token"]:
+                pdf = published_pdf(output, report)
+                if pdf and report.get("job_token") == job["token"]:
                     if queue.publish(job_id, None, output, report, settings):
                         shutil.rmtree(work, ignore_errors=True)
-                        print(f"PDF: {output / 'manga.de.pdf'}", flush=True)
+                        print(f"PDF: {pdf}", flush=True)
                     return
             raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
 
@@ -223,7 +226,10 @@ def process(queue, job, preflight, assets, worker_script):
         tesseract, node = (None, None) if settings.get("passthrough") else preflight(settings)
         fingerprint = formats.fingerprint(source)
         stage = work / "result"
-        (stage / "pages").mkdir(parents=True, exist_ok=True)
+        keep_pages = settings.get("keep_pages", True)
+        page_directory = (stage if keep_pages else work) / "pages"
+        stage.mkdir(parents=True, exist_ok=True)
+        page_directory.mkdir(parents=True, exist_ok=True)
         if settings.get("passthrough"):
             engine = nullcontext(None)
         elif settings["ollama_model"]:
@@ -238,7 +244,7 @@ def process(queue, job, preflight, assets, worker_script):
                 raise ValueError("Keine lesbaren Bildseiten gefunden.")
             queue.prepare(job_id, fingerprint, [name for name, _ in descriptors])
             _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets)
-            _render_pages(queue, job_id, descriptors, settings, translator, stage, assets)
+            _render_pages(queue, job_id, descriptors, settings, translator, page_directory, assets)
 
         report = _report(queue, job, settings, page.seconds(started))
         _write_json(work / "report.json", report)
@@ -252,12 +258,17 @@ def process(queue, job, preflight, assets, worker_script):
 
         queue.update_activity(job_id, "export", 0, 1)
         start = perf_counter()
-        formats.write_pdf([stage / item["output"] for item in report["pages"]], stage / "manga.de.pdf")
-        report.update(pdf_seconds=page.seconds(start), elapsed_seconds=page.seconds(started))
+        pdf = chapter_filename(settings, job["source"])
+        formats.write_pdf([page_directory / Path(item["output"]).name for item in report["pages"]], stage / pdf)
+        if not keep_pages:
+            for item in report["pages"]:
+                item.pop("output", None)
+        report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
+                      elapsed_seconds=page.seconds(started))
         _write_json(stage / "report.json", report)
         if queue.publish(job_id, stage, output, report, settings):
             shutil.rmtree(work, ignore_errors=True)
-            print(f"PDF: {output / 'manga.de.pdf'}\nBericht: {output / 'report.json'}", flush=True)
+            print(f"PDF: {output / pdf}\nBericht: {output / 'report.json'}", flush=True)
             if report["status"] == "completed_with_warnings":
                 print("Hinweis: Der Bericht enthält unveränderte Regionen oder Seiten ohne Übersetzung.",
                       file=sys.stderr)

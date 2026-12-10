@@ -20,7 +20,7 @@ SCRIPT = {
 }
 SFX = {
     "bang", "boom", "crash", "thud", "whoosh", "splash", "click", "clack", "buzz",
-    "slam", "wham", "zap", "bam", "ドン", "ドーン", "バン", "ガタン", "ドキドキ",
+    "slam", "wham", "zap", "bam", "krak", "ドン", "ドーン", "バン", "ガタン", "ドキドキ",
     "쿵", "쾅", "탁", "砰", "轰", "轟", "咚",
 }
 
@@ -29,6 +29,8 @@ SFX = {
 class Region:
     box: tuple[int, int, int, int]
     mask: np.ndarray
+    detected_text: bool = False
+    extra_outline: bool = False
 
     def crop(self, pixels):
         x, y, width, height = self.box
@@ -44,26 +46,25 @@ class Reading:
     vertical: bool
 
 
-def detect(gray: np.ndarray, right_to_left: bool) -> list[Region]:
-    light = cv2.inRange(gray, 168, 255)
+def _outlined_regions(gray, threshold, conservative):
+    light = cv2.inRange(gray, threshold, 255)
     contours, hierarchy = cv2.findContours(light, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hierarchy is None:
-        return []
+        return
 
     height, width = gray.shape
-    regions = []
     for index, contour in enumerate(contours):
         if hierarchy[0, index, 3] != -1:
             continue
         x, y, w, h = cv2.boundingRect(contour)
-        if (min(w, h) < max(28, min(gray.shape) * 0.035)
-                or max(w, h) < min(gray.shape) * 0.11
-                or min(x, y, width - x - w, height - y - h) < 2):
+        min_side, max_side = ((max(28, min(gray.shape) * 0.035), min(gray.shape) * 0.11)
+                              if conservative else (23, max(43, min(gray.shape) * 0.055)))
+        if min(w, h) < min_side or max(w, h) < max_side or min(x, y, width - x - w, height - y - h) < 2:
             continue
         area = cv2.contourArea(contour)
-        if not (0.50 * w * h < area < 0.32 * height * width):
+        if not ((0.50 if conservative else 0.46) * w * h < area < 0.32 * height * width):
             continue
-        if area < 0.89 * cv2.contourArea(cv2.convexHull(contour)):
+        if area < (0.89 if conservative else 0.80) * cv2.contourArea(cv2.convexHull(contour)):
             continue
         mask = np.zeros((h, w), np.uint8)
         cv2.drawContours(mask, [contour - np.array([x, y], np.int32)], 0, 255, cv2.FILLED)
@@ -71,10 +72,32 @@ def detect(gray: np.ndarray, right_to_left: bool) -> list[Region]:
         outer[2:-2, 2:-2] = mask
         ring = cv2.dilate(outer, np.ones((5, 5), np.uint8)) > outer
         neighborhood = gray[y - 2:y + h + 2, x - 2:x + w + 2]
-        if np.mean(neighborhood[ring] < 168) < 0.68:
+        if np.mean(neighborhood[ring] < threshold) < (0.68 if conservative else 0.61):
             continue
-        regions.append(Region((x, y, w, h), mask))
+        yield Region((x, y, w, h), mask)
 
+
+def covered(candidate, existing, threshold=0.68):
+    x, y, w, h = candidate
+    for xx, yy, ww, hh in (region.box for region in existing):
+        intersection = max(0, min(x + w, xx + ww) - max(x, xx)) * max(0, min(y + h, yy + hh) - max(y, yy))
+        if intersection >= threshold * min(w * h, ww * hh):
+            return True
+    return False
+
+
+def detect(gray: np.ndarray, right_to_left: bool, extended=False) -> list[Region]:
+    regions = list(_outlined_regions(gray, 168, True))
+    if extended:
+        for threshold in (150, 195, 168):
+            for region in _outlined_regions(gray, threshold, False):
+                if not covered(region.box, regions):
+                    region.extra_outline = True
+                    regions.append(region)
+    return sort_regions(regions, right_to_left)
+
+
+def sort_regions(regions, right_to_left):
     # Group overlapping vertical centers before applying horizontal reading direction.
     rows = []
     for region in sorted(regions, key=lambda item: item.box[1] + item.box[3] / 2):
@@ -90,12 +113,14 @@ def detect(gray: np.ndarray, right_to_left: bool) -> list[Region]:
     ]
 
 
-def _recognize(binary, tesseract, data, profile, language, segmentation) -> Reading | None:
+def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1) -> Reading | None:
     vertical = segmentation == 5
     ink = cv2.findNonZero(255 - binary)
     x, y, width, height = cv2.boundingRect(ink)
     margin = 14
     cropped = binary[y:y + height, x:x + width]
+    if scale > 1:
+        cropped = cv2.resize(cropped, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
     cropped = cv2.copyMakeBorder(cropped, margin, margin, margin, margin, cv2.BORDER_CONSTANT, value=255)
     encoded = cv2.imencode(".png", cropped)[1].tobytes()
     process = subprocess.run(
@@ -114,8 +139,11 @@ def _recognize(binary, tesseract, data, profile, language, segmentation) -> Read
         text = (row["text"] or "").strip()
         if not text or int(row["level"]) != 5:
             continue
-        words.append((int(row["left"]) + x - margin, int(row["top"]) + y - margin,
-                      int(row["width"]), int(row["height"])))
+        left = (int(row["left"]) - margin) // scale
+        top = (int(row["top"]) - margin) // scale
+        width = (int(row["width"]) + scale - 1) // scale
+        height = (int(row["height"]) + scale - 1) // scale
+        words.append((x + left, y + top, width, height))
         texts.append(text)
         if any(character.isalnum() for character in text):
             confidences.append((float(row["conf"]), len(text)))
@@ -153,14 +181,20 @@ def _korean_spacing(texts, words):
     return result
 
 
-def readings(gray, region, tesseract, data, source) -> list[Reading]:
+def ink_threshold(cropped, mask, adaptive):
+    if not adaptive:
+        return 155
+    return min(155, int(np.median(cropped[mask > 0])) - 24)
+
+
+def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Reading]:
     cropped = region.crop(gray)
     clearance = cv2.distanceTransform(
         cv2.copyMakeBorder(region.mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0),
         cv2.DIST_L2, 3,
     )[1:-1, 1:-1]
     inset = max(3, round(min(cropped.shape) * 0.05))
-    dark = (cropped < 155) & (clearance >= inset)
+    dark = (cropped < ink_threshold(cropped, region.mask, adaptive)) & (clearance >= inset)
     if np.count_nonzero(dark) < 13:
         return []
     binary = np.where(dark, 0, 255).astype(np.uint8)
@@ -171,6 +205,11 @@ def readings(gray, region, tesseract, data, source) -> list[Reading]:
     for language in languages:
         for profile in OCR_PROFILES[language]:
             result = _recognize(binary, tesseract, data, profile, language, 6)
+            if region.extra_outline and min(np.ptp(x), np.ptp(y)) < 22 and (
+                    result is None or result.confidence < 67):
+                alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=2)
+                if alternative and (result is None or alternative.confidence > result.confidence):
+                    result = alternative
             if language in {"ja", "zh"} and np.ptp(x) > 3 * np.ptp(y) and (
                 result is None or result.confidence < 54
             ):
