@@ -88,8 +88,14 @@ def process_page(image, source, right_to_left, tesseract, translator):
 
 
 def _preflight(args):
-    tesseract = shutil.which(args.tesseract)
-    node = shutil.which(args.node)
+    tool_paths = {}
+    settings = ASSETS / "windows-tools.json"
+    if sys.platform == "win32" and settings.is_file():
+        tool_paths = json.loads(settings.read_text(encoding="utf-8"))
+    tesseract = (shutil.which(args.tesseract) if args.tesseract else
+                 shutil.which(tool_paths.get("tesseract") or "tesseract") or shutil.which("tesseract"))
+    node = (shutil.which(args.node) if args.node else
+            shutil.which(tool_paths.get("node") or "node") or shutil.which("node"))
     if not tesseract or not node:
         raise ValueError("Tesseract und Node.js sind erforderlich. Siehe README.md.")
     profiles = ocr.OCR_PROFILES if args.source == "auto" else [args.source]
@@ -170,8 +176,8 @@ def main():
     parser.add_argument("--output", "-o", type=Path, required=True, help="Neues Ausgabeverzeichnis")
     parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
     parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
-    parser.add_argument("--tesseract", default="tesseract", help="Tesseract-Programm oder Pfad")
-    parser.add_argument("--node", default="node", help="Node.js-Programm oder Pfad")
+    parser.add_argument("--tesseract", help="Tesseract-Programm oder Pfad")
+    parser.add_argument("--node", help="Node.js-Programm oder Pfad")
     try:
         run(parser.parse_args())
     except (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,

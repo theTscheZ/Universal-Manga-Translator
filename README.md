@@ -6,14 +6,21 @@ Die CLI ist der erste Meilenstein für die geplante Windows-Anwendung und den na
 
 ## Installation unter Windows
 
-Vorausgesetzt sind Python 3.12, Node.js mit npm und Tesseract 5. Für Tesseract ist eine Windows-Distribution in der [Installationsdokumentation](https://tesseract-ocr.github.io/tessdoc/Installation.html) verlinkt. Im Projektordner eine PowerShell öffnen.
+1. Lade das [Projekt als ZIP](https://github.com/theTscheZ/Universal-Manga-Translator/archive/refs/heads/main.zip) herunter und entpacke es vollständig in einen beschreibbaren Ordner.
+2. Starte `setup.cmd` per Doppelklick. Für fehlende Programme verwendet das Skript WinGet. Windows kann für systemweite Installationen eine Bestätigung verlangen. Falls WinGet fehlt, installiere oder aktualisiere den [App-Installer von Microsoft](https://aka.ms/getwinget).
+3. Sobald der Einrichtungstest bestanden ist, öffne PowerShell im Projektordner und starte eine Übersetzung.
 
 ```powershell
-.\scripts\setup.ps1
-.\.venv\Scripts\python.exe -m manga_translator "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
+.\manga.cmd "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
 ```
 
-Falls Tesseract außerhalb von PATH liegt, kann der ausführbare Pfad mit `--tesseract "C:\Program Files\Tesseract-OCR\tesseract.exe"` angegeben werden. Das Windows-Skript ist für Python 3.12 geschrieben. Der verifizierte Lauf erfolgte unter Linux.
+Das Skript ist für Windows 10/11 x64 ausgelegt. Es verwendet vorhandenes Python 3.12 x64, Node.js ab 20 mit npm und Tesseract 5, sofern sie vorhanden sind. Es richtet die Projektumgebung ein, lädt Modelle und Schriften und prüft die komplette Kette an einer englischen Testseite. Du kannst es nach Updates erneut ausführen. Für einen unbeaufsichtigten Aufruf ohne die abschließende Pause von `setup.cmd` nutze:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CLI `--tesseract "C:\Pfad\tesseract.exe"` oder `--node "C:\Pfad\node.exe"` übergeben. Im Entwicklungsrechner wurden der PowerShell-Code, die Windows-Paketauflösung und der Einrichtungstest geprüft. Ein Lauf der Installer auf einem Windows-PC steht aus.
 
 ## Installation unter Linux
 
