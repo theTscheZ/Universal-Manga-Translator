@@ -71,6 +71,9 @@ def text_stage_status(region, rendered, german):
         return f"Nicht eingesetzt: {reasons[status]}"
     if status == "offen":
         return "Übersetzt · noch nicht im Bild" if german else "Erkannt · noch nicht übersetzt"
+    if region.get("reason") in {"Buchstabe am Rand nicht vollständig lokalisierbar",
+                                "Nicht alle Textzeilen vollständig lokalisierbar"}:
+        return "Original vollständig belassen · sonst bliebe ein Teil des Texts stehen"
     if region.get("position_warning"):
         return "Erkannt · nicht übersetzt: sichere Buchstabenpositionen fehlen"
     return "Nicht übernommen: " + (region.get("reason") or "Lesung unsicher")

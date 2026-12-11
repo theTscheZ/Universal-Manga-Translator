@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, baberu_retry, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
+from . import baberu, baberu_retry, bubble_lettering, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
 
 
 def _german_text(text):
@@ -206,6 +206,71 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     return None
 
 
+def _recover_bubble_lettering(image, gray, region, original, assets):
+    """Look for full visual lettering when a known bubble lacks position boxes."""
+    if region.detected_text:
+        return None
+    if original and (found := bubble_lettering.candidate(gray, region)):
+        if confirmed := bubble_lettering.confirm(found, original, assets):
+            return confirmed, "bubble"
+    if found := bubble_lettering.candidate(gray, region, open_rim=True):
+        x, y, w, h = region.box
+        # The unmasked source (not just both ink-only views) must read the
+        # entire same sentence, including anything the contour filtered out.
+        rectangular = " ".join(baberu.read(image.crop((x, y, x + w, y + h)), assets).split())
+        if original and _ocr_key(rectangular) != _ocr_key(original):
+            return None
+        if rectangular and (confirmed := bubble_lettering.confirm(found, rectangular, assets)):
+            return confirmed, "bubble_rim"
+    return None
+
+
+def _restore_tall_read(crop, reading, initial, region, assets):
+    """Reread tall multi-line dialogue when the full crop dropped whole lines."""
+    _, _, width, height = region.box
+    lines = render.line_bounds(reading.words)
+    key = _ocr_key(initial)
+    if (region.detected_text or reading.vertical or height < width * 1.65 or not 3 <= len(lines) <= 10
+            or len(key) >= 2 * len(lines)):
+        return None
+    left = min(box[0] for box in lines)
+    top = min(box[1] for box in lines)
+    right = max(box[2] for box in lines)
+    bottom = max(box[3] for box in lines)
+    padding = max(3, round(np.median([box[3]-box[1] for box in lines]) * .28))
+    localized = crop.crop((max(0, left-padding), max(0, top-padding),
+                           min(width, right+padding), min(height, bottom+padding)))
+    first = " ".join(baberu.read(localized, assets).split())
+    second = baberu.read(ImageOps.expand(localized, border=max(4, padding), fill="white"), assets)
+    longer = _ocr_key(first)
+    if (len(longer) < max(7, len(key) + 4) or longer != _ocr_key(second)
+            or not longer.startswith(key) or not re.fullmatch(r"[A-Za-z0-9 ,.!?~～〜–—:'-]+", first)):
+        return None
+    # Waves between two letter fragments convey a held syllable, not an
+    # extra word. Restore the readable word without guessing missing letters.
+    first = re.sub(r"(?<=[A-Za-z])[~～〜]{2,}(?=[A-Za-z])", "", first)
+    return re.sub(r"(?<=[A-Za-z])([-–—])(?=[A-Za-z])", r"\1 ", first)
+
+
+def _complete_rim_word(image, region, original, assets, bounds):
+    if not re.fullmatch(r"[A-Za-z]{3,12}", original):
+        return None
+    x, y, w, h = region.box
+    left, top, right, bottom = bounds
+    variants = []
+    for pad in (3, 5):
+        row = image.crop((x+left, y+max(0, top-pad), x+right, y+min(h,bottom+pad)))
+        read = " ".join(baberu.read(ImageOps.expand(row, border=5, fill="white"), assets).split())
+        if not re.fullmatch(r"[A-Za-z]{4,14}", read):
+            return None
+        variants.append(read)
+    initial, recovered = original.casefold(), variants[0].casefold()
+    if variants[1].casefold() == recovered and 1 <= len(recovered)-len(initial) <= 2 and (
+            recovered.startswith(initial) or recovered.endswith(initial)):
+        return variants[0]
+    return None
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
               baberu_plausibility=None, exhaustive=False, use_gpu=True):
@@ -298,25 +363,49 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 safe = coverage >= .80
             else:
                 safe = False
+            if language == "en" and boxes and not vertical and not region.detected_text:
+                threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
+                rim = render.tiny_uncovered_rim(region.crop(gray), region, reading, threshold)
+                if rim:
+                    completed = _complete_rim_word(image, region, original, assets, rim)
+                    if completed:
+                        record.update(original=completed, baberu_first_pass=original, text_confirmed=True)
+                    record.update(status="ocr_unsicher", reason="Buchstabe am Rand nicht vollständig lokalisierbar",
+                                  position_warning="Text bleibt vollständig im Original, damit kein Buchstabe stehen bleibt")
+                    records.append(record)
+                    continue
+                rescued = _restore_tall_read(crop, reading, original, region, assets)
+                if rescued:
+                    record.update(original=rescued, baberu_first_pass=original, baberu_retry="enger Zeilenbereich")
+                    original = rescued
+            else:
+                rescued = None
             if (extended and language == "en" and boxes and not vertical
                     and not region.detected_text and region.extra_outline):
                 minor_rim = _recover_minor_rim_dialogue(image, gray, region, reading, assets) if safe else None
                 piece = minor_rim or _recover_clipped_dialogue(image, gray, region, boxes, assets)
                 if piece:
-                    clipped, reading = piece
-                    reason = ("Alle Textzeilen gelesen; einzelne Randpixel bleiben erhalten" if minor_rim else
-                              "Nur sicher lokalisierte Zeilen erkannt; Randtinte bleibt stehen")
-                    record.update(box=list(clipped.box), region_slice=list(region.box), original=reading.text,
-                                  text_confirmed=True, status="offen", reason=reason,
-                                  reading=asdict(reading), vertical=False)
-                    if minor_rim:
-                        record["edge_sliver"] = True
+                    clipped, localized = piece
+                    if not minor_rim and (len(render.line_bounds(localized.words)) < len(render.line_bounds(boxes))
+                                          or _ocr_key(localized.text) != _ocr_key(original)):
+                        # A shortened fallback may be diagnostically useful,
+                        # but must not overwrite some original lines and leave others.
+                        record.update(status="ocr_unsicher", reason="Nicht alle Textzeilen vollständig lokalisierbar",
+                                      position_warning="Die ganze Blase bleibt unverändert.",
+                                      local_excerpt=localized.text)
+                    else:
+                        record.update(box=list(clipped.box), region_slice=list(region.box), original=localized.text,
+                                      text_confirmed=True, status="offen",
+                                      reason="Alle Textzeilen gelesen; einzelne Randpixel bleiben erhalten",
+                                      reading=asdict(localized), vertical=False)
+                        if minor_rim:
+                            record["edge_sliver"] = True
                     records.append(record)
                     continue
             first_pass = not exhaustive and _clear_first_read(raw, original, language, region, boxes,
                                                                 vertical, coverage)
-            stable = first_pass or _baberu_stable(crop, original, assets)
-            if not first_pass and language == "en" and boxes and not vertical:
+            stable = bool(rescued) or first_pass or _baberu_stable(crop, original, assets)
+            if not (first_pass or rescued) and language == "en" and boxes and not vertical:
                 refined, method, disagreement = baberu_retry.retry(
                     _reader_crop(image, region, detected_padding=False), ink, original, stable, assets)
                 if refined:
@@ -327,6 +416,13 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 elif disagreement:
                     stable = False
             key = _ocr_key(original)
+            if (not safe and extended and language == "en" and not vertical
+                    and (recovered := _recover_bubble_lettering(image, gray, region, original, assets))):
+                confirmed, mask = recovered
+                record.update(original=confirmed, text_confirmed=True, status="offen", glyph_mask=mask,
+                              reason="Alle Buchstabenzeilen im Bild erneut gelesen und lokalisiert")
+                records.append(record)
+                continue
             if safe:
                 reading.text = original
                 tokens = original.split()
@@ -354,6 +450,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             else:
                 record.update(status="ocr_unsicher", reason="Baberu-Lesung nicht stabil genug")
                 record.pop("reading", None)
+        elif (extended and language == "en"
+              and (recovered := _recover_bubble_lettering(image, gray, region, None, assets))):
+            confirmed, mask = recovered
+            record.update(original=confirmed, reader="baberu", text_confirmed=True, status="offen", glyph_mask=mask,
+                          reason="Alle Buchstabenzeilen im Bild erneut gelesen und lokalisiert")
         elif original:
             record["reason"] = "Baberu-Lesung passt nicht zur gewählten Sprache"
         else:
@@ -416,7 +517,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             raw = next(results)
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if foreign_letters:
+            if (proposal.get("region_slice") and not proposal.get("edge_sliver") and
+                    proposal.get("reason", "").startswith("Nur sicher lokalisierte Zeilen")):
+                # Older OCR files could contain a cropped-out subset of a
+                # bubble. They must not be partially repainted on a render rerun.
+                record.update(status="tinte_am_rand", german=plain)
+            elif foreign_letters:
                 record["status"] = "übersetzung_unplausibel"
             elif not any(character.isalpha() for character in plain):
                 record["status"] = "übersetzung_leer"
@@ -433,6 +539,18 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     status, style, method = (replacement(pixels, candidate, text, fonts,
                                                          custom_fonts=custom_fonts, dry_run=dry_run)
                                              if candidate else ("keine_tintenmaske", None, None))
+                    record.update(status=status, german=plain, font=style, cleanup=method)
+                    if text != plain:
+                        record["formatted_german"] = text
+                    records.append(record)
+                    continue
+                if proposal.get("glyph_mask") in {"bubble", "bubble_rim"}:
+                    parent = regions.get(box)
+                    found = (bubble_lettering.candidate(gray, parent, open_rim=proposal["glyph_mask"] == "bubble_rim")
+                             if parent else None)
+                    status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts,
+                                                                       custom_fonts=custom_fonts, dry_run=dry_run)
+                                             if found else ("keine_tintenmaske", None, None))
                     record.update(status=status, german=plain, font=style, cleanup=method)
                     if text != plain:
                         record["formatted_german"] = text

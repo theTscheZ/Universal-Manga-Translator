@@ -93,7 +93,7 @@ Das Setup lädt OCR- und Übersetzungsmodelle, WASM und Schriften. Diese belegen
 - Bildnamen werden numerisch sortiert. Ein PDF wird mit 150 dpi gerastert. Ein neues Kapitel braucht ein freies Zielverzeichnis.
 - Die PDF heißt beispielsweise `Kapitel 7 – Der Turm.pdf`. Windows erlaubt im Dateinamen keinen Doppelpunkt. Lokale Importe haben Felder für Kapitelnummer und Kapiteltitel. Ordner erhalten lesbare Namen. Falls ein Ordnername schon belegt ist, wird er durchnummeriert.
 - Standardmäßig bleiben nach dem Export die PDF und `report.json` erhalten. Für Einzelbilder aktiviere unter **Einstellungen** die Option **Einzelne Seitenbilder zusätzlich zum PDF behalten** oder nutze `--keep-pages` in der CLI. Der Bericht enthält Sprache, OCR-Ergebnisse, Auslassungen und Laufzeiten.
-- Der Textersatz nutzt bei Platzmangel einen kleineren Innenabstand und kann die Schrift moderat verkleinern. Bei bestätigtem Text darf wenig Randtinte stehenbleiben, statt die ganze Übersetzung auszulassen. Nicht lokalisierte oder weiterhin nicht lesbar einsetzbare Texte bleiben unverändert. Auch eine stabile Baberu-Lesung kann einen Lesefehler enthalten. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
+- Der Textersatz nutzt bei Platzmangel einen kleineren Innenabstand und kann die Schrift moderat verkleinern. Bei bestätigtem, freistehendem Text trennt ein zusätzlicher Versuch die vollständige Schrift von durchgehenden Haar- oder Panellinien im erkannten Rechteck. Nicht lokalisierte oder weiterhin nicht lesbar einsetzbare Texte bleiben unverändert. Auch eine stabile Baberu-Lesung kann einen Lesefehler enthalten. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
 
 ## Kapitelaufträge fortsetzen
 

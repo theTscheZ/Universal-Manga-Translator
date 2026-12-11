@@ -25,6 +25,11 @@ class TextStatusTests(TestCase):
                                            {"status": "übersetzt", "cleanup": "telea+rand_geclippt"}, "Da!"),
                          "Im Bild eingesetzt · Rand beschnitten")
 
+    def test_incomplete_bubble_explains_why_whole_original_remains(self):
+        region = {"status": "ocr_unsicher", "reason": "Buchstabe am Rand nicht vollständig lokalisierbar",
+                  "position_warning": "Text bleibt vollständig im Original"}
+        self.assertIn("Original vollständig belassen", text_stage_status(region, {}, ""))
+
     def test_no_typeset_unreadable_placeholder(self):
         self.assertEqual(_german_text(" [unleserlich] "), ("", False))
         self.assertEqual(_german_text("Ich bin hier."), ("Ich bin hier.", False))
