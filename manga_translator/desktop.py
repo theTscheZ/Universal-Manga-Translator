@@ -158,7 +158,8 @@ class Desktop:
         self.titles = {}
         self.chapters = []
         self.remote_generation = 0
-        self.status = tk.StringVar(value="Bereit")
+        self.status = tk.StringVar()
+        self.queue_marked = tk.StringVar()
         self.tabs = {}
         self.nav = {}
         self.current_tab = ""
@@ -210,8 +211,13 @@ class Desktop:
         self.body.grid(row=2, column=2, sticky="nsew")
         self.body.columnconfigure(0, weight=1)
         self.body.rowconfigure(0, weight=1)
-        SelectableLabel(self.body, textvariable=self.status, style="Muted.TLabel").grid(row=1, column=0,
-                                                                                      sticky="ew", pady=(9, 0))
+        footer = ttk.Frame(self.body)
+        footer.grid(row=1, column=0, sticky="ew", pady=(9, 0))
+        footer.columnconfigure(0, weight=1)
+        SelectableLabel(footer, textvariable=self.status, style="Muted.TLabel", fixed_lines=1).grid(
+            row=0, column=0, sticky="ew")
+        SelectableLabel(footer, textvariable=self.queue_marked, style="Muted.TLabel",
+                        fixed_lines=1, columns=18, justify="right").grid(row=0, column=1, sticky="e", padx=(8, 0))
         compact = False
 
         def fit_shell(event):
@@ -252,6 +258,7 @@ class Desktop:
             if old_active in self.nav:
                 self.nav[old_active].configure(style="Nav.TButton", image=self.nav_icons[old_active][0])
             self.nav[active].configure(style="Selected.Nav.TButton", image=self.nav_icons[active][1])
+        self._queue_selection_summary()
         if key == "Modelle":
             self._refresh_models()
         elif key == "Verlauf":
@@ -769,6 +776,8 @@ class Desktop:
         self._queue_art_try = {}
         self._queue_art_default = ImageTk.PhotoImage(thumbnail_placeholder(), master=self.root)
         self._queue_page_job = None
+        self._queue_preview = None
+        self._queue_refresh_deferred = False
         self.queue_columns = ttk.Frame(frame)
         self.queue_columns.pack(fill="both", expand=True)
         self.queue_list = ttk.Frame(self.queue_columns)
@@ -794,50 +803,56 @@ class Desktop:
         self.queue_tree.column("#0", width=92, minwidth=86, stretch=False)
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
-        self.queue_tree.bind("<Escape>", lambda _: self._clear_queue_selection())
+        self.queue_tree.bind("<Escape>", self._queue_escape)
         self.queue_tree.bind("<Delete>", self._remove_selected_queue_jobs)
         self.queue_tree.bind("<Configure>", lambda _: self.root.after_idle(self._queue_refresh_thumbnails), add="+")
         self._queue_gesture = QueueSelection(self.queue_tree, self._open_compare,
-                                             self._show_queue_context, self._clear_queue_selection)
+                                             self._show_queue_context, self._clear_queue_selection,
+                                             preview=self._queue_show_job, settled=self._queue_drag_settled)
+        for key in ("Up", "Down", "Home", "End", "Prior", "Next"):
+            self.queue_tree.bind(f"<KeyRelease-{key}>", self._queue_keyboard_preview, add="+")
         self.root.bind("<ButtonPress-1>", self._queue_background_click, add="+")
         self.queue_list_empty = tk.StringVar(value="")
         SelectableLabel(self.queue_list, textvariable=self.queue_list_empty,
                         style="Muted.TLabel").pack(anchor="w", pady=(6, 0))
 
-        self.queue_title = tk.StringVar(value="Kein Kapitel ausgewählt")
+        batch = ttk.Frame(self.queue_list)
+        batch.pack(fill="x", pady=(8, 0))
+        self.queue_primary = ttk.Button(batch, style="Accent.TButton", width=18, command=self._activate_queue_primary)
+        self.queue_primary.pack(side="left", fill="x", expand=True)
+        self.queue_details = ttk.Button(batch, text="Weitere Aktionen  ▾", command=self._open_queue_actions)
+        self.queue_details.pack(side="left", padx=(8, 0))
+
+        self.queue_title = tk.StringVar(value="Keine Auftragsvorschau")
         self.queue_detail = tk.StringVar(value="")
         self.queue_scope = tk.StringVar(value="")
         self.queue_gpu = tk.StringVar(value="")
         self.queue_count = tk.StringVar(value="")
         SelectableLabel(self.queue_card, textvariable=self.queue_title, style="Panel.TLabel",
-                        font=(UI_FONT, 20, "bold"), wraplength=440).pack(fill="x")
+                        font=(UI_FONT, 20, "bold"), fixed_lines=2).pack(fill="x")
         metadata = ttk.Frame(self.queue_card, style="Panel.TFrame")
         metadata.pack(fill="x", pady=(7, 0))
         SelectableLabel(metadata, textvariable=self.queue_detail, style="Panel.TLabel",
-                        wraplength=300).pack(side="left", fill="x", expand=True)
-        self.queue_gpu_label = SelectableLabel(metadata, textvariable=self.queue_gpu, style="Gpu.TLabel")
+                        fixed_lines=2).pack(side="left", fill="x", expand=True)
+        self.queue_gpu_label = SelectableLabel(metadata, textvariable=self.queue_gpu, style="Gpu.TLabel",
+                                               fixed_lines=1, columns=13)
+        self.queue_gpu_label.pack(side="right", padx=(7, 0))
         SelectableLabel(self.queue_card, textvariable=self.queue_scope,
-                        style="PanelMuted.TLabel", wraplength=410).pack(fill="x", pady=(5, 0))
+                        style="PanelMuted.TLabel", fixed_lines=1).pack(fill="x", pady=(5, 0))
         ttk.Separator(self.queue_card).pack(fill="x", pady=(12, 8))
         self.queue_rail = StageRail(self.queue_card)
         self.queue_rail.pack(fill="x")
-        self.queue_progress = ttk.Frame(self.queue_rail, style="Panel.TFrame")
-        connector = tk.Canvas(self.queue_progress, width=26, height=10, background=PANEL,
-                              borderwidth=0, highlightthickness=0)
-        connector.bind("<Configure>", lambda event: (
-            connector.delete("all"), connector.create_line(13, 0, 13, event.height, fill=EDGE, width=2)))
-        connector.pack(side="left", fill="y")
+        self.queue_progress = ttk.Frame(self.queue_card, style="Panel.TFrame", height=24)
+        self.queue_progress.pack(fill="x", pady=(4, 0))
+        self.queue_progress.pack_propagate(False)
         self.bar = ttk.Progressbar(self.queue_progress, mode="determinate", maximum=100)
-        self.bar.pack(side="left", fill="x", expand=True, padx=(18, 11))
-        SelectableLabel(self.queue_progress, textvariable=self.queue_count,
-                        style="PanelMuted.TLabel").pack(side="right")
+        self.queue_progress_label = SelectableLabel(self.queue_progress, textvariable=self.queue_count,
+                                                   style="PanelMuted.TLabel", fixed_lines=1, columns=18)
         self.queue_actions = ttk.Frame(self.queue_card, style="Panel.TFrame")
         self.queue_actions.pack(fill="x", pady=(12, 0))
-        self.queue_primary = ttk.Button(self.queue_actions, style="Accent.TButton", command=self._activate_queue_primary)
-        self.queue_primary.pack(side="left", fill="x", expand=True)
         self.queue_compare = ttk.Button(self.queue_actions, text="Seiten prüfen",
-                                        command=lambda: self._open_compare())
-        self.queue_compare.pack(side="left", fill="x", expand=True, padx=(9, 0))
+                                        command=self._queue_open_preview_compare)
+        self.queue_compare.pack(side="left", fill="x", expand=True)
         ttk.Separator(self.queue_card).pack(fill="x", pady=(13, 9))
         self.queue_replay = ttk.Frame(self.queue_card, style="Panel.TFrame")
         self.queue_replay.pack(fill="x")
@@ -847,13 +862,11 @@ class Desktop:
         self.queue_pages_entry = ttk.Entry(self.queue_replay, textvariable=self.queue_pages, width=10)
         self.queue_pages_entry.pack(side="left", fill="x", expand=True)
         self.queue_replay_button = ttk.Button(self.queue_replay, text="Schritt wiederholen",
-                                               command=lambda: self._open_replay(pages_spec=self.queue_pages.get()))
+                                               command=self._queue_open_preview_replay)
         self.queue_replay_button.pack(side="left", padx=(8, 0))
         self.queue_pages_entry.bind("<Return>", lambda _: self.queue_replay_button.invoke())
         SelectableLabel(self.queue_card, text="z. B. 7-9 oder 8-. Leer: alle Seiten.",
                         style="PanelMuted.TLabel").pack(anchor="w", pady=(5, 0))
-        self.queue_details = ttk.Button(self.queue_card, text="Weitere Aktionen  ▾", command=self._open_queue_actions)
-        self.queue_details.pack(anchor="w", pady=(9, 0))
         canvas = self.tabs["Warteschlange"].canvas
         canvas.bind("<Configure>", self._layout_queue, add="+")
         self._layout_queue()
@@ -868,15 +881,15 @@ class Desktop:
         for widget in (self.queue_list, self.queue_card, self.queue_divider):
             widget.grid_forget()
         for index in range(3):
-            self.queue_columns.columnconfigure(index, weight=0, minsize=0)
-        self.queue_columns.columnconfigure(0, weight=1)
+            self.queue_columns.columnconfigure(index, weight=0, minsize=0, uniform="")
+        self.queue_columns.columnconfigure(0, weight=1, uniform="queue-panes" if wide else "")
         self.queue_columns.rowconfigure(0, weight=int(wide))
         self.queue_columns.rowconfigure(1, weight=int(not wide))
         self.queue_list.grid(row=0, column=0, sticky="nsew", padx=(0, 16 if wide else 0))
         for column, width in (("work", 205 if wide else 180), ("status", 135 if wide else 118)):
             self.queue_tree.column(column, width=width)
         if wide:
-            self.queue_columns.columnconfigure(2, weight=1)
+            self.queue_columns.columnconfigure(2, weight=1, uniform="queue-panes")
             self.queue_divider.grid(row=0, column=1, sticky="ns")
             self.queue_card.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
             self.queue_tree.configure(height=5)
@@ -917,7 +930,8 @@ class Desktop:
         actionable = action in {"next", "start"}
         add(label if actionable else "Weiter: Nächster Schritt", self._activate_queue_primary, actionable and selected)
         add("Seiten nebeneinander prüfen", self._open_compare, one)
-        add("Schritt wiederholen …", lambda: self._open_replay(pages_spec=self.queue_pages.get()),
+        add("Schritt wiederholen …", lambda: self._open_replay(pages_spec=(
+            self.queue_pages.get() if one and one["id"] == self._queue_preview else "")),
             one and one["status"] not in QUEUE_PAUSABLE)
         menu.add_separator()
         stages = popup_menu(menu)
@@ -959,6 +973,14 @@ class Desktop:
                 event.widget, (ttk.Frame, ttk.Separator, ttk.Label, tk.Frame, tk.Canvas)):
             self._clear_queue_selection()
 
+    def _queue_escape(self, _event):
+        was_dragging = self._queue_gesture.dragging
+        self._queue_gesture.cancel()
+        self._clear_queue_selection()
+        if was_dragging:
+            self._queue_drag_settled()
+        return "break"
+
     def _clear_queue_selection(self):
         self._queue_follow_replay = None
         if selection := self.queue_tree.selection():
@@ -977,13 +999,46 @@ class Desktop:
         else:
             self.status.set("Für dieses Kapitel gibt es noch kein fertiges PDF.")
 
+    def _queue_selection_summary(self):
+        count = len(self.queue_tree.selection()) if self.current_tab == "Warteschlange" else 0
+        text = f"{count} markiert" if count else ""
+        if self.queue_marked.get() != text:
+            self.queue_marked.set(text)
+
     def _queue_selection_changed(self, _event=None):
         selection = self.queue_tree.selection()
         if selection != self._queue_selection_seen:
             self._queue_selection_seen = selection
             self._queue_selection_revision += 1
             self._queue_follow_replay = None
+        self._queue_selection_summary()
+        if not self._queue_gesture.dragging:
+            self._queue_detail()
+
+    def _queue_drag_settled(self):
+        if self._queue_refresh_deferred:
+            self._refresh_queue_rows()
         self._queue_detail()
+
+    def _queue_show_job(self, item):
+        if self._queue_preview != int(item):
+            self._queue_preview = int(item)
+            self._queue_selection_revision += 1
+            self._queue_follow_replay = None
+        self._queue_detail()
+
+    def _queue_keyboard_preview(self, event):
+        selected = self.queue_tree.selection()
+        if not self._queue_gesture.dragging and not (event.state & 5) and len(selected) == 1:
+            self._queue_show_job(selected[0])
+
+    def _queue_open_preview_compare(self):
+        if self._queue_preview is not None:
+            self._open_compare(identifier=self._queue_preview)
+
+    def _queue_open_preview_replay(self):
+        if self._queue_preview is not None:
+            self._open_replay(identifier=self._queue_preview, pages_spec=self.queue_pages.get())
 
     def _selected_queue_jobs(self):
         return [self.jobs[int(identifier)] for identifier in self.queue_tree.selection() if int(identifier) in self.jobs]
@@ -1047,15 +1102,21 @@ class Desktop:
                 self._error(str(error))
         self.root.after(500, retry)
 
-    def _selected_stage_job(self, tree=None):
+    def _selected_stage_job(self, tree=None, *, identifier=None):
+        if identifier is not None:
+            job = self.jobs.get(identifier)
+            if job and not job["archived"]:
+                return job
+            self.status.set("Der Vorschauauftrag ist nicht mehr in der Warteschlange.")
+            return None
         selection = (self.queue_tree if tree is None else tree).selection()
         if len(selection) == 1 and int(selection[0]) in self.jobs:
             return self.jobs[int(selection[0])]
         self.status.set("Wähle genau ein Kapitel aus.")
         return None
 
-    def _open_compare(self, tree=None):
-        if not (job := self._selected_stage_job(tree)):
+    def _open_compare(self, tree=None, *, identifier=None):
+        if not (job := self._selected_stage_job(tree, identifier=identifier)):
             return
         self._comparison_back = "Bibliothek" if tree is self.library_tree else "Warteschlange"
         if "Seitenvergleich" not in self.tabs:
@@ -1086,8 +1147,8 @@ class Desktop:
 
         self._task(lambda: self.service.replay_stage(identifier, step, str(number)), queued)
 
-    def _open_replay(self, tree=None, *, pages_spec=""):
-        if not (job := self._selected_stage_job(tree)):
+    def _open_replay(self, tree=None, *, pages_spec="", identifier=None):
+        if not (job := self._selected_stage_job(tree, identifier=identifier)):
             return
         if job["status"] in {"running", "queued"}:
             self.status.set("Warte, bis das Kapitel fertig ist oder pausiert wurde.")
@@ -1180,12 +1241,14 @@ class Desktop:
         self._task(lambda: self.service.chapter_text(job["id"], details=True), display)
 
     def _queue_detail(self):
-        selected = self._selected_queue_jobs()
-        available = self._visible_queue_jobs()
-        label, action = _queue_primary_action(selected, available)
+        if self._queue_gesture.dragging:
+            return
+        label, action = _queue_primary_action(self._selected_queue_jobs(), self._visible_queue_jobs())
         self._queue_control(self.queue_primary, text=label, state="normal" if action else "disabled")
-        one = selected[0] if len(selected) == 1 else None
-        active_job = one if selected else next((job for job in available if job["status"] == "running"), None)
+        active_job = self.jobs.get(self._queue_preview)
+        if active_job is None or active_job["archived"]:
+            active_job = None
+            self._queue_preview = None
         step = active_job.get("activity") if active_job and active_job["status"] == "running" else None
         if active_job:
             title = _queue_title(active_job)
@@ -1196,43 +1259,33 @@ class Desktop:
             if active_job["error"]:
                 detail += "\n" + active_job["error"]
             scope_label = _queue_scope(active_job)
-        elif selected:
-            title = f"{len(selected)} Aufträge ausgewählt"
-            detail = "Der nächste Schritt wird pro Auftrag angezeigt."
-            scope_label = ""
         else:
-            title, detail, scope_label = "Kein Kapitel ausgewählt", "Wähle links einen Auftrag aus.", ""
+            title, detail, scope_label = "Keine Auftragsvorschau", "Klicke links auf einen Auftrag.", ""
         self.queue_title.set(title)
         self.queue_detail.set(detail)
         self.queue_scope.set(scope_label)
         self.queue_rail.set_job(active_job)
         backend = active_ocr_backend(active_job)
-        if backend in {"cuda", "cpu"}:
-            self.queue_gpu.set("Koharu · CUDA" if backend == "cuda" else "Koharu · CPU")
-            if not self.queue_gpu_label.winfo_manager():
-                self.queue_gpu_label.pack(side="right", padx=(7, 0))
-        elif self.queue_gpu_label.winfo_manager():
-            self.queue_gpu_label.pack_forget()
+        self.queue_gpu.set(f"Koharu · {backend.upper()}" if backend in {"cuda", "cpu"} else "")
 
         if step and step["total"]:
             self._queue_control(self.bar, value=100 * step["done"] / step["total"])
             self.queue_count.set(f"{step['done']} von {step['total']} Seiten")
-            current = step["phase"] if step["phase"] in STAGES else active_job["next_stage"]
-            rail_row = 2 * STAGES.index(current) + 1 if current in STAGES else 9
-            if (not self.queue_progress.winfo_manager() or
-                    self.queue_progress.grid_info().get("row") != rail_row):
-                self.queue_progress.grid(row=rail_row, column=0, columnspan=4, sticky="ew")
-        elif self.queue_progress.winfo_manager():
-            self.queue_progress.grid_remove()
+            if not self.bar.winfo_manager():
+                self.queue_progress_label.pack(side="right")
+                self.bar.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        elif self.bar.winfo_manager():
+            self.bar.pack_forget()
+            self.queue_progress_label.pack_forget()
 
-        self._queue_control(self.queue_compare, state="normal" if one else "disabled")
-        can_replay = bool(one and one["status"] not in QUEUE_PAUSABLE)
+        self._queue_control(self.queue_compare, state="normal" if active_job else "disabled")
+        can_replay = bool(active_job and active_job["status"] not in QUEUE_PAUSABLE)
         self._queue_control(self.queue_pages_entry, state="normal" if can_replay else "disabled")
         self._queue_control(self.queue_replay_button, state="normal" if can_replay else "disabled")
-        identifier = one["id"] if one else None
+        identifier = active_job["id"] if active_job else None
         if self._queue_page_job != identifier:
             self._queue_page_job = identifier
-            self.queue_pages.set(_queue_page_spec(one["options"].get("replay_pages")) if one else "")
+            self.queue_pages.set(_queue_page_spec(active_job["options"].get("replay_pages")) if active_job else "")
 
     @staticmethod
     def _queue_control(widget, **options):
@@ -1337,6 +1390,10 @@ class Desktop:
         start_if_queued()
 
     def _refresh_queue_rows(self):
+        if self._queue_gesture.dragging:
+            self._queue_refresh_deferred = True
+            return
+        self._queue_refresh_deferred = False
         keep_visible = {*self.queue_tree.selection(), self._queue_follow_replay}
         mode = self.queue_filter.get()
         active = []
@@ -1375,8 +1432,10 @@ class Desktop:
             self.queue_tree.selection_set(follow)
             self.queue_tree.focus(follow)
             self.queue_tree.see(follow)
+            self._queue_preview = int(follow)
             self._queue_follow_replay = None
         self._queue_selection_seen = self.queue_tree.selection()
+        self._queue_selection_summary()
         self._queue_refresh_thumbnails()
 
     def _queue_refresh_thumbnails(self):

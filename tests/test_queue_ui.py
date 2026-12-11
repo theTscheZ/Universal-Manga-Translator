@@ -52,6 +52,9 @@ class QueuePresentationTests(TestCase):
         app._queue_selection_seen = selection
         app._queue_selection_revision = 0
         app._queue_follow_replay = None
+        app._queue_preview = None
+        app._queue_gesture = Mock(dragging=False)
+        app.queue_marked = Mock()
         app.queue_filter = Mock()
         app.queue_filter.get.return_value = "Alle Aufträge"
         app.queue_list_empty = Mock()
@@ -110,7 +113,8 @@ class QueueMenuTests(TestCase):
         app = QueuePresentationTests.app([job(1, "waiting", scope=[8])], ("1",))
         del app._queue_detail
         for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_details", "bar",
-                    "queue_gpu", "queue_gpu_label", "queue_progress", "queue_count", "queue_rail", "queue_compare",
+                    "queue_gpu", "queue_gpu_label", "queue_progress", "queue_progress_label", "queue_count",
+                    "queue_rail", "queue_compare",
                     "queue_pages_entry", "queue_replay_button", "queue_pages"):
             setattr(app, key, Mock())
         app._queue_page_job = None
@@ -211,6 +215,7 @@ class PointerSelectionTests(TestCase):
         self.event("<ButtonRelease-1>", "c", state=4)
         self.assertEqual(self.tree.selection(), ("b", "d"))
         self.event("<ButtonPress-1>", y=self.tree.winfo_height() - 6)
+        self.event("<ButtonRelease-1>", y=self.tree.winfo_height() - 6)
         self.assertEqual(self.tree.selection(), ())
 
     def test_right_click_preserves_selected_group_and_targets_unselected_row(self):
@@ -318,3 +323,73 @@ class DesktopQueueGestureTests(TestCase):
             root.update()
             self.assertFalse(menu.winfo_exists())
             self.assertIsNone(root.grab_current())
+
+    def test_drag_only_changes_selection_and_footer_not_preview_or_pane_bounds(self):
+        import tkinter as tk
+        from manga_translator.desktop_service import DesktopService
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            service = DesktopService(directory / "queue.sqlite3")
+            names = ("Kapitel kurz", "Sehr langer Kapitelname " * 16, "Kapitel drei", "Kapitel vier")
+            with Queue(service.queue) as queue:
+                identifiers = tuple(queue.add(f"{i}.cbz", directory / str(i),
+                                              job_settings(catalog={"chapter": name, "manga": "Test"}))
+                                    for i, name in enumerate(names))
+            app = Desktop(root, service)
+            app.show("Warteschlange")
+            root.update()
+            tree = app.queue_tree
+            event_y = lambda i: tree.bbox(str(identifiers[i]))[1] + 8
+            signatures = lambda: tuple((w.winfo_x(), w.winfo_y(), w.winfo_width(), w.winfo_height())
+                                       for w in (app.queue_list, app.queue_card, app.queue_tree))
+            def event(key, row, x=35, state=0):
+                tree.event_generate(key, x=x, y=event_y(row), state=state)
+                root.update()
+
+            event("<ButtonPress-1>", 0)
+            event("<ButtonRelease-1>", 0)
+            self.assertEqual(app._queue_preview, identifiers[0])
+            self.assertEqual(app.queue_marked.get(), "1 markiert")
+            old = signatures()
+            headline = app.queue_title.get()
+            event("<ButtonPress-1>", 1)
+            self.assertEqual(tree.selection(), (str(identifiers[0]),))
+            event("<Motion>", 3, 135, 0x100)
+            self.assertEqual(tree.selection(), tuple(map(str, identifiers[1:])))
+            self.assertEqual(app.queue_marked.get(), "3 markiert")
+            self.assertEqual(app.queue_title.get(), headline)
+            self.assertEqual(signatures(), old)
+            app._refresh_queue_rows()
+            self.assertTrue(app._queue_refresh_deferred)
+            event("<ButtonRelease-1>", 3, 135)
+            self.assertFalse(app._queue_refresh_deferred)
+            self.assertEqual(app._queue_preview, identifiers[0])
+            self.assertEqual(app.queue_title.get(), headline)
+            self.assertEqual(signatures(), old)
+            with patch.object(app, "_open_compare") as compare:
+                app.queue_compare.invoke()
+                compare.assert_called_once_with(identifier=identifiers[0])
+            event("<ButtonPress-1>", 1)
+            event("<ButtonRelease-1>", 1)
+            self.assertEqual(app._queue_preview, identifiers[1])
+            self.assertIn("Sehr langer", app.queue_title.get())
+            self.assertEqual(signatures(), old)
+            root.geometry("740x450")
+            root.update()
+            compact = signatures()
+            app._queue_show_job(str(identifiers[0]))
+            root.update()
+            self.assertEqual(signatures(), compact)
+            self.assertEqual(app.tabs["Warteschlange"].canvas.xview(), (0.0, 1.0))
+            app.show("Entdecken")
+            root.update()
+            self.assertEqual(app.queue_marked.get(), "")
+            self.assertEqual(app.status.get(), "")
+            for callback in root.tk.call("after", "info"):
+                root.tk.call("after", "cancel", callback)

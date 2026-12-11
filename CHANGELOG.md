@@ -1,5 +1,7 @@
 # Changelog
 
+- Warteschlange: sichtbarer Auswahlrahmen mit fester Auftragsvorschau. Markierungszahl und letzte Rückmeldung stehen getrennt unten.
+
 - Kontextmenüs werden vor dem Öffnen vollständig aufgebaut; Windows zeichnet sie mit seinem Systemstil.
 - Entf entfernt markierte Aufträge aus der Warteschlange, ohne Dateien zu löschen. Die Einträge sind im Verlauf wiederherstellbar.
 

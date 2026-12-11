@@ -151,23 +151,26 @@ class SelectableLabel(tk.Text):
     """A read-only, auto-sizing text widget styled like the label it replaces."""
 
     def __init__(self, parent, *, text="", textvariable=None, style="TLabel", font=None,
-                 wraplength=0, justify="left"):
+                 wraplength=0, justify="left", fixed_lines=None, columns=1):
         styles = ttk.Style(parent)
         descriptor = font or styles.lookup(style, "font") or "TkDefaultFont"
         self._font = tkfont.Font(root=parent, font=descriptor)
-        super().__init__(parent, height=1, width=1, wrap="word", borderwidth=0, highlightthickness=0,
+        super().__init__(parent, height=fixed_lines or 1, width=columns, wrap="word", borderwidth=0,
+                         highlightthickness=0,
                          padx=0, pady=0, background=styles.lookup(style, "background"),
                          foreground=styles.lookup(style, "foreground"),
                          selectbackground="#30445a", selectforeground="#ffffff",
                          font=self._font, cursor="xterm", exportselection=False,
                          takefocus=False, undo=False, state="disabled")
         self._text = None
+        self._fixed_lines = fixed_lines
         self._wraplength = wraplength or 790
         self._variable = textvariable
         self._measure_pending = False
         self.tag_configure("label", justify=justify)
-        self.bind("<Configure>", self._queue_measure)
-        self.bind("<Map>", self._queue_measure)
+        if not fixed_lines:
+            self.bind("<Configure>", self._queue_measure)
+            self.bind("<Map>", self._queue_measure)
         self.bind("<Button-3>", self._copy_menu)
         self._trace = None
         if textvariable is not None:
@@ -186,13 +189,16 @@ class SelectableLabel(tk.Text):
     def _set_text(self, text):
         if text != self._text:
             self._text = text
-            pixels = min(self._wraplength, max(map(self._font.measure, text.splitlines() or [""])))
-            digit = max(1, self._font.measure("0"))
-            self.configure(state="normal", width=max(1, (pixels + digit - 1) // digit))
+            self.configure(state="normal")
+            if not self._fixed_lines:
+                pixels = min(self._wraplength, max(map(self._font.measure, text.splitlines() or [""])))
+                digit = max(1, self._font.measure("0"))
+                self.configure(width=max(1, (pixels + digit - 1) // digit))
             self.delete("1.0", "end")
             self.insert("1.0", text, "label")
             self.configure(state="disabled")
-            self._queue_measure()
+            if not self._fixed_lines:
+                self._queue_measure()
 
     def _queue_measure(self, _event=None):
         if not self._measure_pending:
