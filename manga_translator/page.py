@@ -208,7 +208,7 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
-              baberu_plausibility=None, exhaustive=False):
+              baberu_plausibility=None, exhaustive=False, use_gpu=True):
     if source != "auto" and source not in baberu.LANGUAGES:
         raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     pixels, gray = _pixels(image)
@@ -219,8 +219,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     if outlined:
         regions = [*regions, *(detector.rectangle(box) for box in outlined)]
     detector_trace = [] if (comic_detector or koharu_detector) and diagnostics else None
+    koharu_backend = []
     if koharu_detector:
-        extra = koharu.proposals(pixels, regions, assets, diagnostics=detector_trace, translate_sfx=translate_sfx)
+        extra = koharu.proposals(pixels, regions, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
+                                 use_gpu=use_gpu, backend=koharu_backend)
         regions = ocr.sort_regions(regions + extra, right_to_left)
     elif comic_detector:
         extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
@@ -361,6 +363,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
 
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
+    if koharu_backend:
+        result["koharu_backend"] = koharu_backend[0]
     finish_ocr_review(result, baberu_plausibility)
     result["seconds"]["ocr"] = seconds(start)
     if diagnostics:

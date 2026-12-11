@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from .ocr import covered
+from . import ocr_runtime
 from .detector import rectangle
 
 LABEL = "Koharu Layout HighRes"
@@ -39,10 +40,9 @@ def _digest(path):
 
 def _runtime():
     try:
-        import onnxruntime
+        return ocr_runtime.runtime()
     except ImportError as error:
         raise ValueError("ONNX Runtime für Koharu fehlt. In den Einstellungen Koharu einrichten.") from error
-    return onnxruntime
 
 
 def require(assets):
@@ -93,15 +93,12 @@ def install(assets, update):
     require(assets)
 
 
-@lru_cache(maxsize=1)
-def _load(path):
+@lru_cache(maxsize=2)
+def _load(path, use_gpu):
     if path.stat().st_size != SIZE or _digest(path) != SHA256:
         raise ValueError("Koharu-Modell beschädigt. Bitte erneut einrichten.")
-    runtime = _runtime()
-    options = runtime.SessionOptions()
-    options.intra_op_num_threads = min(4, os.cpu_count() or 1)
-    options.inter_op_num_threads = 1
-    return runtime.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+    _runtime()
+    return ocr_runtime.session(path, 4, use_gpu)
 
 
 def _input(rgb):
@@ -196,7 +193,10 @@ def _decode(dets, labels, masks, shape, scale, existing, diagnostics=None, trans
     return output
 
 
-def proposals(rgb, existing, assets, *, diagnostics=None, translate_sfx=False):
+def proposals(rgb, existing, assets, *, diagnostics=None, translate_sfx=False, use_gpu=True, backend=None):
     fitted, scale = _input(rgb)
-    dets, labels, masks = _load(model_path(assets)).run(["dets", "labels", "masks"], {"input": fitted})
+    model = _load(model_path(assets), bool(use_gpu))
+    dets, labels, masks = model.run(["dets", "labels", "masks"], {"input": fitted})
+    if backend is not None:
+        backend.append(model.backend)
     return _decode(dets[0], labels[0], masks[0], rgb.shape[:2], scale, existing, diagnostics, translate_sfx)

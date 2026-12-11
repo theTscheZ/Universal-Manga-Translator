@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import baberu, detector, koharu, ocr, render
+from . import baberu, detector, koharu, ocr, ocr_runtime, render
 from .chapter import PROCESS_ERRORS, process
 from .chatgpt import DEFAULT_MODEL, sign_in
 from .context import read_entries
@@ -76,6 +76,7 @@ def _chapter_arguments(parser):
     detectors = parser.add_mutually_exclusive_group()
     detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
     detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
+    parser.add_argument("--no-ocr-gpu", dest="ocr_use_gpu", action="store_false", help="Koharu auf der CPU ausführen")
     parser.add_argument("--keep-pages", action="store_true", help="Einzelne PNG-Seiten zusätzlich zum PDF behalten")
     parser.add_argument("--ocr-exhaustive", action="store_true", help="Auch klare Baberu-Lesungen erneut prüfen")
     parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")
@@ -102,7 +103,7 @@ def _add(queue, args, reuse=False):
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "ocr_exhaustive", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
-    settings["koharu_detector"] = args.koharu_detector
+    settings.update(koharu_detector=args.koharu_detector, ocr_use_gpu=args.ocr_use_gpu)
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"),
                     font_directory=render.font_directory(args.font_directory))
@@ -169,6 +170,10 @@ def main():
             return _queue_command(sys.argv[2:])
         if sys.argv[1:2] == ["wiki"]:
             return wiki_command(sys.argv[2:])
+        if sys.argv[1:] == ["ocr-gpu-install"]:
+            ocr_runtime.install(print)
+            print("NVIDIA-Laufzeit eingerichtet. Starte die App neu.")
+            return 0
         if sys.argv[1:] == ["baberu-install"]:
             baberu.install(ASSETS, print)
             print("Baberu ist eingerichtet.")

@@ -48,3 +48,4 @@ class KoharuTests(TestCase):
                             and r.get("detector") == "koharu" and r["status"] == "offen"
                             for r in result["regions"]), result["regions"])
         self.assertTrue(any(r["accepted"] for r in result["comic_detector_trace"]))
+        self.assertIn(result.get("koharu_backend"), {"cuda", "cpu"})

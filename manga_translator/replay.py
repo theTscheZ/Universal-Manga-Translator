@@ -138,6 +138,7 @@ def create_test(queue_path, identifier, step, pages, current):
             # Use current detector choices for the selected pages, not for the retained OCR.
             for key in ("comic_detector", "koharu_detector", "ocr_exhaustive"):
                 settings[key] = current.get(key, False)
+            settings["ocr_use_gpu"] = current.get("ocr_use_gpu", True)
 
         output = Path(job["output"])
         original_rendered = rendered_directory(job, existing)

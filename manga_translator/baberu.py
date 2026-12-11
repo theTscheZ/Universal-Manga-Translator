@@ -16,6 +16,8 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image
 
+from . import ocr_runtime
+
 BASE_URL = "https://huggingface.co/genshiai-daichi/baberu-ocr/resolve/b986843"
 # Official gold weights and tokenizer. Executable helper scripts are not downloaded.
 ARTIFACTS = {
@@ -47,12 +49,11 @@ def installed(assets):
 
 
 def ready(assets):
-    return installed(assets) and find_spec("onnxruntime") is not None
+    return installed(assets) and (ocr_runtime.installed() or find_spec("onnxruntime") is not None)
 
 def _runtime(update=None):
     try:
-        import onnxruntime
-        return onnxruntime
+        return ocr_runtime.runtime()
     except ImportError as error:
         if update is None:
             raise ValueError("ONNX Runtime für Baberu fehlt. Wähle Baberu einrichten.") from error

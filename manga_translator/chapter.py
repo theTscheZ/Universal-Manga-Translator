@@ -102,6 +102,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
     recognized = sum(bool(already_recognized(item)) for item in items if target(item))
     phase = "import" if settings.get("passthrough") else "ocr"
     queue.update_activity(job_id, phase, recognized, total)
+    last_backend = None
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
@@ -119,7 +120,14 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
                     koharu_detector=settings.get("koharu_detector", False),
                     baberu_plausibility=plausibility,
                     exhaustive=settings.get("ocr_exhaustive", False),
+                    use_gpu=settings.get("ocr_use_gpu", True),
                 ))
+            backend = analysis.get("koharu_backend")
+            if backend and backend != last_backend:
+                label = ("NVIDIA-GPU (CUDA)" if backend == "cuda" else
+                         "CPU (CUDA nicht verfügbar)" if settings.get("ocr_use_gpu", True) else "CPU")
+                print(f"Koharu: {label}", flush=True)
+                last_backend = backend
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
             queue.update_activity(job_id, phase, recognized, total, item["name"])

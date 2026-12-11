@@ -19,6 +19,8 @@ class SettingsFeedbackTests(TestCase):
         view.chatgpt_model_ids = {}
         view.ocr_reader = Mock()
         view.ocr_reader.get.return_value = "Baberu wenn eingerichtet"
+        view.ocr_use_gpu = Mock()
+        view.ocr_use_gpu.get.return_value = True
         view.ocr_exhaustive = Mock()
         view.ocr_exhaustive.get.return_value = False
         view.detector_installing = False

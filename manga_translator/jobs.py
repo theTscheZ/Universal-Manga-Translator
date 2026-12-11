@@ -20,7 +20,8 @@ def job_settings(**overrides):
                 "series": None, "chapter": None, "ollama_model": None, "chatgpt_model": None,
                 "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
                 "node": None, "glossary": [], "context": [], "keep_pages": False,
-                "ocr_revision": 2, "ocr_exhaustive": False, "comic_detector": False, "koharu_detector": False}
+                "ocr_revision": 2, "ocr_exhaustive": False, "comic_detector": False,
+                "koharu_detector": False, "ocr_use_gpu": True}
     return {**defaults, **overrides}
 
 def default_queue():
@@ -164,6 +165,8 @@ class Queue:
                 for key in ("comic_detector", "koharu_detector", "ocr_exhaustive"):
                     if key not in previous and not comparable.get(key):
                         comparable.pop(key, None)
+                if "ocr_use_gpu" not in previous and comparable.get("ocr_use_gpu", True):
+                    comparable.pop("ocr_use_gpu", None)
                 if (reuse and current["status"] in {"queued", "running", "paused", "failed"}
                         and current["source"] == str(source) and previous == comparable):
                     return current["id"]

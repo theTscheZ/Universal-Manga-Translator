@@ -12,7 +12,7 @@ from . import baberu, detector, formats, koharu, ocr, ocr_language, page
 from .ui_widgets import Scrollable, SelectableLabel
 
 
-def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False, exhaustive=False):
+def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False, exhaustive=False, use_gpu=True):
     if source != "auto" and source not in baberu.LANGUAGES:
         raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     if not baberu.ready(assets):
@@ -42,13 +42,15 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
         image = load()
     result = page.recognize(image, source, True, tesseract, assets, False, extended=True,
                             comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector,
-                            baberu_plausibility=ocr_language.Plausibility(), exhaustive=exhaustive)
+                            baberu_plausibility=ocr_language.Plausibility(), exhaustive=exhaustive, use_gpu=use_gpu)
     return name, image, result
 
 
 def show(parent, name, image, result, *, assets=None, run_task=None):
     window = tk.Toplevel(parent)
-    window.title(f"Texterkennung prüfen · {name}")
+    backend = result.get("koharu_backend")
+    suffix = " · Koharu: " + ("NVIDIA-GPU (CUDA)" if backend == "cuda" else "CPU") if backend else ""
+    window.title(f"Texterkennung prüfen · {name}{suffix}")
     width = min(960, parent.winfo_screenwidth() - 70)
     height = min(850, parent.winfo_screenheight() - 100)
     window.geometry(f"{width}x{height}")

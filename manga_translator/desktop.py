@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import baberu, chatgpt, detector, formats, koharu, model_inventory, models, ocr_language, ocr_preview
+from . import baberu, chatgpt, detector, formats, koharu, model_inventory, models, ocr_language, ocr_preview, ocr_runtime
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .jobs import worker_lock
@@ -630,7 +630,8 @@ class Desktop:
 
         self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector,
                                                koharu_detector=use_koharu,
-                                               exhaustive=options.get("ocr_exhaustive", False)), finished, failed)
+                                               exhaustive=options.get("ocr_exhaustive", False),
+                                               use_gpu=options.get("ocr_use_gpu", True)), finished, failed)
 
     def _browse_import(self, directory):
         path = (filedialog.askdirectory(parent=self.root) if directory else
@@ -1381,6 +1382,20 @@ class Desktop:
         self.ocr_exhaustive = tk.BooleanVar(value=self.preferences.get("ocr_exhaustive", False))
         ttk.Checkbutton(frame, text="Baberu: immer nachprüfen (langsamer)", variable=self.ocr_exhaustive).pack(
             anchor="w", pady=(3, 0))
+        gpu_row = ttk.Frame(frame)
+        gpu_row.pack(anchor="w", fill="x", pady=(5, 0))
+        self.ocr_use_gpu = tk.BooleanVar(value=self.preferences.get("ocr_use_gpu", True))
+        ttk.Checkbutton(gpu_row, text="NVIDIA-GPU für Koharu verwenden", variable=self.ocr_use_gpu).pack(side="left")
+        self.ocr_gpu_hint = tk.StringVar()
+        if ocr_runtime.supported():
+            self.ocr_gpu_install = ttk.Button(gpu_row, text="NVIDIA-GPU einrichten", command=self._install_ocr_gpu)
+            self.ocr_gpu_install.pack(side="left", padx=12)
+            if ocr_runtime.installed():
+                self.ocr_gpu_install.configure(state="disabled")
+        SelectableLabel(frame, textvariable=self.ocr_gpu_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        self.ocr_gpu_hint.set("NVIDIA-Laufzeit eingerichtet · CPU-Rückfall bleibt verfügbar."
+                              if ocr_runtime.installed() else
+                              "Ohne passende NVIDIA-Laufzeit läuft Koharu auf der CPU.")
         self.ocr_check_hint = tk.StringVar()
         SelectableLabel(frame, textvariable=self.ocr_check_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
         self._ocr_check_installing = False
@@ -1402,7 +1417,7 @@ class Desktop:
         SelectableLabel(save_row, textvariable=self.save_hint).pack(side="left", padx=(12, 0))
         self.detector_installing = False
         for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
-                         self.model, self.text_detector, self.ocr_exhaustive):
+                         self.model, self.text_detector, self.ocr_exhaustive, self.ocr_use_gpu):
             variable.trace_add("write", self._settings_edited)
         self.text_detector.trace_add("write", lambda *_: self._update_detector_hint())
         self._update_detector_hint()
@@ -1538,6 +1553,7 @@ class Desktop:
             self.preferences = self.service.save({"library": library, "model": model,
                                                   "chatgpt_model": self._selected_chatgpt_model(),
                                                   "ocr_exhaustive": self.ocr_exhaustive.get(),
+                                                  "ocr_use_gpu": self.ocr_use_gpu.get(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
@@ -1601,6 +1617,25 @@ class Desktop:
             self.events.put((self.model_hint.set, text))
 
         self._task(lambda: models.pull(model, progress), finished, failed)
+
+    def _install_ocr_gpu(self):
+        if not messagebox.askyesno("NVIDIA-GPU einrichten",
+                                   "Die CUDA-Laufzeit wird einmalig heruntergeladen (ca. 1,8 GB). "
+                                   "Der aktuelle OCR-Auftrag wird nicht unterbrochen.", parent=self.root):
+            return
+        self.ocr_gpu_install.configure(state="disabled")
+        self.ocr_gpu_hint.set("NVIDIA-Laufzeit wird eingerichtet …")
+
+        def progress(message):
+            self.events.put((self.ocr_gpu_hint.set, message))
+
+        def failed(message):
+            self.ocr_gpu_install.configure(state="normal")
+            self.ocr_gpu_hint.set(f"Einrichtung fehlgeschlagen: {message}")
+
+        self._task(lambda: ocr_runtime.install(progress),
+                   lambda _: self.ocr_gpu_hint.set("NVIDIA-Laufzeit eingerichtet. App bitte neu starten."),
+                   failed)
 
     def _install_baberu(self):
         if getattr(self, "model_removal_busy", False):
