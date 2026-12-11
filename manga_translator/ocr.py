@@ -159,6 +159,7 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
          "--psm", str(segmentation), "--dpi", "150", "-c", "tessedit_create_tsv=1"],
         input=encoded, capture_output=True, timeout=30, check=False,
         env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     if process.returncode:
         raise RuntimeError(process.stderr.decode("utf-8", "replace").strip())
