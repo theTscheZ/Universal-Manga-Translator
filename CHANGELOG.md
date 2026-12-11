@@ -1,5 +1,7 @@
 # Changelog
 
+- Windows-Setup installiert eine fehlende Codex CLI für die optionale ChatGPT-Anmeldung; vorhandene Installationen bleiben unverändert.
+
 - Verlauf mit Suche, reversiblem Bereinigen und Wiederherstellen; die Bibliothek und ihre Dateien bleiben erhalten.
 - Lokale Downloads (Baberu, Textdetektoren, Bergamot und Ollama) mit Größe und einzeln bestätigtem Löschen.
 - Warteschlangen-Steuerung ohne Auswahl: alle pausieren/abbrechen oder den zuletzt bearbeiteten Auftrag fortsetzen.

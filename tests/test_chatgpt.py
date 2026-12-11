@@ -78,6 +78,29 @@ for line in sys.stdin:
 """
 
 
+class CodexExecutableTests(unittest.TestCase):
+    def test_windows_uses_winget_alias_outside_current_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            alias = Path(directory, "Microsoft", "WinGet", "Links", "codex.exe")
+            with patch.object(chatgpt, "os") as system, patch.object(chatgpt.shutil, "which") as which:
+                system.name = "nt"
+                system.environ = {"LOCALAPPDATA": directory}
+                which.side_effect = lambda name: name if name == str(alias) else None
+                self.assertEqual(chatgpt._executable(), str(alias))
+
+    def test_windows_reuses_npm_shim_already_on_path(self):
+        with patch.object(chatgpt, "os") as system, patch.object(chatgpt.shutil, "which") as which:
+            system.name = "nt"
+            system.environ = {}
+            which.side_effect = [None, "existing/codex.cmd"]
+            self.assertEqual(chatgpt._executable(), "existing/codex.cmd")
+
+    def test_missing_cli_explains_how_to_install_without_using_it(self):
+        with patch.object(chatgpt.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ProviderUnavailable, "setup.cmd"):
+                chatgpt._executable()
+
+
 class ChatGPTTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

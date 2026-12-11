@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipBergamot)
+param([switch]$SkipBergamot, [switch]$SkipCodex)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -87,6 +87,37 @@ function Find-Node {
     }
 }
 
+function Find-Codex {
+    $nativeLocations = @(
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\codex.exe')
+        (Join-Path $env:ProgramFiles 'WinGet\Links\codex.exe')
+    )
+    $validate = {
+        param($Path)
+        try {
+            $version = & $Path --version 2>$null
+            $LASTEXITCODE -eq 0 -and [bool]($version -match '^codex-cli\s+\d+')
+        } catch {
+            $false
+        }
+    }
+    $native = Find-Program 'codex.exe' -Locations $nativeLocations -Validate $validate
+    if ($native) {
+        return $native
+    }
+    Find-Program 'codex.cmd' -Locations @((Join-Path $env:APPDATA 'npm\codex.cmd')) -Validate $validate
+}
+function Ensure-Codex {
+    $codex = Find-Codex
+    if (!$codex) {
+        Install-WinGetPackage 'OpenAI.Codex' -Options @('--scope', 'user', '--architecture', 'x64')
+        $codex = Find-Codex
+        if (!$codex) {
+            throw 'Die Codex CLI wurde nach der Installation nicht gefunden. Starte das Setup erneut in einem neuen Fenster.'
+        }
+    }
+    Write-Host "Codex CLI verfuegbar: $codex"
+}
 function Find-Tesseract {
     $locations = foreach ($directory in @(
         $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA,
@@ -128,6 +159,9 @@ try {
         Install-WinGetPackage 'Microsoft.VCRedist.2015+.x64'
     }
 
+    if (!$SkipCodex) {
+        Ensure-Codex
+    }
     $venv = Join-Path $root '.venv'
     $venvPython = Join-Path $venv 'Scripts\python.exe'
     if (Test-Path -LiteralPath $venv) {

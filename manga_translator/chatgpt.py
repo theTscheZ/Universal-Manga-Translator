@@ -22,13 +22,26 @@ EFFORT = "low"
 TEST_SENTENCE = "The lantern is still burning."
 
 
+def _windows_cli_candidates():
+    for name in ("codex.exe", "codex.cmd"):
+        yield name
+    # The parent app may still have the PATH from before WinGet ran.
+    for variable, parts in (
+        ("LOCALAPPDATA", ("Microsoft", "WinGet", "Links", "codex.exe")),
+        ("ProgramFiles", ("WinGet", "Links", "codex.exe")),
+        ("APPDATA", ("npm", "codex.cmd")),
+    ):
+        if directory := os.environ.get(variable):
+            yield str(Path(directory, *parts))
+
+
 def _executable():
-    path = shutil.which("codex")
-    if not path and os.name == "nt" and (appdata := os.environ.get("APPDATA")):
-        path = shutil.which(str(Path(appdata) / "npm" / "codex.cmd"))
-    if not path:
-        raise ProviderUnavailable("Codex fehlt. Installiere einmalig die offizielle Codex CLI und öffne die App erneut.")
-    return path
+    candidates = _windows_cli_candidates() if os.name == "nt" else ("codex",)
+    for candidate in candidates:
+        if path := shutil.which(candidate):
+            return path
+    raise ProviderUnavailable("Codex fehlt. Führe unter Windows setup.cmd ohne -SkipCodex aus "
+                              "oder installiere die offizielle Codex CLI und öffne die App erneut.")
 
 
 def _error(method, error):

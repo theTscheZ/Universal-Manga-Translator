@@ -16,7 +16,7 @@ In der Warteschlange siehst du die laufende Phase, Seitenfortschritt und Fehler.
 .\manga.cmd "C:\Manga\Kapitel 01.cbz" -o ".\out\Kapitel 01"
 ```
 
-Das Skript ist für Windows 10/11 x64 ausgelegt. Es verwendet vorhandenes Python 3.12 x64, Node.js ab 20 mit npm und Tesseract 5, sofern sie vorhanden sind. Es richtet die Projektumgebung ein, lädt Modelle und Schriften und prüft die komplette Kette an einer englischen Testseite. Du kannst es nach Updates erneut ausführen. Für einen unbeaufsichtigten Aufruf ohne die abschließende Pause von `setup.cmd` nutze:
+Das Skript ist für Windows 10/11 x64 ausgelegt. Es verwendet vorhandenes Python 3.12 x64, Node.js ab 20 mit npm, Tesseract 5 und die Codex CLI, sofern sie vorhanden sind. Es richtet die Projektumgebung ein, lädt Modelle und Schriften und prüft die komplette Kette an einer englischen Testseite. Du kannst es nach Updates erneut ausführen. Für einen unbeaufsichtigten Aufruf ohne die abschließende Pause von `setup.cmd` nutze:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
@@ -32,7 +32,7 @@ Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CL
 
 ## Mit ChatGPT anmelden
 
-Installiere bei Bedarf einmalig die offizielle Codex CLI mit `winget install --id OpenAI.Codex --exact`. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.
+Das Windows-Setup verwendet eine vorhandene Codex CLI oder installiert sie einmalig über WinGet. Falls die App schon eingerichtet ist und nur Codex fehlt, reicht erneut `setup.cmd` oder gezielt `winget install --id OpenAI.Codex --exact`. Für eine rein lokale Einrichtung kannst du `.\setup.cmd -SkipCodex` nutzen. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.
 
 Voreingestellt ist **GPT-6 Luna** mit Denkstufe **Gering** und Standardgeschwindigkeit. Falls es in deinem Modellkatalog fehlt, kannst du ein verfügbares ChatGPT-Modell ausdrücklich auswählen. Ein fehlender Login, ein fehlendes Modell oder ein fehlendes oder unklar abgerechnetes Kontingent wird als Fehler angezeigt. Zusatzguthaben, API-Schlüssel und automatische Modellwechsel sind für diesen Modus gesperrt. Die automatisierte Nutzung läuft über den Codex App Server und dessen Responses-Anbindung. Das Kontingent normaler ChatGPT-Unterhaltungen lässt sich damit nicht verwenden. [Offizielle App-Server-Dokumentation](https://developers.openai.com/codex/app-server/)
 
