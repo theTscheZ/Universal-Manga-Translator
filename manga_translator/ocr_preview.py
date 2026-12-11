@@ -11,7 +11,7 @@ from PIL import Image, ImageTk
 from . import baberu, detector, formats, koharu, ocr, page
 
 
-def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False):
+def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False, baberu_reader=False):
     if number < 1:
         raise ValueError("Die erste Seite hat die Nummer 1.")
     paths_file = assets / "windows-tools.json"
@@ -36,7 +36,8 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
         name, load = pages[number - 1]
         image = load()
     result = page.recognize(image, source, True, tesseract, assets, False, extended=True,
-                            comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector)
+                            comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector,
+                            baberu_reader=baberu_reader)
     return name, image, result
 
 
@@ -194,8 +195,14 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
         else:
             reason = region.get("reason", "OCR akzeptiert")
             confidence = f" · Konfidenz {region['confidence']:g}" if "confidence" in region else ""
+            reader = " · Baberu" if region.get("reader") == "baberu" else ""
+            backup = region.get("tesseract_original")
+            alternative = region.get("baberu_original") if not reader else None
+            reason = reason + reader
             details.set(f"Region {index + 1} · {reason}{confidence}\n"
-                        f"{region.get('original') or '(kein Text gelesen)'}")
+                        f"{region.get('original') or '(kein Text gelesen)'}"
+                        + (f" · Tesseract: {backup}" if backup else "")
+                        + (f" · Baberu (nicht übernommen): {alternative}" if alternative else ""))
         refresh_baberu()
         draw()
 

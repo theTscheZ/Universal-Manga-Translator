@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import detector, koharu, ocr, render
+from . import baberu, detector, koharu, ocr, render
 from .chapter import PROCESS_ERRORS, process
 from .chatgpt import DEFAULT_MODEL, sign_in
 from .context import read_entries
@@ -56,6 +56,8 @@ def _preflight(settings):
     for name in needed:
         if not (ASSETS / name).is_file():
             raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
+    if settings.get("baberu_reader") and not baberu.ready(ASSETS):
+        raise ValueError("Für diesen Auftrag ist Baberu ausgewählt. Bitte Baberu erneut einrichten.")
     if settings.get("koharu_detector"):
         koharu.require(ASSETS)
     elif settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
@@ -68,6 +70,8 @@ def _chapter_arguments(parser):
     parser.add_argument("--output", "-o", type=Path, required=True, help="Ausgabeverzeichnis")
     parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
     parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
+    parser.add_argument("--ocr-reader", choices=("auto", "tesseract"), default="auto",
+                        help="Baberu wenn eingerichtet, oder nur Tesseract")
     detectors = parser.add_mutually_exclusive_group()
     detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
     detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
@@ -97,6 +101,7 @@ def _add(queue, args, reuse=False):
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
     settings["koharu_detector"] = args.koharu_detector
+    settings["baberu_reader"] = args.ocr_reader == "auto" and baberu.ready(ASSETS)
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"),
                     font_directory=render.font_directory(args.font_directory))

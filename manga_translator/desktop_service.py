@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import chatgpt, models
+from . import baberu, chatgpt, models
 from .exports import chapter_filename, local_metadata, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
@@ -74,7 +74,7 @@ class DesktopService:
     def settings(self):
         defaults = {"library": str(Path.home() / "Manga Translator"), "model": "",
                     "keep_german": True, "preferred_language": "en", "keep_pages": False, "comic_detector": False,
-                    "chatgpt_model": chatgpt.DEFAULT_MODEL, "koharu_detector": False}
+                    "chatgpt_model": chatgpt.DEFAULT_MODEL, "koharu_detector": False, "ocr_reader": "auto"}
         if self.settings_path.is_file():
             defaults.update(json.loads(self.settings_path.read_text(encoding="utf-8")))
         return defaults
@@ -102,6 +102,8 @@ class DesktopService:
         return job_settings(translate_sfx=sfx, keep_pages=settings.get("keep_pages", False),
                             comic_detector=settings.get("comic_detector", False),
                             koharu_detector=settings.get("koharu_detector", False),
+                            baberu_reader=settings.get("ocr_reader", "auto") == "auto" and
+                            baberu.ready(Path(__file__).resolve().parents[1] / ".assets"),
                             ollama_model=local, desktop_ollama=bool(local),
                             chatgpt_model=settings.get("chatgpt_model", chatgpt.DEFAULT_MODEL) if cloud else None)
 

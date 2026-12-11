@@ -17,6 +17,8 @@ class SettingsFeedbackTests(TestCase):
         view.text_detector.get.return_value = koharu.LABEL
         view.chatgpt_model.get.return_value = "GPT-6 Luna"
         view.chatgpt_model_ids = {}
+        view.ocr_reader = Mock()
+        view.ocr_reader.get.return_value = "Baberu wenn eingerichtet"
         view.detector_installing = False
         return view
 

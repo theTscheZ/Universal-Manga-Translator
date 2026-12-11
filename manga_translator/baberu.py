@@ -8,6 +8,7 @@ import unicodedata
 from functools import lru_cache
 from hashlib import file_digest
 from importlib import invalidate_caches
+from importlib.util import find_spec
 from pathlib import Path
 from urllib.request import urlopen
 from uuid import uuid4
@@ -25,6 +26,7 @@ ARTIFACTS = {
 }
 PATHS = tuple(Path(name).name for name in ARTIFACTS)
 TOTAL = sum(size for size, _ in ARTIFACTS.values())
+LANGUAGES = frozenset(("en", "ja", "zh"))
 MEAN = np.array([.485, .456, .406], dtype=np.float32)
 STD = np.array([.229, .224, .225], dtype=np.float32)
 CACHE_KEYS = tuple(f"past_{letter}{i}" for letter in "kv" for i in range(6))
@@ -43,6 +45,9 @@ def installed(assets):
     except OSError:
         return False
 
+
+def ready(assets):
+    return installed(assets) and find_spec("onnxruntime") is not None
 
 def _runtime(update=None):
     try:

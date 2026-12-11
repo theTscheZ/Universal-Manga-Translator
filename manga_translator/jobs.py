@@ -18,7 +18,7 @@ def job_settings(**overrides):
                 "series": None, "chapter": None, "ollama_model": None, "chatgpt_model": None,
                 "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
                 "node": None, "glossary": [], "context": [], "keep_pages": False,
-                "ocr_revision": 2, "comic_detector": False, "koharu_detector": False}
+                "ocr_revision": 2, "comic_detector": False, "koharu_detector": False, "baberu_reader": False}
     return {**defaults, **overrides}
 
 def default_queue():
@@ -140,7 +140,7 @@ class Queue:
                 for key in ("keep_pages", "ocr_revision"):
                     if key not in previous:
                         comparable.pop(key, None)
-                for key in ("comic_detector", "koharu_detector"):
+                for key in ("comic_detector", "koharu_detector", "baberu_reader"):
                     if key not in previous and not comparable.get(key):
                         comparable.pop(key, None)
                 if (reuse and current["status"] in {"queued", "running", "paused", "failed"}

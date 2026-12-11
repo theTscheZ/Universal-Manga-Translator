@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import chatgpt, detector, formats, koharu, models, ocr_preview
+from . import baberu, chatgpt, detector, formats, koharu, models, ocr_preview
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .profile_dialog import ProfileDialog
@@ -521,6 +521,7 @@ class Desktop:
         options = self.service.settings()
         use_detector = options.get("comic_detector", False)
         use_koharu = options.get("koharu_detector", False)
+        use_baberu = options.get("ocr_reader", "auto") == "auto" and baberu.ready(ASSETS)
         self._set_ocr_preview_busy(True)
         self.status.set("Prüfe Texterkennung lokal …")
 
@@ -534,7 +535,7 @@ class Desktop:
             self._error(message)
 
         self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector,
-                                               koharu_detector=use_koharu), finished, failed)
+                                               koharu_detector=use_koharu, baberu_reader=use_baberu), finished, failed)
 
     def _browse_import(self, directory):
         path = (filedialog.askdirectory(parent=self.root) if directory else
@@ -751,6 +752,13 @@ class Desktop:
         self.install_detector = ttk.Button(ocr_options, text="Detektor einrichten",
                                            command=self._install_comic_detector)
         self.install_detector.pack(side="left", padx=12)
+        reader_row = ttk.Frame(frame)
+        reader_row.pack(anchor="w", fill="x", pady=(3, 0))
+        ttk.Label(reader_row, text="OCR-Lesemodell").pack(side="left", padx=(0, 8))
+        self.ocr_reader = tk.StringVar(value="Nur Tesseract" if self.preferences.get("ocr_reader") == "tesseract"
+                                       else "Baberu wenn eingerichtet")
+        ttk.Combobox(reader_row, textvariable=self.ocr_reader, state="readonly",
+                     values=("Baberu wenn eingerichtet", "Nur Tesseract"), width=25).pack(side="left")
         self.detector_hint = tk.StringVar()
         ttk.Label(frame, textvariable=self.detector_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
         save_row = ttk.Frame(frame)
@@ -760,7 +768,7 @@ class Desktop:
         ttk.Label(save_row, textvariable=self.save_hint).pack(side="left", padx=(12, 0))
         self.detector_installing = False
         for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
-                         self.model, self.chatgpt_model, self.text_detector):
+                         self.model, self.chatgpt_model, self.text_detector, self.ocr_reader):
             variable.trace_add("write", self._settings_edited)
         self.text_detector.trace_add("write", lambda *_: self._update_detector_hint())
         self._update_detector_hint()
@@ -896,7 +904,8 @@ class Desktop:
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
-                                                 "koharu_detector": self.text_detector.get() == koharu.LABEL})
+                                                 "koharu_detector": self.text_detector.get() == koharu.LABEL,
+                                                 "ocr_reader": "tesseract" if self.ocr_reader.get() == "Nur Tesseract" else "auto"})
             self.save_hint.set("Gespeichert ✓")
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
             return True

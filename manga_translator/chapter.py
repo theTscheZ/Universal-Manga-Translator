@@ -107,6 +107,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
                     assets, settings["translate_sfx"], settings.get("ocr_revision", 1) >= 2,
                     settings.get("comic_detector", False),
                     koharu_detector=settings.get("koharu_detector", False),
+                    baberu_reader=settings.get("baberu_reader", False),
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1

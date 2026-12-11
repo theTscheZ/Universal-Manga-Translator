@@ -2,15 +2,16 @@
 
 import re
 import unicodedata
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from difflib import SequenceMatcher
 from html import unescape
 from time import perf_counter
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
-from . import detector, koharu, ocr, panels, render
+from . import baberu, detector, koharu, ocr, panels, render
 
 
 def _german_text(text):
@@ -43,8 +44,57 @@ def _pixels(image):
     return result, cv2.cvtColor(result, cv2.COLOR_RGB2GRAY)
 
 
+def _ocr_key(text):
+    return "".join(character for character in unicodedata.normalize("NFKC", text).casefold()
+                   if character.isalnum())
+
+
+def _text_agrees(first, second, ratio):
+    return bool(first and second) and SequenceMatcher(None, first, second, autojunk=False).ratio() >= ratio
+
+
+def _baberu_choice(image, gray, region, geometry, language, assets, threshold, extended):
+    x, y, w, h = region.box
+    crop = image.crop((x, y, x + w, y + h))
+    if not region.detected_text:
+        paper = Image.new("RGB", crop.size, "white")
+        paper.paste(crop, mask=Image.fromarray(region.mask))
+        crop = paper
+    first = " ".join(baberu.read(crop, assets).split())
+    key = _ocr_key(first)
+    if not key or not ocr.SCRIPT[language].search(first):
+        return None, None
+    if language == "en" and len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", first)) > 0:
+        return None, None
+    if geometry is None or not geometry.words:
+        return None, first
+    legacy = _ocr_key(geometry.text)
+    reliable = geometry.confidence >= threshold
+    if reliable and not (0.50 <= len(key) / max(1, len(legacy)) <= 2.0):
+        return None, first
+    if not (reliable and _text_agrees(key, legacy, .72)):
+        border = max(3, round(min(w, h) * .045))
+        repeat = _ocr_key(baberu.read(ImageOps.expand(crop, border=border, fill="white"), assets))
+        if not _text_agrees(key, repeat, .87):
+            return None, first
+    if not reliable:
+        # A reader does not supply letter positions. Do not erase an area when
+        # the OCR coordinates cover only a small portion of the visible ink.
+        binary = region.crop(gray) < ocr.ink_threshold(region.crop(gray), region.mask, extended)
+        inner = cv2.erode(region.mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT,
+                          borderValue=0) > 0
+        ink = binary & inner
+        areas = render._word_areas(region, geometry) > 0
+        if not ink.any() or np.sum(areas & ink) / np.sum(ink) < .80:
+            return None, first
+    if first == geometry.text:
+        return geometry, first
+    return replace(geometry, text=first, word_texts=None), first
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
-              extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False):
+              extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
+              baberu_reader=False):
     pixels, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
@@ -75,34 +125,63 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record["panel"] = panel_number
         if region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
-        if region.extra_outline and reading is None and not diagnostics:
+        use_baberu = baberu_reader and language in baberu.LANGUAGES and (
+            translate_sfx or not region.known_sound_effect)
+        if region.extra_outline and reading is None and not diagnostics and not use_baberu:
             continue
-        if diagnostics and reading is None:
+        baberu_used = False
+        if use_baberu:
+            geometry = reading or max((item for item in raw_options if item.language == language),
+                                      key=lambda item: item.confidence, default=None)
+            threshold = 79 if region.detected_text else 64 if region.extra_outline else 54
+            try:
+                alternative, transcription = _baberu_choice(image, gray, region, geometry, language, assets,
+                                                            threshold, extended)
+            except (OSError, ValueError, RuntimeError) as error:
+                record["baberu_error"] = str(error)
+                baberu_reader = False
+                alternative, transcription = None, None
+            if transcription:
+                record["baberu_original"] = transcription
+            if alternative is not None:
+                if reading and (ocr.is_sound_effect(reading.text) and (
+                        region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip())))):
+                    record["sound_effect"] = True
+                reading = alternative
+                baberu_used = True
+                record["reader"] = "baberu"
+                if geometry.text != reading.text:
+                    record["tesseract_original"] = geometry.text
+            elif transcription and (reading is None or reading.confidence < threshold):
+                record["reason"] = "Baberu gelesen, aber Lesung oder Buchstabenposition nicht sicher genug"
+        if diagnostics and reading is None and "reason" not in record:
             best = max(raw_options, key=lambda item: item.confidence, default=None)
             if best is not None:
                 record.update(original=best.text, confidence=round(best.confidence, 1))
             record["reason"] = ("Keine lesbaren Zeichen" if best is None else
                                 "Lesung für die gewählte Sprache nicht sicher genug")
+        if region.extra_outline and reading is None and not diagnostics and not record.get("baberu_original"):
+            continue
         if reading:
             record.update(original=reading.text, confidence=round(reading.confidence, 1),
                           vertical=reading.vertical)
             # In a closed bubble, a dictionary match alone cannot distinguish
             # dialogue from an effect. Keep only distinctive, stylized spellings.
-            sound_effect = region.known_sound_effect or ocr.is_sound_effect(reading.text) and (
+            sound_effect = region.known_sound_effect or record.get("sound_effect") or ocr.is_sound_effect(reading.text) and (
                 region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip()))
             )
             if sound_effect:
                 record.update(sound_effect=True, status="soundeffekt")
             threshold = 79 if region.detected_text else 75 if sound_effect else 54
-            if (translate_sfx or not sound_effect) and reading.confidence >= threshold:
+            if (translate_sfx or not sound_effect) and (baberu_used or reading.confidence >= threshold):
                 record.update(status="offen", reading=asdict(reading))
                 if not diagnostics:
                     threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                     if emphasized := render.emphasis(gray, region, reading, threshold):
                         record["emphasis"] = emphasized
             elif diagnostics:
-                record["reason"] = ("Soundeffekt (unverändert)" if sound_effect and not translate_sfx else
-                                    f"OCR-Konfidenz unter {threshold}")
+                record.setdefault("reason", "Soundeffekt (unverändert)" if sound_effect and not translate_sfx else
+                                  f"OCR-Konfidenz unter {threshold}")
         records.append(record)
 
     result = {"language": language, "regions": records, "extended": extended,

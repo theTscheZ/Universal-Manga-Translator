@@ -101,7 +101,7 @@ Die Texterkennung läuft vor der Übersetzung. Qwen kann erkannte Dialoge flüss
 
 Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für zusätzliche Textbereiche wähle unter **Einstellungen → Zusatzdetektor** den Comic-Textdetektor und klicke **Detektor einrichten**. Es lädt rund 95 MB. Der Detektor schlägt unter anderem freistehenden Text auf hellem, einheitlichem Hintergrund vor. Bereiche mit unsicherem Hintergrund bleiben geschützt. In der CLI kann das installierte Modell mit `--comic-detector` ausgewählt werden.
 
-In der Vorschau kannst du zusätzlich **Baberu einrichten** und einen Rahmen mit **Rahmen mit Baberu lesen** prüfen. Das funktioniert auch mit orangefarbenen Detektor-Vorschlägen. Das Ergebnis ist ein lokaler Vergleich und ersetzt weder den vorhandenen OCR-Text noch die Übersetzung.
+In der Vorschau kannst du zusätzlich **Baberu einrichten** und einen Rahmen mit **Rahmen mit Baberu lesen** prüfen. Das funktioniert auch mit orangefarbenen Detektor-Vorschlägen. Der Klick ist ein lokaler Vergleich. Sobald Baberu eingerichtet ist, verwenden neue Kapiteljobs und die OCR-Vorschau es standardmäßig für Englisch, Japanisch und Chinesisch. Über **Einstellungen → OCR-Lesemodell → Nur Tesseract** kannst du zurückwechseln. Tesseract liefert weiterhin die Buchstabenpositionen und dient als Rückfall. Nicht sicher lesbare oder setzbare Stellen bleiben im Original; die Detektorschwellen bleiben unverändert.
 
 ## Kapitelkontext und Glossar
 

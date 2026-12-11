@@ -1,5 +1,7 @@
 # Changelog
 
+- Eingerichtetes Baberu liest neue Kapitel standardmäßig; Tesseract bleibt für Positionierung und als Rückfall.
+
 - Koharu Layout HighRes als alternativer lokaler Zusatzdetektor für Vorschau und neue Kapitelaufträge.
 
 - Zweite Ebene in der OCR-Vorschau: Comic-Detektor-Vorschläge vor dem Filtern, mit Modellwert und Ablehnungsgrund.
