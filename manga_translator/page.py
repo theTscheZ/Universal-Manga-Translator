@@ -521,7 +521,8 @@ def unchanged_translation(original, translated):
     return bool(source) and (source == " ".join(translated.split()) or source == render.plain_text(translated))
 
 
-def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *, dry_run=False):
+def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *,
+            dry_run=False, force_text_at_edge=False):
     start = perf_counter()
     pixels, gray = _pixels(image)
     extended = analysis.get("extended", False)
@@ -620,6 +621,13 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                                                         dry_run=dry_run)
                     if repaired[0] == "übersetzt":
                         status, style, method = repaired
+                if (force_text_at_edge and status == "tinte_am_rand" and proposal.get("text_confirmed")
+                        and not proposal.get("position_warning")):
+                    forced = render.replace_at_edge(pixels, gray, region, reading, text, fonts, threshold,
+                                                    custom_fonts=custom_fonts, dry_run=dry_run)
+                    if forced is not None:
+                        status, style, method = forced
+                        record["replacement_warning"] = "Text am Rand eingesetzt; Zeichnung lokal übermalt."
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

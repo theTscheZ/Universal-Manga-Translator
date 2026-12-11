@@ -1,5 +1,7 @@
 # Changelog
 
+- Optionaler Textersatz am Rand: bestätigte Buchstaben dürfen angrenzende Zeichnung lokal übermalen. Nur bei aktivierter Einstellung; im Bericht gekennzeichnet.
+
 - Identische Übersetzungen lassen die Originalschrift stehen. Auffällige Baberu-Lesungen werden gezielt lokal erneut gelesen; schmale rot-weiß umrandete Texte auf Cyan erhalten einen eigenen OCR-Durchlauf.
 
 - Rechtsklick auf Textspalten in Bibliothek und Warteschlange öffnet wieder das Aktionsmenü statt des allgemeinen Kopiermenüs.

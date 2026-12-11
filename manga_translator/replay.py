@@ -124,8 +124,7 @@ def create_test(queue_path, identifier, step, pages, current):
                             raise ValueError(f"Gespeicherte Übersetzung fehlt auf Seite {n}. Starte zuerst Übersetzen.")
                         drafts[n] = recovered
 
-        # Inherit settings unrelated to this operation; only a translation test
-        # deliberately changes the engine to the user's current saved choice.
+        # Inherit unrelated options and apply current preferences only to the chosen step.
         settings = {**existing, "replay_sources": _paths(job, existing),
                     "replay_step": step, "replay_pages": selected,
                     "replay_origin": existing.get("replay_origin", identifier),
@@ -134,6 +133,8 @@ def create_test(queue_path, identifier, step, pages, current):
         if step == "translate":
             for key in ("ollama_model", "desktop_ollama", "chatgpt_model", "ollama_url"):
                 settings[key] = current[key]
+        if step == "render":
+            settings["force_text_at_edge"] = current.get("force_text_at_edge", False)
         if step == "ocr":
             # Use current detector choices for the selected pages, not for the retained OCR.
             for key in ("comic_detector", "koharu_detector", "ocr_exhaustive"):

@@ -504,6 +504,77 @@ def _verified_rim_clip(raw, interior, words):
 
 
 
+def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
+                    custom_fonts=None, dry_run=False):
+    """Last resort for confirmed positions: overpaint only near original glyphs."""
+    source = region.crop(rgb)
+    grayscale = region.crop(gray)
+    height, width = grayscale.shape
+    boxes = reading.words
+    if not boxes or any(w < 2 or h < 2 or x < 0 or y < 0 or x+w > width or y+h > height
+                        for x, y, w, h in boxes):
+        return None
+    rows = len(line_bounds(boxes))
+    if (not reading.vertical and rows >= 3 and re.search(r"[~～〜]{4,}", reading.text)
+            and sum(char.isalnum() for char in reading.text) < 2 * rows):
+        return None
+    core = _exact_word_area(grayscale.shape, boxes)
+    raw = grayscale < threshold
+    inside = region.mask > 0
+    exact = raw & core
+    if np.count_nonzero(exact) < 8:
+        return None
+    for x, y, w, h in boxes:
+        word = exact[y:y+h, x:x+w]
+        # An empty/misaligned box or one with no visible glyphs inside the old
+        # contour is not reliable enough to sacrifice the artwork around it.
+        if (np.count_nonzero(word) < 3 or
+                np.count_nonzero(word & inside[y:y+h, x:x+w]) < max(2, np.count_nonzero(word) * .40)):
+            return None
+
+    size = np.median([word[2 if reading.vertical else 3] for word in boxes])
+    pad = max(2, min(4, round(size * .20)))
+    dilate = lambda mask, n: cv2.dilate(mask.astype(np.uint8),
+                                       np.ones((n * 2 + 1, n * 2 + 1), np.uint8)) > 0
+    footprint = dilate(core, pad)
+    # Include antialiasing and just the adjacent dark ink, never propagate
+    # through a connected component that could include an entire drawing.
+    erase = dilate(raw & footprint, 1) & footprint
+    if np.count_nonzero(erase & ~inside) > max(32, .35 * np.count_nonzero(erase)):
+        return None
+    pale = inside & ~footprint & (grayscale >= max(195, threshold + 15))
+    if np.count_nonzero(pale) < 18:
+        return None
+    lo, hi = np.quantile(source[pale], [.1, .9], axis=0)
+    if np.max(hi - lo) > 24:
+        return None
+    # New lettering stays entirely within the existing contour, never over
+    # unrelated dark ink that is outside the localized erase footprint.
+    safe = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
+                     borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    safe[dilate(raw & ~erase, 1)] = 0
+    words = _words(text)
+    style = _style(exact, reading)
+    if any(bold for _, bold in words) and any(not bold for _, bold in words):
+        style = style.removeprefix("Bold") or "Regular"
+    bold = "BoldItalic" if style.endswith("Italic") else "Bold"
+    paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
+                  for name in (style, bold))
+    maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
+    layout = _layout(words, safe, paths, maximum, min_size=9)
+    if layout is None:
+        return None
+    if not dry_run:
+        cleaned = source.copy()
+        cleaned[erase] = np.median(source[pale], axis=0)
+        rendered = Image.fromarray(cleaned)
+        color = tuple(int(channel) for channel in np.median(source[exact], axis=0))
+        _draw_lines(ImageDraw.Draw(rendered), layout, color)
+        source[:] = np.asarray(rendered)
+    return "übersetzt", style, "rand_erzwungen"
+
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
             dry_run=False, allow_edge_sliver=False, allow_rim_clip=False):
     source = region.crop(rgb)

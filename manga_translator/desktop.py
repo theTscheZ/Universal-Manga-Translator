@@ -2133,6 +2133,14 @@ class Desktop:
             if ocr_runtime.installed():
                 self.ocr_gpu_install.configure(state="disabled")
 
+        render = section_card(frame, "Text ersetzen", "Bestimmt, wie Übersetzungen am Rand eingesetzt werden.")
+        self.force_text_at_edge = tk.BooleanVar(value=self.preferences.get("force_text_at_edge", False))
+        ttk.Checkbutton(render, text="Text am Rand trotzdem einsetzen", variable=self.force_text_at_edge,
+                        style="Switch.TCheckbutton").pack(anchor="w")
+        SelectableLabel(render, text="Zeichnung am Rand kann dabei stellenweise übermalt werden. "
+                                    "Gilt nach dem Speichern für neue Aufträge und wenn du „Text ersetzen“ startest.",
+                        style="PanelMuted.TLabel", wraplength=480).pack(fill="x")
+
         workflow = section_card(frame, "Automatische Schritte",
                                 "Neue Aufträge stoppen vor dem ersten ausgeschalteten Schritt.")
         for stage, variable in self.auto_steps.items():
@@ -2148,7 +2156,7 @@ class Desktop:
                         wraplength=355).pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.detector_installing = False
         for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
-                         self.model, self.text_detector, self.ocr_exhaustive, self.ocr_use_gpu):
+                         self.model, self.text_detector, self.ocr_exhaustive, self.ocr_use_gpu, self.force_text_at_edge):
             variable.trace_add("write", self._settings_edited)
         self.text_detector.trace_add("write", lambda *_: self._update_detector_hint())
         self._update_detector_hint()
@@ -2313,12 +2321,13 @@ class Desktop:
                                                   "ocr_use_gpu": self.ocr_use_gpu.get(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
+                                                  "force_text_at_edge": self.force_text_at_edge.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
                                                  "koharu_detector": self.text_detector.get() == koharu.LABEL,
                                                   "auto_steps": (list(STAGES) if auto_steps is None else
                                                                  [stage for stage, enabled in auto_steps.items() if enabled.get()])})
             self.save_hint.set("Gespeichert ✓")
-            self.status.set("Einstellungen für neue Aufträge gespeichert.")
+            self.status.set("Einstellungen gespeichert.")
             return True
         except (OSError, ValueError) as error:
             self.save_hint.set("Nicht gespeichert.")

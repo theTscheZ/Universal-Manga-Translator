@@ -21,7 +21,7 @@ def job_settings(**overrides):
                 "ollama_url": "http://127.0.0.1:11434", "tesseract": None,
                 "node": None, "glossary": [], "context": [], "keep_pages": False,
                 "ocr_revision": 2, "ocr_exhaustive": False, "comic_detector": False,
-                "koharu_detector": False, "ocr_use_gpu": True}
+                "koharu_detector": False, "ocr_use_gpu": True, "force_text_at_edge": False}
     return {**defaults, **overrides}
 
 def default_queue():
@@ -171,7 +171,7 @@ class Queue:
                 for key in ("keep_pages", "ocr_revision"):
                     if key not in previous:
                         comparable.pop(key, None)
-                for key in ("comic_detector", "koharu_detector", "ocr_exhaustive"):
+                for key in ("comic_detector", "koharu_detector", "ocr_exhaustive", "force_text_at_edge"):
                     if key not in previous and not comparable.get(key):
                         comparable.pop(key, None)
                 if "ocr_use_gpu" not in previous and comparable.get("ocr_use_gpu", True):
@@ -209,7 +209,7 @@ class Queue:
     def workflow(self, job):
         return self.db.execute("SELECT stage, mode FROM workflow WHERE job=?", (job,)).fetchone()
 
-    def schedule_stage(self, identifiers, action):
+    def schedule_stage(self, identifiers, action, *, force_text_at_edge=None):
         """Schedule one chosen stage, each chapter's next stage, or the full remaining workflow."""
         if action not in (*STAGES, "next", "continue", "full"):
             raise ValueError("Unbekannter Verarbeitungsschritt.")
@@ -231,6 +231,18 @@ class Queue:
                 mode = action if action in {"full", "continue"} else "manual"
                 self.db.execute("""INSERT INTO workflow VALUES (?, ?, ?)
                     ON CONFLICT(job) DO UPDATE SET stage=excluded.stage, mode=excluded.mode""", (identifier, stage, mode))
+                if (stage == "render" and force_text_at_edge is not None
+                        and settings.get("force_text_at_edge", False) != force_text_at_edge):
+                    settings["force_text_at_edge"] = force_text_at_edge
+                    self.db.execute("UPDATE jobs SET settings=? WHERE id=?", (encode(settings), identifier))
+                    # An interrupted render may have saved some pages under the old setting.
+                    # Retain analyses and drafts and invalidate only the pages to be rendered.
+                    selection = replay_scope(settings)
+                    if selection:
+                        self.db.executemany("UPDATE pages SET result=NULL WHERE job=? AND number=?",
+                                            ((identifier, number) for number in selection))
+                    else:
+                        self.db.execute("UPDATE pages SET result=NULL WHERE job=?", (identifier,))
                 self.db.execute("UPDATE jobs SET status='queued', error=NULL WHERE id=?", (identifier,))
                 self.db.execute("DELETE FROM archived_history WHERE job=?", (identifier,))
                 accepted.append(identifier)

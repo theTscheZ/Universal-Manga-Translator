@@ -34,7 +34,7 @@ def _write_json(path, value):
 def _report(queue, job, settings, elapsed):
     records, failed = [], []
     totals = {"translated": 0, "unchanged": 0, "sound_effects": 0, "sound_effects_translated": 0,
-              "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0}
+              "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0, "forced_edge": 0}
     scope = replay_scope(settings)
     for item in queue.pages(job["id"]):
         if scope is not None and item["number"] not in scope:
@@ -56,9 +56,10 @@ def _report(queue, job, settings, elapsed):
                                                   for region in record["regions"])
         totals["uncertain"] += sum(status not in {"übersetzt", page.UNCHANGED, "soundeffekt"} for status in statuses)
         totals["tight_typesetting"] += sum(region.get("tight_typesetting", False) for region in record["regions"])
+        totals["forced_edge"] += sum(region.get("cleanup") == "rand_erzwungen" for region in record["regions"])
         totals["pages_without_translation"] += not ({"übersetzt", page.UNCHANGED} & set(statuses))
     warnings = not settings.get("passthrough") and (
-        totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"])
+        totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"] or totals["forced_edge"])
     status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
     engine_name = settings["ollama_model"] or "Bergamot"
     if settings.get("passthrough"):
@@ -161,7 +162,8 @@ def _draft_page(load, analysis, context, engine, number, settings, assets):
 
         def check(texts):
             return page.typeset(original, analysis, texts, right_to_left, fonts, tight=tight,
-                                custom_fonts=custom, dry_run=True)
+                                custom_fonts=custom, dry_run=True,
+                                force_text_at_edge=bool(settings.get("force_text_at_edge")))
 
         _, regions, _ = check(translations)
     if isinstance(engine, ContextualTranslator) and fits_available:
@@ -230,7 +232,8 @@ def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
         custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
         image, regions, render_time = page.typeset(original, analysis, draft["translations"],
                                                    settings["direction"] == "rtl", fonts,
-                                                   tight=draft["tight"], custom_fonts=custom)
+                                                   tight=draft["tight"], custom_fonts=custom,
+                                                   force_text_at_edge=bool(settings.get("force_text_at_edge")))
     if transcript:
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]

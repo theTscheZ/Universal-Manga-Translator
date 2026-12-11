@@ -54,6 +54,8 @@ def catalog_status(job, status, options):
 def text_stage_status(region, rendered, german):
     status = rendered.get("status", region.get("status"))
     if status == "übersetzt":
+        if rendered.get("cleanup") == "rand_erzwungen":
+            return "Im Bild eingesetzt · Zeichnung am Rand lokal übermalt"
         if rendered.get("cleanup") == "lokal_uebermalt":
             return "Im Bild eingesetzt · Rand lokal übermalt"
         if "rand_geclippt" in (rendered.get("cleanup") or "").split("+"):
@@ -133,7 +135,7 @@ class DesktopService:
         defaults = {"library": str(Path.home() / "Manga Translator"), "model": "",
                     "keep_german": True, "preferred_language": "en", "keep_pages": False, "comic_detector": False,
                     "chatgpt_model": chatgpt.DEFAULT_MODEL, "koharu_detector": False,
-                    "auto_steps": list(STAGES), "ocr_use_gpu": True}
+                    "auto_steps": list(STAGES), "ocr_use_gpu": True, "force_text_at_edge": False}
         if self.settings_path.is_file():
             defaults.update(json.loads(self.settings_path.read_text(encoding="utf-8")))
         return defaults
@@ -183,8 +185,10 @@ class DesktopService:
         return library_files.delete_library_files(self.queue, plan)
 
     def schedule_stage(self, identifiers, action):
+        edge_option = self.settings().get("force_text_at_edge", False) if action in {"render", "next"} else None
         with Queue(self.queue) as queue:
-            return queue.schedule_stage(identifiers, action)
+            return queue.schedule_stage(identifiers, action,
+                                        force_text_at_edge=edge_option)
 
     def replay_stage(self, identifier, step, pages):
         return create_test(self.queue, identifier, step, pages, self._options(self.settings(), False))
@@ -232,6 +236,7 @@ class DesktopService:
         local = None if cloud else model
         return job_settings(translate_sfx=sfx, keep_pages=settings.get("keep_pages", False),
                             auto_steps=settings.get("auto_steps", list(STAGES)),
+                            force_text_at_edge=settings.get("force_text_at_edge", False),
                             ocr_exhaustive=settings.get("ocr_exhaustive", False),
                             ocr_use_gpu=settings.get("ocr_use_gpu", True),
                             comic_detector=settings.get("comic_detector", False),
