@@ -420,9 +420,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             first_pass = not exhaustive and _clear_first_read(raw, original, language, region, boxes,
                                                                 vertical, coverage)
             stable = bool(rescued) or first_pass or _baberu_stable(crop, original, assets)
-            if not (first_pass or rescued) and language == "en" and boxes and not vertical:
+            malformed = language == "en" and baberu_retry.broken_latin_quote(original)
+            if language == "en" and not vertical and (malformed or (not (first_pass or rescued) and boxes)):
                 refined, method, disagreement = baberu_retry.retry(
-                    _reader_crop(image, region, detected_padding=False), ink, original, stable, assets)
+                    _reader_crop(image, region, detected_padding=False), ink, original, stable, assets,
+                    plausibility=baberu_plausibility if malformed else None)
                 if refined:
                     stable = True
                     if refined != original:
@@ -510,6 +512,15 @@ def finish_ocr_review(analysis, check):
                 record.pop("reading", None)
 
 
+UNCHANGED = "unverändert"
+
+
+def unchanged_translation(original, translated):
+    """Match the whole visible text, allowing only layout whitespace and emphasis."""
+    source = " ".join(original.split())
+    return bool(source) and (source == " ".join(translated.split()) or source == render.plain_text(translated))
+
+
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *, dry_run=False):
     start = perf_counter()
     pixels, gray = _pixels(image)
@@ -532,7 +543,9 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             raw = next(results)
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if (proposal.get("region_slice") and not proposal.get("edge_sliver") and
+            if unchanged_translation(proposal["original"], raw):
+                record.update(status=UNCHANGED, german=" ".join(proposal["original"].split()))
+            elif (proposal.get("region_slice") and not proposal.get("edge_sliver") and
                     proposal.get("reason", "").startswith("Nur sicher lokalisierte Zeilen")):
                 # Older OCR files could contain a cropped-out subset of a
                 # bubble. They must not be partially repainted on a render rerun.

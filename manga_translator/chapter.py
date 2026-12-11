@@ -33,7 +33,7 @@ def _write_json(path, value):
 
 def _report(queue, job, settings, elapsed):
     records, failed = [], []
-    totals = {"translated": 0, "sound_effects": 0, "sound_effects_translated": 0,
+    totals = {"translated": 0, "unchanged": 0, "sound_effects": 0, "sound_effects_translated": 0,
               "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0}
     scope = replay_scope(settings)
     for item in queue.pages(job["id"]):
@@ -47,13 +47,16 @@ def _report(queue, job, settings, elapsed):
         records.append(record)
         statuses = [region["status"] for region in record["regions"]]
         totals["translated"] += statuses.count("übersetzt")
-        totals["sound_effects"] += statuses.count("soundeffekt")
+        totals["unchanged"] += statuses.count(page.UNCHANGED)
+        totals["sound_effects"] += statuses.count("soundeffekt") + sum(
+            region["status"] == page.UNCHANGED and bool(region.get("sound_effect"))
+            for region in record["regions"])
         totals["sound_effects_translated"] += sum(region.get("sound_effect", False)
                                                   and region["status"] == "übersetzt"
                                                   for region in record["regions"])
-        totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
+        totals["uncertain"] += sum(status not in {"übersetzt", page.UNCHANGED, "soundeffekt"} for status in statuses)
         totals["tight_typesetting"] += sum(region.get("tight_typesetting", False) for region in record["regions"])
-        totals["pages_without_translation"] += "übersetzt" not in statuses
+        totals["pages_without_translation"] += not ({"übersetzt", page.UNCHANGED} & set(statuses))
     warnings = not settings.get("passthrough") and (
         totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"])
     status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
@@ -193,7 +196,9 @@ def _draft_page(load, analysis, context, engine, number, settings, assets):
                 candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                                      if proposal["status"] == "offen"]
                 fitting_groups = groups - {transcript[index]["group"] for index in cramped
-                                           if candidate_regions[index]["status"] != "übersetzt"}
+                                           if candidate_regions[index]["status"] != "übersetzt" and not (
+                                               candidate_regions[index]["status"] == page.UNCHANGED
+                                               and translated_regions[index]["status"] == page.UNCHANGED)}
                 for index in [index for index in cramped if transcript[index]["group"] in fitting_groups] + unreadable:
                     accepted = {"übersetzt"} if index not in unreadable else {"übersetzt", "text_passt_nicht"}
                     if candidate_regions[index]["status"] in accepted:
@@ -205,7 +210,8 @@ def _draft_page(load, analysis, context, engine, number, settings, assets):
         for proposal, translated in zip(proposals, translations, strict=True):
             text, foreign = page._german_text(translated)
             plain = page.render.plain_text(text)
-            if not foreign and any(character.isalpha() for character in plain):
+            if (not page.unchanged_translation(proposal["original"], translated)
+                    and not foreign and any(character.isalpha() for character in plain)):
                 regions.append({**proposal, "status": "übersetzt", "german": plain})
     learned = [{key: region[key] for key in ("status", "original", "german", "sound_effect") if key in region}
                for region in regions if region["status"] == "übersetzt"]

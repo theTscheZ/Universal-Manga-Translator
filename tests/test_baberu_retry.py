@@ -71,3 +71,10 @@ class BaberuRetryTests(TestCase):
         with patch.object(baberu_retry.baberu, "read", return_value=actual):
             self.assertEqual(baberu_retry.retry(self.crop, self.ink, actual, True, self.assets),
                              (None, None, False))
+
+    def test_unfamiliar_names_and_ordinary_quoted_dialogue_do_not_trigger(self):
+        for text in ("Nuriel! Zaphkiel!", "WHOA!", "「Nuriel, no!",
+                     "「He asked Nuriel whether Zaphkiel had already left for the coast.」",
+                     "Nuriel asked if Zaphkiel had already left for the coast."):
+            with self.subTest(text=text):
+                self.assertFalse(baberu_retry.suspicious_english(text))

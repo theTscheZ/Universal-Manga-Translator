@@ -1,5 +1,7 @@
 # Changelog
 
+- Identische Übersetzungen lassen die Originalschrift stehen. Auffällige Baberu-Lesungen werden gezielt lokal erneut gelesen; schmale rot-weiß umrandete Texte auf Cyan erhalten einen eigenen OCR-Durchlauf.
+
 - Rechtsklick auf Textspalten in Bibliothek und Warteschlange öffnet wieder das Aktionsmenü statt des allgemeinen Kopiermenüs.
 
 - Tabellenspalten passen sich automatisch an die Überschrift und den breitesten Inhalt der gefilterten Liste an. Ziehen überschreibt die Breite, Doppelklick auf den Spaltentrenner schaltet zurück auf automatisch.

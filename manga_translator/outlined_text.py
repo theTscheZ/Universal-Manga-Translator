@@ -1,4 +1,4 @@
-"""Conservative detector for pale glyphs with a dark, chromatic outline."""
+"""Conservative detector for colored, outlined lettering outside balloons."""
 
 from dataclasses import dataclass
 import re
@@ -19,6 +19,7 @@ class Candidate:
     erase: np.ndarray
     outline: tuple[int, int, int]
     glyph_height: int
+    banner_words: tuple[tuple[Image.Image, Image.Image], ...] = ()
 
 
 def _hue_gap(a, b):
@@ -32,11 +33,12 @@ def _kernel(radius):
 
 def detect(rgb, existing=()):
     """Group adjacent, similarly styled outlined glyphs outside known balloons."""
+    existing = tuple(existing)
     h, w = rgb.shape[:2]
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     hue, saturation, light = cv2.split(hsv)
     if np.count_nonzero(saturation > 65) < .02 * h * w:
-        return []
+        return list(_warm_on_cyan(rgb, hue, saturation, light, existing))
     bright = ((light >= 196) & (saturation < 59)).astype(np.uint8)
     _, labels, stats, centers = cv2.connectedComponentsWithStats(bright, connectivity=8)
     dark_color = (saturation >= 53) & (light <= 165)
@@ -129,21 +131,153 @@ def detect(rgb, existing=()):
         outline = tuple(map(int, np.median(rgb[part][stroke], axis=0)))
         ocr_crop = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
         output.append(Candidate(box, ocr_crop, erase, outline, size))
+    output.extend(_warm_on_cyan(rgb, hue, saturation, light, [*existing, *output]))
     return sorted(output, key=lambda item: (item.box[1], item.box[0]))
+
+
+def _warm_on_cyan(rgb, hue, saturation, value, existing):
+    """Find a narrow, single line of warm ink with a pale rim on a cyan field."""
+    h, w = hue.shape
+    cyan = (hue >= 80) & (hue <= 106) & (saturation >= 64) & (value >= 100)
+    if np.count_nonzero(cyan) < 70:
+        return
+    warm = ((hue <= 15) | (hue >= 164)) & (saturation >= 70) & (value >= 105)
+    pale = (saturation < 64) & (value >= 189)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(warm.astype(np.uint8))
+    # Raster artwork can have warm details; insist on a consistently pale rim
+    # directly around the red ink and a cyan surround farther out.
+    qualified = []
+    kernel, nearby_kernel = _kernel(1), _kernel(4)
+    for index, (x, y, width, height, area) in enumerate(stats[1:], 1):
+        if not (3 <= height <= 28 and 1 <= width <= 8 * height and 4 <= area <= 5 * height * height):
+            continue
+        part = np.s_[max(0, y-4):y+height+4, max(0, x-4):x+width+4]
+        core = labels[part] == index
+        core_image = core.astype(np.uint8)
+        rim = (cv2.dilate(core_image, kernel) > 0) & ~core
+        near = (cv2.dilate(core_image, nearby_kernel) > 0) & ~core
+        if ((pale[part] & rim).sum() >= .35 * rim.sum() and
+                (cyan[part] & near).sum() >= .10 * near.sum()):
+            qualified.append((index, x, y, width, height))
+    if len(qualified) > 450:
+        return
+    # Join only neighbors on one baseline. Short letters can share the same
+    # line, but do not bridge neighboring colored lines or panels.
+    pending = set(range(len(qualified)))
+    while pending:
+        group = [pending.pop()]
+        for current in group:
+            _, x, y, width, height = qualified[current]
+            joins = []
+            for other in pending:
+                _, xx, yy, ww, hh = qualified[other]
+                size = max(height, hh)
+                gap = max(x - xx - ww, xx - x - width, 0)
+                if (min(height, hh) >= .35 * size and abs(y + height - yy - hh) <= max(2, .26 * size)
+                        and gap <= 1.65 * size):
+                    joins.append(other)
+            pending.difference_update(joins)
+            group.extend(joins)
+        if len(group) < 5:
+            continue
+        items = [qualified[i] for i in group]
+        size = int(np.median([item[4] for item in items]))
+        left, top = min(item[1] for item in items), min(item[2] for item in items)
+        right = max(x+width for _, x, _, width, _ in items)
+        bottom = max(y+height for _, _, y, _, height in items)
+        if size < 5 or not 8 * size <= right - left <= 36 * size or bottom - top > 1.45 * size:
+            continue
+        # Include small punctuation and the fringe of the same outlined letters.
+        pad = max(5, round(size * .65))
+        x, y = max(0, left-pad), max(0, top-pad)
+        r, b = min(w, right+pad), min(h, bottom+pad)
+        part = np.s_[y:b, x:r]
+        box = (int(x), int(y), int(r-x), int(b-y))
+        if min(top-y, b-bottom, left-x, r-right) < 2 or covered(box, existing, .54):
+            continue
+        neighbors = cv2.dilate(np.isin(labels[part], [item[0] for item in items]).astype(np.uint8),
+                              _kernel(3)) > 0
+        # Recover an outlined punctuation dot beside the qualified lettering.
+        other_ink = warm[part] & ~neighbors
+        if np.count_nonzero(other_ink) > .15 * np.count_nonzero(warm[part]):
+            continue
+        ink = warm[part]
+        surrounds = cv2.dilate(ink.astype(np.uint8), _kernel(max(3, round(.34 * size)))) > 0
+        if (cyan[part] & surrounds).sum() < .15 * surrounds.sum():
+            continue
+        if (span := _banner_chunks(rgb[part], ink, size)) is None:
+            continue
+        pale_or_blended = (saturation[part] < 100) & (value[part] > 170) & ~cyan[part]
+        mask = ink | (surrounds & pale_or_blended)
+        erase = (cv2.dilate(mask.astype(np.uint8), _kernel(1)) > 0) & ~cyan[part]
+        if (erase.mean() > .53 or erase[0].any() or erase[-1].any() or
+                erase[:, 0].any() or erase[:, -1].any()):
+            continue
+        color = tuple(map(int, np.median(rgb[part][ink], axis=0)))
+        original = Image.fromarray(rgb[part])
+        yield Candidate(box, original, erase, color, size, span)
+
+
+def _banner_chunks(rgb, ink, glyph_height):
+    # A full ultra-wide line is compressed into Baberu's square vision input.
+    # Split at actual word gaps and confirm every pair or trio of words twice.
+    spans = np.flatnonzero(np.diff(np.r_[False, ink.any(axis=0), False])).reshape(-1, 2)
+    if len(spans) < 4:
+        return None
+    gap = max(2, round(glyph_height * .29))
+    words = np.split(spans, np.flatnonzero(spans[1:, 0] - spans[:-1, 1] >= gap) + 1)
+    if not 4 <= len(words) <= 10:
+        return None
+    rows = np.flatnonzero(ink.any(axis=1))
+    top, bottom = int(rows[0]), int(rows[-1] + 1)
+    pad_x = max(2, round(glyph_height * .18))
+    y0, y1 = max(0, top - pad_x), min(ink.shape[0], bottom + pad_x)
+    chunks = []
+    start = 0
+    while start < len(words):
+        count = 3 if len(words) - start == 3 else 2
+        left = int(words[start][0, 0])
+        right = int(words[start + count - 1][-1, 1])
+        x0, x1 = max(0, left-pad_x), min(ink.shape[1], right+pad_x)
+        crop = rgb[y0:y1, x0:x1]
+        channels = crop.astype(np.int16)
+        response = np.clip((channels[..., 0] - np.minimum(channels[..., 1], channels[..., 2]) + 5) * 2,
+                           0, 255)
+        contrast = Image.fromarray((255 - response).astype(np.uint8)).convert("RGB")
+        chunks.append((Image.fromarray(crop), contrast))
+        start += count
+    return tuple(chunks)
+
+
+def _read_banner(candidate, assets):
+    reads = []
+    for color, contrast in candidate.banner_words:
+        first = " ".join(baberu.read(color, assets).split())
+        second = " ".join(baberu.read(contrast, assets).split())
+        key = _normalized(first)
+        if len(key) < 4 or key != _normalized(second) or not re.fullmatch(r"[A-Za-z0-9 ,.!?:'–—-]+", first):
+            return ""
+        reads.append(first)
+    return " ".join(reads)
+
+
+def _normalized(text):
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
 
 
 def read(candidate, assets):
     """Use only the two Baberu reads; the geometric mask cannot validate wording."""
+    # The dark/halo glyph paths share this reader but have their own candidate type.
+    if getattr(candidate, "banner_words", ()):
+        return _read_banner(candidate, assets)
     crop = candidate.ocr_image
     first = " ".join(baberu.read(crop, assets).split())
     if not first:
         return ""
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
 
-    def normalize(text):
-        return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
-    key = normalize(first)
-    if len(key) < 7 or key != normalize(second) or len(set(key)) < 4:
+    key = _normalized(first)
+    if len(key) < 7 or key != _normalized(second) or len(set(key)) < 4:
         return ""
     if not re.search(r"[^\W\d_]", first):
         return ""
@@ -179,9 +313,9 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     edge = cv2.dilate(white, _kernel(max(1, round(candidate.glyph_height * .12))))
     visible = (edge > 0) & (allowed > 0)
     colors = np.array(candidate.outline)
-    if np.mean(colors) > 115:
-        colors = np.array([25, 28, 38])
-    composite = source * (1 - edge[..., None]) + colors * edge[..., None]
-    composite = composite * (1 - white[..., None]) + 255 * white[..., None]
+    stroke, fill = (255, colors) if candidate.banner_words else (colors if colors.mean() <= 115
+                                                                else np.array([25, 28, 38]), 255)
+    composite = source * (1 - edge[..., None]) + stroke * edge[..., None]
+    composite = composite * (1 - white[..., None]) + fill * white[..., None]
     source[visible] = np.round(composite[visible]).astype(np.uint8)
     return "übersetzt", "Bold", "kontur_maske"

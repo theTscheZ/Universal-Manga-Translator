@@ -59,6 +59,8 @@ def text_stage_status(region, rendered, german):
         if "rand_geclippt" in (rendered.get("cleanup") or "").split("+"):
             return "Im Bild eingesetzt · Rand beschnitten"
         return "Im Bild eingesetzt"
+    if status == "unverändert":
+        return "Original beibehalten · Übersetzung identisch"
     if status == "soundeffekt":
         return "Soundeffekt beibehalten"
     if "[unleserlich]" == german.strip().casefold():

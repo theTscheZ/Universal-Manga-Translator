@@ -44,6 +44,28 @@ class BaberuDefaultTests(unittest.TestCase):
         self.assertEqual(record["original"], first)
         self.assertEqual(record["reading"]["words"], rectangles)
 
+    def test_malformed_long_latin_quote_rechecks_local_ink_despite_high_margin(self):
+        bad = page.baberu.ReadText("「We follim the arven when win una read of thid this smokly", 5.)
+        good = "We follow the river when we can see through this smoke."
+        checker = Mock(return_value=[True])
+        boxes = [(30, 25, 21, 12), (70, 25, 24, 12)]
+        result = self.recognize([bad, bad, good, good], boxes, checker)
+        self.assertEqual(result["status"], "offen")
+        self.assertEqual(result["original"], good)
+        self.assertEqual(result["baberu_first_pass"], bad)
+        self.assertEqual(result["baberu_retry"], "enger Ausschnitt")
+        self.assertTrue(result["text_confirmed"])
+
+    def test_unrepaired_malformed_quote_remains_under_local_review(self):
+        bad = page.baberu.ReadText("「We follim the arven when win una read of thid this smokly", 5.)
+        unrelated = "She has been staying with her friend for a fortnight."
+        checker = Mock(return_value=[False])
+        result = self.recognize([bad, bad, unrelated, unrelated], [], checker)
+        self.assertEqual(result["status"], "ocr_unsicher")
+        self.assertEqual(result["original"], bad)
+        self.assertNotIn("reading", result)
+        self.assertEqual(checker.call_count, 2)
+
     def test_selective_check_keeps_uncertain_blanks_unsafe_and_special_shapes_on_full_path(self):
         rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]
         for margin, boxes, options in [

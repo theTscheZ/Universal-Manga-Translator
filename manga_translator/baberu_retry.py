@@ -25,9 +25,18 @@ _MISSING_VERB = re.compile(
 )
 
 
+def broken_latin_quote(text):
+    """Long Latin dialogue with an unmatched corner quote is a retry signal."""
+    value = _normalized(text)
+    pairs = (("「", "」"), ("『", "』"))
+    return (any(value.startswith(opener) and value.count(opener) > value.count(closer)
+                for opener, closer in pairs)
+            and len(re.findall(r"[a-z]+", value)) >= 9)
+
+
 def suspicious_english(text):
     """Recognize high-signal malformed multi-word Latin dialogue cheaply."""
-    return bool(_MISSING_VERB.search(_normalized(text)))
+    return broken_latin_quote(text) or bool(_MISSING_VERB.search(_normalized(text)))
 
 
 def _letters(value):
@@ -65,14 +74,15 @@ def _line_bands(ink):
     return [(int(group[0]), int(group[-1]) + 1) for group in groups if len(group) >= 3]
 
 
-def retry(crop, ink, original, stable, assets):
+def retry(crop, ink, original, stable, assets, *, plausibility=None):
     """Return a confirmed alternative, its source, and whether recheck found disagreement."""
-    suspicious = suspicious_english(original)
+    broken_quote = broken_latin_quote(original)
+    suspicious = broken_quote or suspicious_english(original)
     if len(_letters(original)) < (12 if suspicious else 18):
         return None, None, False
     bands = _line_bands(ink)
-    if len(bands) < (2 if suspicious else 3):
-        return None, None, False
+    if len(bands) < (1 if broken_quote else 2 if suspicious else 3):
+        return None, None, broken_quote
     margin = max(2, min(6, round(float(np.median([y2-y1 for y1, y2 in bands])) * .35)))
     tight = _ink_box(ink, 0, ink.shape[0], margin)
     if tight is None:
@@ -81,8 +91,22 @@ def retry(crop, ink, original, stable, assets):
     if stable and not suspicious and area_ratio > .82:
         return None, None, False
     tighter = _agree(crop.crop(tight), assets, margin)
+
     def preferable(candidate):
-        return _close(candidate, original) and (not suspicious or not suspicious_english(candidate))
+        if suspicious and suspicious_english(candidate):
+            return False
+        if _close(candidate, original):
+            return True
+        # A badly garbled first result can be far from the true text. Only
+        # the narrow malformed-quote case may use such a different read,
+        # and only with agreeing image passes and a positive local check.
+        if not (broken_quote and plausibility):
+            return False
+        key = _letters(candidate)
+        return (.70 <= len(key) / len(_letters(original)) <= 1.35
+                and re.fullmatch(r"[a-z0-9]+", key) is not None
+                and len(re.findall(r"[a-z]+", _normalized(candidate))) >= 6
+                and plausibility("en", [candidate]) == [True])
 
     if tighter and preferable(tighter):
         return tighter, "enger Ausschnitt", False
@@ -101,6 +125,6 @@ def retry(crop, ink, original, stable, assets):
                     return combined, "Zeilengruppen", False
     # Stable independent reads may confirm an uncommon but genuine phrase.
     # A grammar heuristic alone must not reject or rewrite it.
-    if suspicious and tighter and _normalized(tighter) == _normalized(original):
+    if suspicious and not broken_quote and tighter and _normalized(tighter) == _normalized(original):
         return None, None, not stable
     return None, None, True

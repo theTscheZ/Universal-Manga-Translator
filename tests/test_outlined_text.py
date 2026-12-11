@@ -26,6 +26,56 @@ class OutlineTests(TestCase):
         draw.text((56, 88), "A TEST", fill="white", font=font, stroke_width=4, stroke_fill=(25, 45, 93))
         return np.array(image)
 
+    def banner_fixture(self, *, background=(78, 157, 205), stroke="white"):
+        font_path = ASSETS / "fonts" / "ComicNeue-Bold.ttf"
+        if not font_path.is_file():
+            self.skipTest("Project fonts are not installed.")
+        image = Image.new("RGB", (410, 550), background)
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype(str(font_path), 16)
+        x = 40
+        for word in ("READ", "THIS", "BRAND", "NEW", "STORY", "NOW!"):
+            draw.text((x, 24), word, font=font, fill=(194, 37, 46), stroke_width=2, stroke_fill=stroke)
+            x += round(draw.textlength(word, font=font)) + 8
+        # A separate red shape placed on cyan and pale decorative graphics.
+        draw.rounded_rectangle((280, 150, 305, 176), radius=4, fill=(194, 37, 46),
+                               outline="white", width=2)
+        return image
+
+    def test_recovers_small_warm_outlined_caption_without_accepting_art(self):
+        image = self.banner_fixture()
+        rgb = np.asarray(image)
+        [candidate] = outlined_text.detect(rgb)
+        self.assertTrue(candidate.banner_words)
+        self.assertEqual(len(candidate.banner_words), 3)
+        x, y, w, h = candidate.box
+        self.assertTrue(30 <= x <= 40 and 20 <= y < 30 and w >= 210 and h < 36)
+        self.assertEqual(outlined_text.detect(rgb, [ocr.Region(candidate.box, candidate.erase)]), [])
+        self.assertEqual(outlined_text.detect(np.asarray(self.banner_fixture(stroke=(78, 157, 205)))), [])
+        self.assertEqual(outlined_text.detect(np.asarray(self.banner_fixture(background=(40, 80, 51)))), [])
+
+    def test_banner_preserves_layout_and_requires_agreeing_word_group_reads(self):
+        image = self.banner_fixture()
+        readings = ["READ THIS", "Read this", "BRAND NEW", "brand new", "STORY NOW!", "story now"]
+        with (patch.object(outlined_text.baberu, "read", side_effect=readings),
+              patch.object(ocr, "detect", return_value=[]),
+              patch.object(ocr, "positions", side_effect=AssertionError("position OCR not needed here"))):
+            analysis = page.recognize(image, "en", True, "", ASSETS, False, extended=True)
+        [region] = analysis["regions"]
+        self.assertEqual(region["status"], "offen")
+        self.assertEqual(region["original"], "READ THIS BRAND NEW STORY NOW!")
+        result, [record], _ = page.typeset(image, analysis, ["Lies jetzt diese neue Geschichte!"],
+                                            True, ASSETS / "fonts")
+        self.assertEqual(record["status"], "übersetzt")
+        changed = np.any(np.asarray(result) != np.asarray(image), axis=2)
+        x, y, w, h = region["box"]
+        self.assertEqual(changed.sum(), changed[y:y+h, x:x+w].sum())
+        self.assertGreater(changed.sum(), 0)
+        candidate = outlined_text.detect(np.asarray(image))[0]
+        with patch.object(outlined_text.baberu, "read",
+                          side_effect=["READ THIS", "READ THESE"]):
+            self.assertEqual(outlined_text.read(candidate, ASSETS), "")
+
     def test_detects_outline_cluster_but_not_graphics(self):
         rgb = self.fixture()
         [candidate] = outlined_text.detect(rgb)
