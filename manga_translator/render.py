@@ -123,6 +123,57 @@ def _line(words, fonts):
             max(box[2] for box in bounds), max(box[3] for box in bounds)), runs
 
 
+@lru_cache(maxsize=1)
+def _german_hyphenator():
+    try:
+        from pyphen import Pyphen
+        return Pyphen(lang="de_DE", left=3, right=3)
+    except (ImportError, OSError, KeyError):
+        # Existing installations still render if setup has not been rerun.
+        return None
+
+
+@lru_cache(maxsize=4096)
+def _word_breaks(word):
+    # Keep punctuation attached and avoid splitting acronyms, numbers, links
+    # or stylized non-dictionary tokens. Existing hyphens remain a valid break.
+    if len(word) > 64:
+        return ()
+    match = re.fullmatch(r"[„‚«»\"'(]*([A-Za-zÄÖÜäöüßẞ]+(?:-[A-Za-zÄÖÜäöüßẞ]+)*)(?:[.,!?…;:„“”‚‘’«»\"')]+)?", word)
+    if not match:
+        return ()
+    body = match[1]
+    offset = match.start(1)
+    breaks = []
+    dictionary = None
+    for part in body.split("-"):
+        if offset != match.start(1) and len(part) >= 2:
+            breaks.append((offset, ""))
+        if len(part) >= 6 and not part.isupper():
+            dictionary = dictionary or _german_hyphenator()
+            if dictionary:
+                # The algorithm inserts only a visible line-final hyphen. Skip
+                # any special patterns which would alter the spelling itself.
+                breaks.extend((offset + int(position), "-") for position in dictionary.positions(part)
+                              if not getattr(position, "data", None))
+        offset += len(part) + 1
+    return tuple(breaks)
+
+
+def _line_options(words, breaks, first):
+    """Yield the visible words and continuation state at each legal line end."""
+    index, offset = first
+    complete = []
+    for i in range(index, len(words)):
+        word, bold = words[i]
+        start = offset if i == index else 0
+        for split, suffix in breaks[i]:
+            if split - start >= 3:
+                yield (*complete, (word[start:split] + suffix, bold)), (i, split), bool(suffix)
+        complete.append((word[start:], bold))
+        yield tuple(complete), (i + 1, 0), False
+
+
 def _layout(words, safe_region, paths, max_size, min_size=11):
     height, width = safe_region.shape
     if not words or len(words) > 160:
@@ -130,57 +181,93 @@ def _layout(words, safe_region, paths, max_size, min_size=11):
 
     # Integral sum checks the full text bounding box, including ascenders and descenders.
     blocked = cv2.integral((safe_region == 0).astype(np.uint8))
+    whole_words = ((),) * len(words)
+    hyphenated = None
+    end = (len(words), 0)
     for size in range(max_size, min_size - 1, -1):
         fonts = tuple(_font(path, size) for path in paths)
         ascent = max(font.getmetrics()[0] for font in fonts)
         descent = max(font.getmetrics()[1] for font in fonts)
         stride = round((ascent + descent) * 0.95)
-        possible = min(len(words), max(1, height // stride))
-        target_width = _line(words, fonts)[0][2]
+        possible = max(1, height // stride)
+        bounds = _line(words, fonts)[0]
+        target_width = bounds[2] - bounds[0]
 
-        @lru_cache(maxsize=None)
-        def line_layout(first, end):
-            return _line(words[first:end], fonts)
+        @lru_cache(maxsize=2048)
+        def position(bounds, baseline):
+            left, top, right, bottom = bounds
+            x = (width - right - left) // 2
+            x1, x2 = x + left, x + right + 1
+            y1, y2 = baseline + top, baseline + bottom + 1
+            if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+                return None
+            if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
+                columns = blocked[y2] - blocked[y1]
+                span = x2 - x1
+                starts = np.flatnonzero(columns[span:] == columns[:-span])
+                if not len(starts):
+                    return None
+                x = int(starts[np.argmin(abs(starts - x1))]) - left
+            return x
 
-        for lines in range(1, possible + 1):
-            start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
-            target = target_width / lines
+        # Prefer natural word spacing at the same size, but allow dictionary
+        # breaks before shrinking text. Only load the dictionary when it helps.
+        for split_words in (False, True):
+            if split_words and hyphenated is None:
+                hyphenated = tuple(_word_breaks(word) for word, _ in words)
+            breaks = hyphenated if split_words else whole_words
+            if split_words and not any(breaks):
+                continue
+            max_lines = min(160, possible, len(words) + sum(map(len, breaks)))
 
-            @lru_cache(maxsize=None)
-            def fit(row, first):
-                if row == lines:
-                    return (0.0, ()) if first == len(words) else None
-
-                baseline = start + stride * row
-                last = len(words) - (lines - row - 1)
-                best = None
-                for end in range(first + 1, last + 1):
-                    (left, top, right, bottom), runs = line_layout(first, end)
-                    if right - left + 1 > width:
-                        break
-                    x = (width - right - left) // 2
-                    x1, x2 = x + left, x + right + 1
-                    y1, y2 = baseline + top, baseline + bottom + 1
-                    if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+            @lru_cache(maxsize=2048)
+            def visible_lines(first):
+                options = []
+                for pieces, after, with_hyphen in _line_options(words, breaks, first):
+                    extent, runs = _line(pieces, fonts)
+                    if extent[2] - extent[0] + 1 > width:
+                        # An appended hyphen may make a split wider than a
+                        # later unhyphenated end, so stop only at a whole word.
+                        if not after[1]:
+                            break
                         continue
-                    if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
-                        columns = blocked[y2] - blocked[y1]
-                        span = x2 - x1
-                        starts = np.flatnonzero(columns[span:] == columns[:-span])
-                        if not len(starts):
+                    options.append((extent, runs, after, with_hyphen))
+                return options
+
+            for lines in range(1, max_lines + 1):
+                start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
+                target = target_width / lines
+
+                @lru_cache(maxsize=None)
+                def fit(row, first):
+                    if row == lines:
+                        return (0.0, ()) if first == end else None
+                    if first == end:
+                        return None
+                    baseline = start + stride * row
+                    best = None
+                    for bounds, runs, after, with_hyphen in visible_lines(first):
+                        if (row + 1 == lines) != (after == end):
                             continue
-                        x = int(starts[np.argmin(abs(starts - x1))]) - left
-                    tail = fit(row + 1, end)
-                    if tail is None:
-                        continue
-                    penalty = (right - left - target) ** 2 + tail[0]
-                    if best is None or penalty < best[0]:
-                        best = penalty, ((runs, x, baseline), *tail[1])
-                return best
+                        x = position(bounds, baseline)
+                        if x is None:
+                            continue
+                        tail = fit(row + 1, after)
+                        if tail is None:
+                            continue
+                        left, _, right, _ = bounds
+                        penalty = (right - left - target) ** 2 + tail[0]
+                        if with_hyphen:
+                            penalty += (size * 1.5) ** 2
+                            if first[1]:
+                                penalty += size ** 2
+                        if best is None or penalty < best[0]:
+                            best = penalty, ((runs, x, baseline), *tail[1])
+                    return best
 
-            best = fit(0, 0)
-            if best is not None:
-                return best[1]
+                best = fit(0, (0, 0))
+                if best is not None:
+                    return best[1]
     return None
 
 

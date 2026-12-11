@@ -66,6 +66,8 @@ def _report(queue, job, settings, elapsed):
     return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
             "translate_sound_effects": settings["translate_sfx"],
             "engine": engine_name,
+            **({"test": {"original_job": settings["replay_origin"], "step": settings["replay_step"],
+                         "pages": settings["replay_pages"]}} if settings.get("replay_step") else {}),
             "source_metadata": settings.get("catalog"), "target_language": "de",
             "totals": totals, "elapsed_seconds": elapsed}
 
@@ -87,7 +89,7 @@ def _retry(operation, on_error=None):
                 raise
 
 
-def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory):
+def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory, numbers=None):
     plausibility = ocr_language.Plausibility()
     items = queue.pages(job_id)
     def already_recognized(item):
@@ -96,13 +98,15 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
         return (settings.get("passthrough") or json.loads(item["analysis"]).get("reader") == "baberu"
                 or item["result"] and (page_directory / f"{item['number']:04d}.png").is_file())
 
-    recognized = sum(bool(already_recognized(item)) for item in items)
+    target = lambda item: numbers is None or item["number"] in numbers
+    total = sum(target(item) for item in items)
+    recognized = sum(bool(already_recognized(item)) for item in items if target(item))
     phase = "import" if settings.get("passthrough") else "ocr"
-    queue.update_activity(job_id, phase, recognized, len(items))
+    queue.update_activity(job_id, phase, recognized, total)
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
-        if already_recognized(item):
+        if not target(item) or already_recognized(item):
             continue
         number = item["number"]
         try:
@@ -119,7 +123,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
-            queue.update_activity(job_id, phase, recognized, len(items), item["name"])
+            queue.update_activity(job_id, phase, recognized, total, item["name"])
             print(f"OCR {number}/{len(descriptors)} · {item['name']}", flush=True)
         except PROCESS_ERRORS as error:
             queue.page_error(job_id, number, f"OCR: {error}")

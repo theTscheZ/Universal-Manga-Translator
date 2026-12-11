@@ -33,6 +33,12 @@ Standardmäßig bleiben alle Schritte automatisch: Download → Texterkennung �
 - **Original öffnen** öffnet die Quelldatei bzw. heruntergeladenen Seiten. **OCR / Übersetzung ansehen** zeigt gespeicherte Texte zum Markieren und Kopieren an. Eine erneute Verarbeitung beginnt nicht von vorne: OCR, Übersetzungen und fertige Seiten werden separat gespeichert.
 - **Text ersetzen** und der **PDF-Export** verwenden nur gespeicherte Ergebnisse und rufen kein Übersetzungsmodell auf. Bei einem MangaDex-Kapitel bleiben die heruntergeladenen Originale als **Originalseiten** im fertigen Kapitelordner erhalten.
 
+### Einzelne Seiten erneut testen
+
+In **Warteschlange** oder **Bibliothek** ein Kapitel markieren und **Schritt testen / wiederholen…** wählen. OCR, Übersetzung und Textersatz lassen sich für alle oder nur bestimmte Seiten (z. B. `2, 4–6`) wiederholen. Die Testkopie übernimmt gespeicherte Zwischenergebnisse, führt nur den ausgewählten Schritt aus und überschreibt weder vorhandene PDFs noch das Übersetzungsgedächtnis. In **Gerenderte Seiten** findest du die Ergebnisbilder; über den nächsten Schritt der Testkopie lässt sich ein eigenes PDF exportieren, sobald alle Seiten gesetzt sind. Für einen Modellvergleich vor dem Übersetzungstest das gewünschte Modell unter **Einstellungen** speichern.
+
+Der Textersatz probiert passende Zeilen und gut lesbare Schriftgrößen innerhalb der vorhandenen Textmasken. Mit der neuen, lokal installierten Pyphen-Abhängigkeit kann er lange deutsche Wörter nach Wörterbuch trennen, statt die Schrift unnötig zu verkleinern. Bei einem bestehenden Checkout einmal **`setup.cmd`** ausführen oder nur `pyphen==0.19.0` in die Projektumgebung installieren. Sicherheitsgrenzen für schlecht lokalisierte Buchstaben bleiben unverändert.
+
 ### Verlauf und heruntergeladene Modelle
 
 - **Verlauf:** Nach Manga, Kapitel oder Status suchen. Einträge einzeln, gemeinsam oder alle angezeigten Einträge ausblenden. Unter **Ausgeblendete Einträge** lassen sie sich wiederherstellen. PDFs, Originale, Berichte und Übersetzungsgedächtnis bleiben unverändert.

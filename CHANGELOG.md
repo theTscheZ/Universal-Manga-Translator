@@ -1,5 +1,8 @@
 # Changelog
 
+- Einzelne Verarbeitungsschritte auf ausgewählten Seiten in nicht destruktiven Testkopien wiederholen.
+- Deutschen Satz mit lokalem Trennwörterbuch besser an schmale Sprechblasen anpassen.
+
 - Klare englische Baberu-Lesungen nur einmal prüfen; schwierige Blasen behalten die bisherigen Kontrollläufe.
 - ChatGPT-Modellmenü zeigt die Auswahl ohne dauerhaft markierten Text.
 

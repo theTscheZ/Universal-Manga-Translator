@@ -17,6 +17,8 @@ from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage
 
 
 def original_location(job, settings):
+    if sources := settings.get("replay_sources"):
+        return next((Path(source) for source in sources if Path(source).exists()), Path(sources[0]))
     if not settings.get("remote"):
         return Path(job["source"])
     exported = Path(job["output"]) / "Originalseiten"
@@ -50,16 +52,23 @@ def _download(queue, job, settings, source, stage_directory):
     return False
 
 
-def _analyses(queue, identifier, settings, assets):
+def _analyses(queue, identifier, settings, numbers=None):
     analyses = {}
     plausibility = ocr_language.Plausibility()
     for item in queue.pages(identifier):
+        required = numbers is None or item["number"] in numbers
         if not item["analysis"]:
-            raise ValueError("Die Texterkennung fehlt. Führe zuerst die Texterkennung aus.")
+            if required:
+                raise ValueError("Die Texterkennung fehlt. Führe zuerst die Texterkennung aus.")
+            continue
         analysis = json.loads(item["analysis"])
         if not settings.get("passthrough") and analysis.get("reader") != "baberu" and not item["result"]:
-            raise ValueError("Die gespeicherte Texterkennung ist veraltet.")
+            if required:
+                raise ValueError("Die gespeicherte Texterkennung ist veraltet.")
+            continue
         if any(record.get("ocr_review_required") for record in analysis["regions"]):
+            if not required:
+                continue
             if not _active(queue, identifier):
                 return analyses
             page.finish_ocr_review(analysis, plausibility)
@@ -68,8 +77,8 @@ def _analyses(queue, identifier, settings, assets):
     return analyses
 
 
-def _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory):
-    analyses = _analyses(queue, identifier, settings, assets)
+def _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory, numbers=None):
+    analyses = _analyses(queue, identifier, settings, numbers)
     if not _active(queue, identifier):
         return
     drafts = queue.drafts(identifier)
@@ -78,13 +87,15 @@ def _translate(queue, identifier, descriptors, settings, preflight, assets, work
         return item["result"] and (page_directory / f"{item['number']:04d}.png").is_file()
     def saved(item):
         return item["number"] in drafts or rendered(item)
-    done = sum(bool(saved(item)) for item in items)
-    queue.update_activity(identifier, "translate", done, len(items))
-    if done == len(items):
+    target = lambda item: numbers is None or item["number"] in numbers
+    total = sum(target(item) for item in items)
+    done = sum(bool(saved(item)) for item in items if target(item))
+    queue.update_activity(identifier, "translate", done, total)
+    if done == total:
         return
-    needs_model = any(not saved(item) and any(region["status"] == "offen"
+    needs_model = any(target(item) and not saved(item) and any(region["status"] == "offen"
                       for region in analyses[item["number"]]["regions"]) for item in items)
-    node = preflight(dict(settings, detected_languages={a["language"] for a in analyses.values()}),
+    node = preflight(dict(settings, detected_languages={analyses[item["number"]]["language"] for item in items if target(item)}),
                      "translate")[1] if needs_model else None
     engine = _engine(settings, node, worker_script) if needs_model else nullcontext(None)
     series, chapter = settings["series"], settings["chapter"]
@@ -93,6 +104,8 @@ def _translate(queue, identifier, descriptors, settings, preflight, assets, work
         for item, (_, load) in zip(items, descriptors, strict=True):
             if not _active(queue, identifier):
                 return
+            if not target(item):
+                continue
             number = item["number"]
             analysis = analyses[number]
             if rendered(item):
@@ -104,18 +117,23 @@ def _translate(queue, identifier, descriptors, settings, preflight, assets, work
                                getattr(translator, "reset", None))
                 queue.store_draft(identifier, number, draft)
                 done += 1
-                queue.update_activity(identifier, "translate", done, len(items), item["name"])
+                queue.update_activity(identifier, "translate", done, total, item["name"])
             context.learn({"language": analysis["language"], "regions": draft["learned"]})
 
 
-def _render(queue, identifier, descriptors, settings, assets, page_directory):
+def _render(queue, identifier, descriptors, settings, assets, page_directory, numbers=None):
     items = queue.pages(identifier)
     drafts = queue.drafts(identifier)
-    done = sum(bool(item["result"] and (page_directory / f"{item['number']:04d}.png").is_file()) for item in items)
-    queue.update_activity(identifier, "render", done, len(items))
+    target = lambda item: numbers is None or item["number"] in numbers
+    total = sum(target(item) for item in items)
+    done = sum(bool(item["result"] and (page_directory / f"{item['number']:04d}.png").is_file())
+               for item in items if target(item))
+    queue.update_activity(identifier, "render", done, total)
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, identifier):
             return
+        if not target(item):
+            continue
         number = item["number"]
         path = page_directory / f"{number:04d}.png"
         if item["result"] and path.is_file():
@@ -130,7 +148,7 @@ def _render(queue, identifier, descriptors, settings, assets, page_directory):
         result = _retry(lambda: _typeset_page(load, analysis, draft, number, item["name"], settings, path, assets))
         queue.store_result(identifier, number, result)
         done += 1
-        queue.update_activity(identifier, "render", done, len(items), item["name"])
+        queue.update_activity(identifier, "render", done, total, item["name"])
 
 
 def _export(queue, job, settings, started, page_directory, work, stage_directory, output):
@@ -158,6 +176,19 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
         print(f"PDF: {output / pdf}", flush=True)
 
 
+def _next_test_stage(queue, identifier, settings, directory):
+    items = queue.pages(identifier)
+    drafts = queue.drafts(identifier)
+    def rendered(item):
+        return item["result"] and (directory / f"{item['number']:04d}.png").is_file()
+    if not settings.get("passthrough"):
+        if any(not item["analysis"] for item in items):
+            return "ocr"
+        if any(item["number"] not in drafts and not rendered(item) for item in items):
+            return "translate"
+    return "render" if not all(rendered(item) for item in items) else "export"
+
+
 def process_staged(queue, job, settings, preflight, assets, worker_script):
     identifier = job["id"]
     if not queue.move(identifier, "running", ("queued", "running")):
@@ -180,6 +211,7 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
         step, mode = (plan["stage"], plan["mode"]) if plan else (first_stage(settings), "auto")
         automatic = settings.get("auto_steps", STAGES)
         while _active(queue, identifier):
+            numbers = frozenset(settings["replay_pages"]) if mode == "replay" else None
             if mode == "auto" and step not in automatic:
                 queue.advance_stage(identifier, mode, step, True)
                 return
@@ -198,21 +230,28 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
                     queue.prepare(identifier, fingerprint, [name for name, _ in descriptors])
                     if step == "ocr":
                         tesseract, _ = preflight(settings, "ocr")
-                        _recognize_pages(queue, identifier, descriptors, settings, tesseract, assets, page_directory)
-                        missing = [row for row in queue.pages(identifier) if not row["analysis"] or
-                                   (row["error"] and row["error"].startswith("OCR:"))]
+                        _recognize_pages(queue, identifier, descriptors, settings, tesseract, assets,
+                                         page_directory, numbers)
+                        missing = [row for row in queue.pages(identifier)
+                                   if (numbers is None or row["number"] in numbers) and
+                                   (not row["analysis"] or (row["error"] and row["error"].startswith("OCR:")))]
                         if missing and _active(queue, identifier):
                             raise ValueError(f"{len(missing)} Seite(n) konnten nicht gelesen werden: "
                                              f"{missing[0]['name']} · {missing[0]['error'] or 'Texterkennung fehlt'}")
                     elif step == "translate":
-                        _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory)
+                        _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script,
+                                   page_directory, numbers)
                     elif step == "render":
                         if not settings.get("passthrough"):
                             preflight(settings, "render")
                         page_directory.mkdir(parents=True, exist_ok=True)
-                        _render(queue, identifier, descriptors, settings, assets, page_directory)
+                        _render(queue, identifier, descriptors, settings, assets, page_directory, numbers)
                 if _active(queue, identifier) and formats.fingerprint(source) != fingerprint:
                     raise ValueError("Die Eingabe wurde während der Verarbeitung geändert.")
+            if mode == "replay":
+                upcoming = _next_test_stage(queue, identifier, settings, page_directory)
+                queue.advance_stage(identifier, "auto", upcoming, True)
+                return
             upcoming = next_stage(settings, step)
             waiting = mode == "manual" or (mode in {"auto", "continue"} and upcoming not in automatic)
             mode = "auto" if mode in {"manual", "continue"} else mode

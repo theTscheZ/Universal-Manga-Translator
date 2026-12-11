@@ -209,6 +209,9 @@ class Queue:
                     continue
                 settings = json.loads(job["settings"])
                 plan = self.workflow(identifier)
+                if plan and plan["mode"] == "replay":
+                    skipped.append(identifier)
+                    continue
                 stage = plan["stage"] if plan else first_stage(settings)
                 if action not in ("next", "continue", "full", stage):
                     skipped.append(identifier)
@@ -220,6 +223,24 @@ class Queue:
                 self.db.execute("DELETE FROM archived_history WHERE job=?", (identifier,))
                 accepted.append(identifier)
         return accepted, skipped
+
+    def add_replay(self, source, output, settings, token, fingerprint, checkpoints, drafts, step):
+        """Publish the complete test snapshot to the worker in one transaction."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if output.exists() or self.db.execute("SELECT id FROM jobs WHERE output=?", (str(output),)).fetchone():
+                raise ValueError("Das Testziel ist bereits belegt. Starte die Testkopie erneut.")
+            cursor = self.db.execute(
+                "INSERT INTO jobs(token, source, output, settings, fingerprint) VALUES(?, ?, ?, ?, ?)",
+                (token, str(source), str(output), encode(settings), fingerprint),
+            )
+            identifier = cursor.lastrowid
+            self.db.executemany("INSERT INTO pages(job, number, name, analysis, result) VALUES(?, ?, ?, ?, ?)",
+                                ((identifier, *item) for item in checkpoints))
+            self.db.executemany("INSERT INTO translated_pages VALUES (?, ?, ?)",
+                                ((identifier, number, encode(draft)) for number, draft in drafts.items()))
+            self.db.execute("INSERT INTO workflow VALUES (?, ?, 'replay')", (identifier, step))
+        return identifier
 
     def advance_stage(self, identifier, mode, new_stage, waiting):
         with self.db:
@@ -399,7 +420,7 @@ class Queue:
                 if output.exists():
                     raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
                 work.rename(output)
-            if series:
+            if series and not settings.get("replay_step"):
                 pairs = [(record["language"], region["original"], region["german"])
                          for record in records for region in record["regions"]
                          if region["status"] == "übersetzt" and not region.get("sound_effect")]

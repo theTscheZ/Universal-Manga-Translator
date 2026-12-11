@@ -14,6 +14,7 @@ from . import chatgpt, models
 from .exports import chapter_filename, local_metadata, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
+from .replay import create_test
 from .workflow import STAGES, first_stage
 from .render import plain_text
 
@@ -108,6 +109,9 @@ class DesktopService:
     def schedule_stage(self, identifiers, action):
         with Queue(self.queue) as queue:
             return queue.schedule_stage(identifiers, action)
+
+    def replay_stage(self, identifier, step, pages):
+        return create_test(self.queue, identifier, step, pages, self._options(self.settings(), False))
 
     def chapter_text(self, identifier):
         with Queue(self.queue) as queue:

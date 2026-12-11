@@ -19,6 +19,7 @@ from .exports import local_metadata, published_pdf
 from .jobs import worker_lock
 from .profile_dialog import ProfileDialog
 from .staged_chapter import original_location
+from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
 from .ui_widgets import Scrollable, SelectableLabel, copyable_tree, show_message
@@ -605,6 +606,12 @@ class Desktop:
             side="left", padx=6)
         ttk.Button(actions, text="OCR / Übersetzung ansehen",
                    command=lambda: self._view_stage_text(self.library_tree)).pack(side="left")
+        tests = ttk.Frame(frame)
+        tests.pack(fill="x", pady=(6, 0))
+        ttk.Button(tests, text="Schritt testen / wiederholen…",
+                   command=lambda: self._open_replay(self.library_tree)).pack(side="left")
+        ttk.Button(tests, text="Gerenderte Seiten", command=lambda: self._open_rendered(self.library_tree)).pack(
+            side="left", padx=6)
 
     def _open_library(self, item):
         selection = self.library_tree.selection()
@@ -664,6 +671,10 @@ class Desktop:
         inspect.pack(fill="x")
         ttk.Button(inspect, text="Original öffnen", command=self._open_stage_original).pack(side="left")
         ttk.Button(inspect, text="OCR / Übersetzung ansehen", command=self._view_stage_text).pack(side="left", padx=6)
+        tests = ttk.Frame(frame)
+        tests.pack(fill="x", pady=(4, 0))
+        ttk.Button(tests, text="Schritt testen / wiederholen…", command=self._open_replay).pack(side="left")
+        ttk.Button(tests, text="Gerenderte Seiten", command=self._open_rendered).pack(side="left", padx=6)
         SelectableLabel(frame, text="Mehrere Kapitel mit Strg oder Umschalt wählen.",
                         style="Muted.TLabel").pack(anchor="w", pady=5)
 
@@ -708,6 +719,64 @@ class Desktop:
             return self.jobs[int(selection[0])]
         self.status.set("Wähle genau ein Kapitel aus.")
         return None
+
+    def _open_replay(self, tree=None):
+        if not (job := self._selected_stage_job(tree)):
+            return
+        if job["status"] in {"running", "queued"}:
+            self.status.set("Warte, bis das Kapitel fertig ist oder pausiert wurde.")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Schritt testen / wiederholen")
+        dialog.transient(self.root)
+        dialog.geometry("520x320")
+        box = Scrollable(dialog, padding=12)
+        box.pack(fill="both", expand=True)
+        form = box.content
+        labels = {STAGE_LABELS[step]: step for step in REPLAY_STAGES
+                  if not job["options"].get("passthrough") or step not in {"ocr", "translate"}}
+        default = STAGE_LABELS.get(job["next_stage"], "")
+        selected = tk.StringVar(value=default if default in labels else next(iter(labels)))
+        pages = tk.StringVar()
+        options = self.service.settings()
+        model = options["model"] or "Bergamot"
+        if model == chatgpt.LABEL:
+            model = f"ChatGPT · {options['chatgpt_model']}"
+        SelectableLabel(form, text="Schritt").pack(anchor="w")
+        ttk.OptionMenu(form, selected, selected.get(), *labels).pack(anchor="w", pady=(3, 10))
+        SelectableLabel(form, text="Seiten, z. B. 2, 4–6 (leer = alle)").pack(anchor="w")
+        ttk.Entry(form, textvariable=pages, width=25).pack(anchor="w", pady=(3, 10))
+        SelectableLabel(form, text=f"Übersetzung verwendet das gespeicherte Modell: {model}. "
+                        "Für den Test wird eine Kopie angelegt; Original und vorhandene PDFs bleiben gleich.",
+                        style="Muted.TLabel", wraplength=440).pack(anchor="w", pady=(0, 10))
+
+        def start():
+            action = labels[selected.get()]
+            page_spec = pages.get()
+            dialog.destroy()
+            self.status.set("Bereite Testkopie vor …")
+
+            def queued(identifier):
+                try:
+                    self._start_staged([identifier])
+                    self.show("Warteschlange")
+                    self.status.set(f"Testkopie {identifier} eingereiht. Ergebnisse findest du beim Testauftrag.")
+                except (OSError, ValueError, sqlite3.Error) as error:
+                    self._error(str(error))
+
+            self._task(lambda: self.service.replay_stage(job["id"], action, page_spec), queued)
+        ttk.Button(form, text="Testkopie starten", style="Accent.TButton", command=start).pack(anchor="w")
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.wait_visibility()
+        dialog.grab_set()
+
+    def _open_rendered(self, tree=None):
+        if job := self._selected_stage_job(tree):
+            folder = rendered_directory(job, job["options"])
+            if folder.is_dir() and any(folder.glob("*.png")):
+                self._open(folder)
+            else:
+                self.status.set("Keine einzelnen gerenderten Seiten gespeichert. Starte zuerst „Text ersetzen“.")
 
     def _open_stage_original(self, tree=None):
         if job := self._selected_stage_job(tree):
