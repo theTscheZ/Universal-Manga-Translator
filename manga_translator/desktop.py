@@ -554,7 +554,8 @@ class Desktop:
             self._error(message)
 
         self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector,
-                                               koharu_detector=use_koharu), finished, failed)
+                                               koharu_detector=use_koharu,
+                                               exhaustive=options.get("ocr_exhaustive", False)), finished, failed)
 
     def _browse_import(self, directory):
         path = (filedialog.askdirectory(parent=self.root) if directory else
@@ -1034,8 +1035,13 @@ class Desktop:
         self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
         line = ttk.Frame(frame)
         line.pack(fill="x", pady=(0, 8))
-        ttk.Combobox(line, textvariable=self.model, values=(chatgpt.LABEL, "Bergamot", *models.MODEL_SIZES),
-                     width=25).pack(side="left", padx=(0, 10))
+        self.last_local_model = (self.preferences["model"] if self.preferences["model"] != chatgpt.LABEL else
+                                 self.preferences.get("last_local_model", "")) or "Bergamot"
+        provider_picker = ttk.Combobox(line, textvariable=self.model,
+                                       values=(chatgpt.LABEL, "Bergamot", *models.MODEL_SIZES),
+                                       width=25, exportselection=False)
+        provider_picker.pack(side="left", padx=(0, 10))
+        provider_picker.bind("<FocusOut>", lambda _: provider_picker.selection_clear(), add="+")
         self.model_install = ttk.Button(line, text="Modell einrichten", command=self._install_model)
         self.model_install.pack(side="left", padx=(0, 6))
         ttk.Button(line, text="Modell testen", command=self._test_model).pack(side="left")
@@ -1048,12 +1054,16 @@ class Desktop:
         self.chatgpt_catalog_loaded = False
         self.chatgpt_catalog_loading = False
         self.chatgpt_model_picker = ttk.Combobox(cloud, textvariable=self.chatgpt_model, state="readonly",
-                                                values=(saved_model,), width=31)
+                                                values=(saved_model,), width=31, exportselection=False)
         self.chatgpt_model_picker.pack(side="left", padx=8)
+        self.chatgpt_model_picker.bind("<<ComboboxSelected>>", self._chatgpt_model_selected, add="+")
+        self.chatgpt_model_picker.bind("<FocusOut>", lambda _: self.chatgpt_model_picker.selection_clear(), add="+")
         self.chatgpt_catalog_button = ttk.Button(cloud, text="Liste laden", command=self._load_chatgpt_models)
         self.chatgpt_catalog_button.pack(side="left", padx=(0, 6))
         self.chatgpt_login = ttk.Button(cloud, text="Mit ChatGPT anmelden", command=self._sign_in_chatgpt)
         self.chatgpt_login.pack(side="left")
+        self.chatgpt_off = ttk.Button(cloud, text="ChatGPT ausschalten", command=self._use_local_model)
+        self.chatgpt_off.pack(side="left", padx=(6, 0))
         self.chatgpt_catalog_hint = tk.StringVar()
         SelectableLabel(frame, textvariable=self.chatgpt_catalog_hint, style="Muted.TLabel",
                   wraplength=790).pack(anchor="w")
@@ -1092,6 +1102,9 @@ class Desktop:
                                             command=self._install_ocr_check)
         self.ocr_check_install.pack(side="left", padx=12)
         SelectableLabel(frame, textvariable=self.ocr_baberu_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        self.ocr_exhaustive = tk.BooleanVar(value=self.preferences.get("ocr_exhaustive", False))
+        ttk.Checkbutton(frame, text="Baberu: immer nachprüfen (langsamer)", variable=self.ocr_exhaustive).pack(
+            anchor="w", pady=(3, 0))
         self.ocr_check_hint = tk.StringVar()
         SelectableLabel(frame, textvariable=self.ocr_check_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
         self._ocr_check_installing = False
@@ -1113,7 +1126,7 @@ class Desktop:
         SelectableLabel(save_row, textvariable=self.save_hint).pack(side="left", padx=(12, 0))
         self.detector_installing = False
         for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
-                         self.model, self.chatgpt_model, self.text_detector):
+                         self.model, self.text_detector, self.ocr_exhaustive):
             variable.trace_add("write", self._settings_edited)
         self.text_detector.trace_add("write", lambda *_: self._update_detector_hint())
         self._update_detector_hint()
@@ -1123,6 +1136,23 @@ class Desktop:
     def _settings_edited(self, *_):
         self.save_hint.set("Änderungen noch nicht gespeichert.")
 
+    def _chatgpt_model_selected(self, _=None):
+        self.chatgpt_model_picker.selection_clear()
+        self._settings_edited()
+
+    def _sync_chatgpt_controls(self):
+        active = self._selected_model() == chatgpt.LABEL
+        self.chatgpt_model_picker.configure(state="readonly" if active else "disabled")
+        self.chatgpt_model_picker.selection_clear()
+        self.chatgpt_catalog_button.configure(state="normal" if active and not self.chatgpt_catalog_loading
+                                               else "disabled")
+        self.chatgpt_off.configure(state="normal" if active else "disabled")
+
+    def _use_local_model(self):
+        if self._selected_model() == chatgpt.LABEL:
+            self.model.set(self.last_local_model)
+            self.model_hint.set("Lokales Modell gewählt. Speichere die Einstellung für neue Aufträge.")
+
     def _queue_model_availability(self, *_):
         self.model_check_generation += 1
         generation = self.model_check_generation
@@ -1130,6 +1160,7 @@ class Desktop:
             self.root.after_cancel(self.model_check_pending)
             self.model_check_pending = None
         model = self._selected_model()
+        self._sync_chatgpt_controls()
         if not model:
             paths = [ASSETS / "bergamot" / item for item in ("runtime.js", "runtime.wasm")]
             paths.append(ASSETS.parent / "node_modules" / "@langle" / "mt-en-de" / "manifest.json")
@@ -1205,7 +1236,7 @@ class Desktop:
 
         def unlock():
             self.chatgpt_catalog_loading = False
-            self.chatgpt_catalog_button.configure(state="normal")
+            self._sync_chatgpt_controls()
 
         def finished(options):
             unlock()
@@ -1216,16 +1247,14 @@ class Desktop:
             key = "-".join(current.lower().replace("-", " ").split())
             matching = next((model_id for model_id, name in options
                              if key in (model_id.lower(), "-".join(name.lower().replace("-", " ").split()))), None)
-            old_hint = self.save_hint.get()
             old_choices = tuple(label_by_id.values())
             if matching:
                 self.chatgpt_model.set(label_by_id[matching])
                 self.chatgpt_model_picker.configure(values=old_choices)
-                self.save_hint.set(old_hint)
             else:
                 self.chatgpt_model.set(current)
                 self.chatgpt_model_picker.configure(values=(current, *old_choices))
-                self.save_hint.set(old_hint)
+            self.chatgpt_model_picker.selection_clear()
             self.chatgpt_catalog_hint.set(
                 f"{len(options)} Modelle mit Denkstufe Gering verfügbar."
                 if matching else
@@ -1245,14 +1274,19 @@ class Desktop:
             if not library:
                 raise ValueError("Bitte einen Bibliotheksordner wählen.")
             language = next((code for code, label in LANGUAGES.items() if label == self.preferred_lang.get()), "en")
-            self.preferences = self.service.save({"library": library, "model": self._selected_model(),
+            model = self._selected_model()
+            last_local = self.last_local_model if model == chatgpt.LABEL else model or "Bergamot"
+            self.preferences = self.service.save({"library": library, "model": model,
                                                   "chatgpt_model": self._selected_chatgpt_model(),
+                                                  "last_local_model": last_local,
+                                                  "ocr_exhaustive": self.ocr_exhaustive.get(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
                                                  "koharu_detector": self.text_detector.get() == koharu.LABEL,
                                                   "auto_steps": (list(STAGES) if auto_steps is None else
                                                                  [stage for stage, enabled in auto_steps.items() if enabled.get()])})
+            self.last_local_model = last_local
             self.save_hint.set("Gespeichert ✓")
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
             return True
@@ -1270,9 +1304,11 @@ class Desktop:
             self.chatgpt_login.configure(state="normal")
             self.model_install.configure(state="normal")
             self.chatgpt_catalog_loaded = False
-            self.model.set(chatgpt.LABEL)
-            self._save_settings()
-            self.model_hint.set("Mit ChatGPT verbunden · enthaltenes Work-/Codex-Kontingent")
+            if self._selected_model() == chatgpt.LABEL:
+                self._load_chatgpt_models()
+                self.model_hint.set("Mit ChatGPT verbunden. Speichere die Auswahl für neue Aufträge.")
+            else:
+                self.model_hint.set("Bei ChatGPT angemeldet. Aktuell bleibt das lokale Modell ausgewählt.")
 
         def failed(message):
             self.chatgpt_login.configure(state="normal")
@@ -1297,7 +1333,9 @@ class Desktop:
 
         def finished(_):
             self.model_install.configure(state="normal")
-            self.model.set(model)
+            if self._selected_model() != model:
+                self.model_hint.set(f"{model} ist installiert. Die aktuelle Auswahl bleibt unverändert.")
+                return
             saved = self._save_settings()
             self.model_hint.set(f"{model} ist installiert." +
                                 (" Auswahl gespeichert." if saved else " Auswahl nicht gespeichert."))

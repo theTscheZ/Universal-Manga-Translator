@@ -77,6 +77,7 @@ def _chapter_arguments(parser):
     detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
     detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
     parser.add_argument("--keep-pages", action="store_true", help="Einzelne PNG-Seiten zusätzlich zum PDF behalten")
+    parser.add_argument("--ocr-exhaustive", action="store_true", help="Auch klare Baberu-Lesungen erneut prüfen")
     parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")
     parser.add_argument("--series", help="Serienname für das kapitelspezifische Übersetzungsgedächtnis")
     parser.add_argument("--chapter", type=int, help="Kapitelnummer für Spoilergrenze und Übersetzungsgedächtnis")
@@ -99,7 +100,7 @@ def _add(queue, args, reuse=False):
         raise ValueError("--context benötigt --ollama-model oder --chatgpt.")
     if args.chapter is not None and args.chapter < 0:
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
-    settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
+    settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "ocr_exhaustive", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
     settings["koharu_detector"] = args.koharu_detector
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),

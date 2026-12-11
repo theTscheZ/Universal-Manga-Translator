@@ -77,9 +77,27 @@ def _baberu_stable(crop, original, assets):
     return _text_agrees(_ocr_key(original), _ocr_key(repeat), .87)
 
 
+def _clear_first_read(raw, original, language, region, boxes, vertical, coverage):
+    """Only skip the second pass when decoder evidence and independent layout agree."""
+    margin = getattr(raw, "margin", 0.0)
+    if (language != "en" or region.detected_text or region.extra_outline or vertical or coverage < .92
+            or not np.isfinite(margin) or margin < 2.0):
+        return False
+    # Tesseract contributes only word positions. Count ordinary words without treating
+    # standalone punctuation, stretched shouts, mixed scripts or digits as easy cases.
+    words = original.split()
+    if not words or len(words) != len(boxes):
+        return False
+    for word in words:
+        if (not re.fullmatch(r"""["'(]*[A-Za-z]+(?:['’][A-Za-z]+)*[.,!?…:;"')]*""", word)
+                or re.search(r"([a-z])\1{3,}", word.casefold())):
+            return False
+    return True
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
-              baberu_plausibility=None):
+              baberu_plausibility=None, exhaustive=False):
     if source != "auto" and source not in baberu.LANGUAGES:
         raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     pixels, gray = _pixels(image)
@@ -99,15 +117,15 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     for panel_number, region in ordered:
         ink = ocr.positioning_ink(gray, region, extended)
         crop = None
-        original = ""
+        raw = ""
         if ink.any() and (translate_sfx or not region.known_sound_effect):
             crop = _reader_crop(image, region)
-            original = " ".join(baberu.read(crop, assets).split())
-        samples.append((panel_number, region, ink, crop, original))
+            raw = baberu.read(crop, assets)
+        samples.append((panel_number, region, ink, crop, raw, " ".join(raw.split())))
     language = ocr.preferred_language([sample[-1] for sample in samples]) if source == "auto" else source
 
     records = []
-    for panel_number, region, ink, crop, original in samples:
+    for panel_number, region, ink, crop, raw, original in samples:
         record = {"box": list(region.box), "status": "ocr_unsicher"}
         if panel_number is not None:
             record["panel"] = panel_number
@@ -126,6 +144,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
         elif compatible:
             boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
+            coverage = 0.0
             if boxes:
                 # The renderer uses only these boxes, never Tesseract's recognized strings.
                 reading = ocr.Reading(language, original, 0., boxes, vertical)
@@ -133,8 +152,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 safe = coverage >= .80
             else:
                 safe = False
-            stable = _baberu_stable(crop, original, assets)
-            if language == "en" and boxes and not vertical:
+            first_pass = not exhaustive and _clear_first_read(raw, original, language, region, boxes,
+                                                                vertical, coverage)
+            stable = first_pass or _baberu_stable(crop, original, assets)
+            if not first_pass and language == "en" and boxes and not vertical:
                 refined, method, disagreement = baberu_retry.retry(
                     _reader_crop(image, region, detected_padding=False), ink, original, stable, assets)
                 if refined:

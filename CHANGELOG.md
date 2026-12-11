@@ -1,5 +1,8 @@
 # Changelog
 
+- Klare englische Baberu-Lesungen nur einmal prüfen; schwierige Blasen behalten die bisherigen Kontrollläufe.
+- ChatGPT-Modellfeld nur beim ChatGPT-Anbieter aktiv; explizit zum lokalen Modell zurückschalten.
+
 - Kapiteldownload, OCR, Übersetzung, Textersatz und PDF-Export separat oder automatisch starten. OCR und Übersetzungen bleiben beim Zwischenstopp gespeichert.
 
 - Windows-Setup installiert eine fehlende Codex CLI für die optionale ChatGPT-Anmeldung; vorhandene Installationen bleiben unverändert.

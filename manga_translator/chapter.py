@@ -115,6 +115,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
                     settings.get("comic_detector", False),
                     koharu_detector=settings.get("koharu_detector", False),
                     baberu_plausibility=plausibility,
+                    exhaustive=settings.get("ocr_exhaustive", False),
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1

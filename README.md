@@ -41,7 +41,9 @@ Standardmäßig bleiben alle Schritte automatisch: Download → Texterkennung �
 
 ## Mit ChatGPT anmelden
 
-Das Windows-Setup verwendet eine vorhandene Codex CLI oder installiert sie einmalig über WinGet. Falls die App schon eingerichtet ist und nur Codex fehlt, reicht erneut `setup.cmd` oder gezielt `winget install --id OpenAI.Codex --exact`. Für eine rein lokale Einrichtung kannst du `.\setup.cmd -SkipCodex` nutzen. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.
+Das Windows-Setup verwendet eine vorhandene Codex CLI oder installiert sie einmalig über WinGet. Falls die App schon eingerichtet ist und nur Codex fehlt, reicht erneut `setup.cmd` oder gezielt `winget install --id OpenAI.Codex --exact`. Für eine rein lokale Einrichtung kannst du `.\setup.cmd -SkipCodex` nutzen. Wähle **ChatGPT** als Übersetzungsmodell, öffne **Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die Anmeldung allein wechselt dein Übersetzungsmodell nicht. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.
+
+**ChatGPT ausschalten** wählt wieder das zuletzt gespeicherte lokale Modell (sonst Bergamot). Nach **Speichern** gilt die Auswahl für neue Aufträge. Deine Anmeldung und das zuletzt gewählte ChatGPT-Modell bleiben gespeichert.
 
 Voreingestellt ist **GPT-6 Luna** mit Denkstufe **Gering** und Standardgeschwindigkeit. Falls es in deinem Modellkatalog fehlt, kannst du ein verfügbares ChatGPT-Modell ausdrücklich auswählen. Ein fehlender Login, ein fehlendes Modell oder ein fehlendes oder unklar abgerechnetes Kontingent wird als Fehler angezeigt. Zusatzguthaben, API-Schlüssel und automatische Modellwechsel sind für diesen Modus gesperrt. Die automatisierte Nutzung läuft über den Codex App Server und dessen Responses-Anbindung. Das Kontingent normaler ChatGPT-Unterhaltungen lässt sich damit nicht verwenden. [Offizielle App-Server-Dokumentation](https://developers.openai.com/codex/app-server/)
 
@@ -107,6 +109,8 @@ Das PDF wird erst veröffentlicht, wenn alle Seiten verarbeitet wurden. Ein Auft
 **Soundeffekte bleiben standardmäßig erhalten.** Mit `--translate-sfx` werden Effekte in sicher bearbeitbaren Regionen mitübersetzt. Die Einstellung gilt für den gesamten Auftrag einschließlich Wiederaufnahme.
 
 ## Fehlende Sprechblasen
+
+Baberu prüft eindeutige englische Lesungen in klar abgegrenzten Blasen nicht mehr doppelt. Dafür müssen das Modell selbst und die Positionen der Wörter ausreichend sicher sein. Unsichere Blasen, Zusatzdetektor-Funde und andere Sprachen behalten den bisherigen Prüfpfad. Unter **Einstellungen → Baberu: immer nachprüfen (langsamer)** lässt sich die frühere Prüfweise jederzeit einschalten. Die Einstellung gilt für die OCR-Vorschau und neue Aufträge.
 
 Unter **Einstellungen → Zusatzdetektor** kannst du weiterhin den bisherigen Comic-Textdetektor verwenden oder **Koharu Layout HighRes** wählen. Klicke einmal auf **Detektor einrichten** (ca. 175 MB Modell plus ONNX Runtime, falls es noch fehlt). Die Auswahl gilt für die Vorschau und neue Kapitelaufträge. Die Verarbeitung läuft lokal auf der CPU. Mit **Koharu vor Filtern** in der Vorschau kannst du dessen Dialog- und SFX-Vorschläge prüfen. SFX bleiben standardmäßig erhalten. Unsichere OCR und unsichere Textentfernung lassen die Vorlage weiterhin stehen. Koharu ist nur der Detektor, kein Ersatz für die OCR und kein Inpainting-Modell.
 

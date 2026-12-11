@@ -118,6 +118,15 @@ def _load(assets):
     return engines, charset
 
 
+class ReadText(str):
+    """Recognized text plus the weakest decoded character's score margin (not a probability)."""
+
+    def __new__(cls, text, margin=0.0):
+        result = super().__new__(cls, text)
+        result.margin = margin
+        return result
+
+
 def read(image, assets):
     """Read one existing crop; localization is kept separate."""
     (vision, prime, advance), alphabet = _load(assets)
@@ -125,8 +134,9 @@ def read(image, assets):
     tensor = ((rgb / 255.0 - MEAN) / STD).transpose(2, 0, 1)[None]
     embedding, = vision.run(["vision_embeds"], {"pixel_values": tensor})
     predictions = prime.run(None, {"vision_embeds": embedding, "input_ids": np.array([[1]], dtype=np.int64)})
-    sequence, used = [], {1}
+    sequence, used, margins = [], {1}, []
     repeat, last = 0, 0
+    valid = True
     position = embedding.shape[1] + 1
     for step in range(256):
         scores = predictions[0][0, -1].astype(np.float64)
@@ -139,7 +149,12 @@ def read(image, assets):
                 scores[last] = -np.inf
         index = int(np.argmax(scores))
         if index == 2:
+            margins.append(float(scores[index] - np.partition(scores, -2)[-2]))
             break
+        if 4 <= index < len(alphabet) + 4 and alphabet[index - 4].strip():
+            margins.append(float(scores[index] - np.partition(scores, -2)[-2]))
+        if not 4 <= index < len(alphabet) + 4:
+            valid = False
         sequence.append(index)
         used.add(index)
         repeat = repeat + 1 if index == last else 1
@@ -151,7 +166,8 @@ def read(image, assets):
         feed.update(zip(CACHE_KEYS, predictions[1:], strict=True))
         predictions = advance.run(None, feed)
         position += 1
-    return "".join(alphabet[index - 4] for index in sequence if 4 <= index < len(alphabet) + 4).strip()
+    text = "".join(alphabet[index - 4] for index in sequence if 4 <= index < len(alphabet) + 4).strip()
+    return ReadText(text, min(margins, default=0.0) if valid and step < 255 else 0.0)
 
 
 def read_box(image, box, assets):

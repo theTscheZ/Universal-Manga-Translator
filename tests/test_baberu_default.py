@@ -11,18 +11,20 @@ from manga_translator import ocr, page
 
 
 class BaberuDefaultTests(unittest.TestCase):
-    def recognize(self, baberu_texts, boxes, check=None, source="en"):
+    def recognize(self, baberu_texts, boxes, check=None, source="en", *, exhaustive=False,
+                  extra_outline=False):
         image = Image.new("RGB", (240, 160), "white")
         draw = ImageDraw.Draw(image)
         draw.rectangle((50, 45, 70, 56), fill="black")
         draw.rectangle((90, 45, 113, 56), fill="black")
-        region = ocr.Region((20, 20, 185, 110), np.full((110, 185), 255, np.uint8))
+        region = ocr.Region((20, 20, 185, 110), np.full((110, 185), 255, np.uint8),
+                            extra_outline=extra_outline)
         with patch.object(page.ocr, "detect", return_value=[region]), \
              patch.object(page.panels, "reading_order", return_value=[(1, region)]), \
              patch.object(page.ocr, "positions", return_value=(boxes, False)), \
              patch.object(page.baberu, "read", side_effect=baberu_texts):
             return page.recognize(image, source, True, "", Path("."), False,
-                                  diagnostics=True, baberu_plausibility=check)["regions"][0]
+                                  diagnostics=True, baberu_plausibility=check, exhaustive=exhaustive)["regions"][0]
 
     def test_primary_uses_baberu_text_and_keeps_real_geometry(self):
         rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]
@@ -33,6 +35,31 @@ class BaberuDefaultTests(unittest.TestCase):
         self.assertTrue(record["text_confirmed"])
         self.assertEqual(record["reading"]["words"], rectangles)
         self.assertEqual(record["reading"]["word_texts"], ["Wait", "here!"])
+
+    def test_clear_read_needs_only_one_baberu_call(self):
+        rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]
+        first = page.baberu.ReadText("Wait here!", 5.0)
+        record = self.recognize([first], rectangles)
+        self.assertTrue(record["text_confirmed"])
+        self.assertEqual(record["original"], first)
+        self.assertEqual(record["reading"]["words"], rectangles)
+
+    def test_selective_check_keeps_uncertain_blanks_unsafe_and_special_shapes_on_full_path(self):
+        rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]
+        for margin, boxes, options in [
+            (.2, rectangles, {}),
+            (5., [], {}),
+            (5., rectangles + [(100, 25, 12, 12)], {}),
+            (5., rectangles, {"extra_outline": True}),
+            (5., rectangles, {"exhaustive": True}),
+        ]:
+            with self.subTest(margin=margin, boxes=boxes, options=options):
+                first = page.baberu.ReadText("Wait here!", margin)
+                check = Mock(return_value=[False])
+                result = self.recognize([first, "STAY THERE!"], boxes, check, **options)
+                check.assert_called_once_with("en", ["Wait here!"])
+                self.assertEqual(result["status"], "ocr_unsicher")
+                self.assertNotIn("reading", result)
 
     def test_blank_baberu_does_not_fall_back_to_tesseract(self):
         record = self.recognize([""], [(30, 25, 90, 12)])

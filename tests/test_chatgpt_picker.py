@@ -33,7 +33,7 @@ class ChatGPTPickerTests(TestCase):
         view.chatgpt_catalog_loading = False
         view.chatgpt_model_ids = {}
         for key in ("chatgpt_catalog_button", "chatgpt_catalog_hint", "chatgpt_model",
-                    "chatgpt_model_picker", "save_hint", "_task", "_save_settings"):
+                    "chatgpt_model_picker", "save_hint", "_task", "_save_settings", "_sync_chatgpt_controls"):
             setattr(view, key, Mock())
         view.chatgpt_model.get.return_value = "GPT-6 Luna"
         view._load_chatgpt_models()
@@ -43,6 +43,34 @@ class ChatGPTPickerTests(TestCase):
         view.chatgpt_model.get.return_value = "GPT-6.2 Sol · gpt-6.2-sol"
         self.assertEqual(view._selected_chatgpt_model(), "gpt-6.2-sol")
         view._save_settings.assert_not_called()
+
+    def test_cloud_can_be_cleared_without_losing_the_last_saved_local_model(self):
+        view = object.__new__(desktop.Desktop)
+        view.last_local_model = "gemma3:4b"
+        view._selected_model = Mock(side_effect=[chatgpt.LABEL, view.last_local_model])
+        view.chatgpt_catalog_loading = False
+        for key in ("chatgpt_catalog_button", "chatgpt_model_picker", "chatgpt_off", "model",
+                    "model_hint", "_save_settings"):
+            setattr(view, key, Mock())
+        view._use_local_model()
+        view.model.set.assert_called_once_with("gemma3:4b")
+        view._save_settings.assert_not_called()
+        view._sync_chatgpt_controls()
+        view.chatgpt_model_picker.configure.assert_called_once_with(state="disabled")
+        view.chatgpt_model_picker.selection_clear.assert_called_once()
+        view.chatgpt_off.configure.assert_called_once_with(state="disabled")
+
+    def test_signin_finishing_does_not_change_or_save_local_backend(self):
+        view = object.__new__(desktop.Desktop)
+        view._selected_model = Mock(return_value="")
+        for key in ("chatgpt_login", "model_install", "model_hint", "model", "_task",
+                    "_save_settings", "_load_chatgpt_models"):
+            setattr(view, key, Mock())
+        view._sign_in_chatgpt()
+        view._task.call_args.args[1](None)
+        view.model.set.assert_not_called()
+        view._save_settings.assert_not_called()
+        view._load_chatgpt_models.assert_not_called()
 
     def test_successful_sample_labels_source_and_translation(self):
         view = object.__new__(desktop.Desktop)

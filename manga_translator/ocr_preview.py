@@ -12,7 +12,7 @@ from . import baberu, detector, formats, koharu, ocr, ocr_language, page
 from .ui_widgets import Scrollable, SelectableLabel
 
 
-def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False):
+def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False, exhaustive=False):
     if source != "auto" and source not in baberu.LANGUAGES:
         raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     if not baberu.ready(assets):
@@ -42,7 +42,7 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
         image = load()
     result = page.recognize(image, source, True, tesseract, assets, False, extended=True,
                             comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector,
-                            baberu_plausibility=ocr_language.Plausibility())
+                            baberu_plausibility=ocr_language.Plausibility(), exhaustive=exhaustive)
     return name, image, result
 
 

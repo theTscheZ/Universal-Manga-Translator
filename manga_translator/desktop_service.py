@@ -144,6 +144,7 @@ class DesktopService:
         local = None if cloud else model
         return job_settings(translate_sfx=sfx, keep_pages=settings.get("keep_pages", False),
                             auto_steps=settings.get("auto_steps", list(STAGES)),
+                            ocr_exhaustive=settings.get("ocr_exhaustive", False),
                             comic_detector=settings.get("comic_detector", False),
                             koharu_detector=settings.get("koharu_detector", False),
                             ollama_model=local, desktop_ollama=bool(local),
