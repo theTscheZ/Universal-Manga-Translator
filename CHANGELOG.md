@@ -1,5 +1,7 @@
 # Changelog
 
+- Bibliothek: heruntergeladene Originalbilder, gerenderte Seiten und fertige PDFs gemeinsam verwalten. Auswahlrahmen und Entf; bestätigte Löschung entfernt nur zugeordnete Dateien, keine privaten Importquellen.
+
 - Warteschlange, Bibliothek und Verlauf zeigen freie, verstellbare Spalten statt zusammengesetzter Zeilentitel; Datum basiert auf dem gespeicherten letzten Start.
 - Dropdowns sind kompakt und nicht als Textfelder markierbar. Der ChatGPT-Picker zeigt Modellnamen ohne wiederholte IDs.
 

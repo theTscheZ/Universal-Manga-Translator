@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from . import formats
 from .chapter import work_directory
-from .jobs import Queue
+from .jobs import Queue, media_lock
 from .staged_chapter import original_location
 from .workflow import STAGES
 
@@ -90,7 +90,7 @@ def _restore_rendered_draft(row, settings):
 def create_test(queue_path, identifier, step, pages, current):
     if step not in REPLAY_STAGES:
         raise ValueError("Dieser Schritt kann nicht als Seitentest wiederholt werden.")
-    with Queue(queue_path) as queue:
+    with media_lock(queue_path), Queue(queue_path) as queue:
         job = queue.get(identifier)
         if job["status"] in {"queued", "running"}:
             raise ValueError("Warte, bis das Kapitel fertig ist oder pausiert wurde.")

@@ -4,6 +4,9 @@ Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfr
 
 Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bibliothek und die persistente Warteschlange. Die Warteschlange zeigt pro Kapitel den Fortschritt von Download bis PDF. Über **Seiten prüfen** (Warteschlange) oder **Seitenvergleich** (Bibliothek) stehen Original und deutscher Satz nebeneinander. OCR-Rahmen lassen sich anklicken; der Inspektor zeigt Lesung, Übersetzung und Status. OCR oder Textersatz für die ausgewählte Seite legt eine Testkopie an. Die Ansichten sind scrollbar. Infotexte und OCR-Ausgaben lassen sich mit der Maus markieren; in Tabellen ohne eigenes Aktionsmenü ist der vollständige Zelltext per Rechtsklick erreichbar. Die CLI bleibt verfügbar. Der native Android-Reader folgt in einem späteren Meilenstein. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
+
+In der **Bibliothek** stehen Kapitel schon nach dem Herunterladen der Bilder, nicht erst nach dem PDF-Export. Ein Doppelklick öffnet das vorhandene PDF oder den Bilderordner. Markiere Kapitel per Mausziehen, Strg oder Shift und wähle **Dateien löschen …** oder **Entf**, um die genannten PDF- und Bilddateien nach einer Bestätigung dauerhaft vom Datenträger zu entfernen. Externe Importquellen, fremde Dateien im Ordner und Originale, die andere Aufträge brauchen, sind geschützt. Aktive Aufträge können dabei nicht gelöscht werden. **Entf** in der Warteschlange bleibt dagegen ein rückgängig machbares Ausblenden ohne Dateilöschung.
+
 ## Installation unter Windows
 
 1. Lade das [Projekt als ZIP](https://github.com/theTscheZ/Universal-Manga-Translator/archive/refs/heads/main.zip) herunter und entpacke es vollständig in einen beschreibbaren Ordner.

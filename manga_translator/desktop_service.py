@@ -10,7 +10,7 @@ from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import chatgpt, formats, models
+from . import chatgpt, formats, library_files, models
 from .exports import chapter_filename, local_metadata, published_pdf, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
@@ -30,7 +30,7 @@ FINISHED = {"completed", "completed_with_warnings"}
 
 def catalog_status(job, status, options):
     """The discovery list reflects active work or actual on-disk chapter files."""
-    if not options.get("remote"):
+    if not options.get("remote") or (status == "cancelled" and job["error"] == library_files.REMOVED_ERROR):
         return None
     if status in {"queued", "running"} | FINISHED:
         return status
@@ -170,6 +170,15 @@ class DesktopService:
                                  options=options, next_stage=stage,
                                  activity=queue.activity(row["id"]), progress=progress))
             return jobs
+
+    def library_inventory(self):
+        return library_files.library_inventory(self.queue)
+
+    def plan_library_deletion(self, identifiers, *, kinds=library_files.KINDS, expected_tokens=None):
+        return library_files.plan_library_deletion(self.queue, identifiers, kinds=kinds, expected_tokens=expected_tokens)
+
+    def delete_library_files(self, plan):
+        return library_files.delete_library_files(self.queue, plan)
 
     def schedule_stage(self, identifiers, action):
         with Queue(self.queue) as queue:

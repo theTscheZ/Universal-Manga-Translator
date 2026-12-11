@@ -55,6 +55,11 @@ def worker_lock(path):
         yield
 
 
+def media_lock(path):
+    """Serialize replay snapshots with interactive deletion, without locking all replay operations to a worker."""
+    return worker_lock(path.with_name(path.name + ".media"))
+
+
 def effective_status(job):
     if (job["status"] in {"completed", "completed_with_warnings"}
             and published_pdf(Path(job["output"])) is None):
@@ -402,7 +407,7 @@ class Queue:
         return self.db.execute("SELECT * FROM pages WHERE job=? ORDER BY number", (job,)).fetchall()
 
     def checkpoints(self, job):
-        return self.db.execute("""SELECT number, analysis IS NOT NULL AS analysis,
+        return self.db.execute("""SELECT number, name, analysis IS NOT NULL AS analysis,
                                   result IS NOT NULL AS result, error FROM pages
                                   WHERE job=? ORDER BY number""", (job,)).fetchall()
 

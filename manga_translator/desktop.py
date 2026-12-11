@@ -326,6 +326,8 @@ class Desktop:
             self._refresh_models()
         elif key == "Verlauf":
             self._refresh_history()
+        elif key == "Bibliothek":
+            self._refresh_library(force=key != previous)
         elif key == "Warteschlange":
             self.root.after(70, self._queue_refresh_thumbnails)
 
@@ -776,47 +778,295 @@ class Desktop:
             self._error(str(error))
 
     def _library_tab(self):
-        frame = self._tab("Bibliothek", "Bibliothek", "Deine fertigen Kapitel und PDFs.")
-        library = section_card(frame, "Fertige Kapitel", "Wähle ein Kapitel, um das PDF oder die Originalseiten zu öffnen.",
+        frame = self._tab("Bibliothek", "Bibliothek", "Heruntergeladene Bilder und exportierte PDFs verwalten.")
+        library = section_card(frame, "Gespeicherte Kapitel", "Kapitel per Klick, Strg, Shift oder Auswahlrahmen markieren.",
                                expand=True)
         wrapped, self.library_tree = _tree(library, (("series", "Serie", 150, False),
                                                        ("chapter", "Kapitel", 65, False),
                                                        ("title", "Titel", 173, False),
-                                                       ("src", "Quelle", 72, False),
+                                                       ("files", "Dateien", 157, False),
                                                        ("status", "Status", 105, False),
-                                                       ("started", "Letzter Start", 134, False)))
+                                                       ("started", "Letzter Start", 134, False),
+                                                       ("src", "Quelle", 72, False)), select="extended")
         _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
-        self.library_tree.bind("<Double-1>", lambda _: self._open_library(None))
-        actions = section_card(frame, "Ausgewähltes Kapitel")
+        self.library_entries = {}
+        self.library_pending = None
+        self.library_loading = False
+        self.library_busy = False
+        self.library_deleting = False
+        self.library_checked = 0
+        self.library_media_revision = 0
+        self.library_inventory_hint = tk.StringVar(value="Dateien werden gesucht …")
+        SelectableLabel(library, textvariable=self.library_inventory_hint, style="PanelMuted.TLabel",
+                        fixed_lines=1).pack(fill="x", pady=(6, 0))
+
+        self.library_tree.bind("<<TreeviewSelect>>", lambda _: self._library_selection_changed())
+        self.library_tree.bind("<Delete>", self._delete_library_selection)
+        self._library_gesture = QueueSelection(self.library_tree, self._open_library_default, self._show_library_context,
+                                               self._clear_library_selection, settled=self._library_selection_settled)
+        self.library_tree.bind("<Escape>", self._library_escape)
+        self.root.bind("<ButtonPress-1>", self._library_background_click, add="+")
+
+        actions = section_card(frame, "Dateien und Kapitel")
         primary = ttk.Frame(actions, style="Panel.TFrame")
         primary.pack(fill="x", pady=(1, 5))
-        ttk.Button(primary, text="Seitenvergleich", style="Accent.TButton",
-                   command=lambda: self._open_compare(self.library_tree)).pack(side="left")
-        ttk.Button(primary, text="PDF öffnen", command=lambda: self._open_library(None)).pack(side="left", padx=6)
-        ttk.Button(primary, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left")
+        self.library_open_button = ttk.Button(primary, text="Öffnen", style="Accent.TButton",
+                                             command=self._open_library_default)
+        self.library_open_button.pack(side="left")
+        self.library_folder_button = ttk.Button(primary, text="Ordner öffnen",
+                                               command=lambda: self._open_library("folder"))
+        self.library_folder_button.pack(side="left", padx=6)
+        self.library_delete_button = ttk.Button(primary, text="Dateien löschen …", style="Danger.TButton",
+                                               command=self._delete_library_selection)
+        self.library_delete_button.pack(side="left")
         sources = ttk.Frame(actions, style="Panel.TFrame")
-        sources.pack(fill="x", pady=(0, 5))
-        ttk.Button(sources, text="Original öffnen", command=lambda: self._open_stage_original(self.library_tree)).pack(
-            side="left", padx=(0, 6))
-        ttk.Button(sources, text="Textstatus ansehen", command=lambda: self._view_stage_text(self.library_tree)).pack(
-            side="left", padx=(0, 6))
-        ttk.Button(sources, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
+        sources.pack(fill="x", pady=(4, 5))
+        self.library_original_button = ttk.Button(sources, text="Original öffnen",
+                                                 command=lambda: self._open_library("original"))
+        self.library_original_button.pack(side="left", padx=(0, 6))
+        self.library_rendered_button = ttk.Button(sources, text="Gerenderte Bilder",
+                                                 command=lambda: self._open_library("rendered"))
+        self.library_rendered_button.pack(side="left", padx=(0, 6))
+        self.library_compare_button = ttk.Button(sources, text="Seitenvergleich",
+                                                command=lambda: self._open_compare(self.library_tree))
+        self.library_compare_button.pack(side="left")
         replay = ttk.Frame(actions, style="Panel.TFrame")
-        replay.pack(fill="x")
-        ttk.Button(replay, text="Testkopie anlegen", command=lambda: self._open_replay(self.library_tree)).pack(
-            side="left", padx=(0, 6))
-        ttk.Button(replay, text="Gerenderte Seiten", command=lambda: self._open_rendered(self.library_tree)).pack(side="left")
+        replay.pack(fill="x", pady=(4, 0))
+        self.library_replay_button = ttk.Button(replay, text="Testkopie anlegen",
+                                               command=lambda: self._open_replay(self.library_tree))
+        self.library_replay_button.pack(side="left", padx=(0, 6))
+        self.library_text_button = ttk.Button(replay, text="Textstatus ansehen",
+                                             command=lambda: self._view_stage_text(self.library_tree))
+        self.library_text_button.pack(side="left", padx=(0, 6))
+        self.library_report_button = ttk.Button(replay, text="Bericht öffnen",
+                                               command=lambda: self._open_library("report.json"))
+        self.library_report_button.pack(side="left")
+        self._library_selection_changed()
+
+    def _refresh_library(self, *, force=False):
+        if self.library_deleting or self.library_loading or (not force and monotonic() - self.library_checked < 2):
+            return
+        self.library_loading = True
+        self.library_checked = monotonic()
+        version = self.library_media_revision
+
+        def finish(jobs):
+            self.library_loading = False
+            if version != self.library_media_revision:
+                if self.current_tab == "Bibliothek":
+                    self._refresh_library(force=True)
+                return
+            if self._library_gesture.dragging:
+                self.library_pending = jobs
+            else:
+                self._apply_library_inventory(jobs)
+
+        def failed(message):
+            self.library_loading = False
+            self.library_inventory_hint.set(f"Bibliothek konnte nicht gelesen werden: {message}")
+
+        self._task(self.service.library_inventory, finish, failed)
+
+    def _apply_library_inventory(self, inventory):
+        self.library_pending = None
+        self.library_entries = {
+            identifier: dict(job, library_media=media)
+            for identifier, media in inventory.items()
+            if media.has_files and (job := self.jobs.get(identifier)) and media.token == job["token"]
+        }
+        rows = []
+        for identifier, job in self.library_entries.items():
+            media = job["library_media"]
+            kinds = [name for item, name in ((media.pdf, "PDF"), (media.originals, "Originalbilder"),
+                                            (media.rendered, "Gerenderte Bilder")) if item]
+            title, series, chapter, state, started = _queue_row(job)
+            provider = (job["options"].get("catalog") or {}).get("provider")
+            rows.append((str(identifier), (series, chapter, title, " + ".join(kinds), state, started,
+                                           "MangaDex" if provider == "mangadex" else "Lokal")))
+        _set_rows(self.library_tree, rows)
+        self.library_inventory_hint.set(f"{len(rows)} Kapitel mit lokalen Dateien." if rows else
+                                        "Keine heruntergeladenen Bilder oder PDFs vorhanden.")
+        self._library_selection_changed()
+
+    def _selected_library_jobs(self):
+        return [job for identifier in self.library_tree.selection()
+                if (job := self.library_entries.get(int(identifier))) and
+                self.jobs.get(job["id"], {}).get("token") == job["token"]]
+
+    def _library_selection_changed(self):
+        self._queue_selection_summary()
+        if self._library_gesture.dragging:
+            return
+        jobs = self._selected_library_jobs()
+        one = jobs[0] if len(jobs) == 1 else None
+        media = one["library_media"] if one else None
+        originals = media and (media.originals or media.local_source)
+        for button, enabled in ((self.library_open_button, media), (self.library_folder_button, media),
+                                (self.library_delete_button, jobs and not self.library_busy),
+                                (self.library_original_button, originals),
+                                (self.library_rendered_button, media and media.rendered),
+                                (self.library_compare_button, originals),
+                                (self.library_replay_button, originals and one["status"] not in QUEUE_PAUSABLE),
+                                (self.library_text_button, one),
+                                (self.library_report_button, media and media.pdf)):
+            self._queue_control(button, state="normal" if enabled else "disabled")
+
+    def _library_selection_settled(self):
+        if self.library_pending is not None:
+            self._apply_library_inventory(self.library_pending)
+        else:
+            self._library_selection_changed()
+
+    def _clear_library_selection(self):
+        if selection := self.library_tree.selection():
+            self.library_tree.selection_remove(*selection)
+        self._library_selection_changed()
+
+    def _library_escape(self, _event):
+        self._library_gesture.cancel()
+        self._clear_library_selection()
+        self._library_selection_settled()
+        return "break"
+
+    def _library_background_click(self, event):
+        if self.current_tab == "Bibliothek" and isinstance(
+                event.widget, (ttk.Frame, ttk.Separator, ttk.Label, tk.Frame, tk.Canvas)):
+            self._clear_library_selection()
+
+    def _show_library_context(self, x, y):
+        scope = self.library_tree.selection()
+        jobs = self._selected_library_jobs()
+        menu = popup_menu(self.library_tree)
+
+        def scoped(command):
+            return lambda: command() if self.library_tree.selection() == scope else None
+
+        menu.add_command(label="Kapitel öffnen", state="normal" if len(jobs) == 1 else "disabled",
+                         command=scoped(self._open_library_default))
+        menu.add_command(label="Ordner öffnen", state="normal" if len(jobs) == 1 else "disabled",
+                         command=scoped(lambda: self._open_library("folder")))
+        menu.add_command(label="Markierte Zeilen kopieren", state="normal" if jobs else "disabled",
+                         command=scoped(lambda: self.library_tree.event_generate("<<Copy>>")))
+        menu.add_separator()
+        menu.add_command(label="Dateien vom Datenträger löschen …", accelerator="Entf",
+                         state="normal" if jobs and not self.library_busy else "disabled",
+                         command=scoped(self._delete_library_selection))
+        post_popup(menu, x, y)
+
+    def _open_library_default(self):
+        self._open_library(None)
 
     def _open_library(self, item):
-        selection = self.library_tree.selection()
-        if selection and int(selection[0]) in self.jobs:
-            directory = Path(self.jobs[int(selection[0])]["output"])
-            location = published_pdf(directory) if item is None else directory / item
-            if location is None:
-                self._error("Die Kapitel-PDF fehlt.")
-            else:
-                self._open(location)
+        jobs = self._selected_library_jobs()
+        if len(jobs) != 1:
+            self.status.set("Wähle genau ein Kapitel aus.")
+            return
+        job = jobs[0]
+        media = job["library_media"]
+        if item is None:
+            location = media.pdf or media.originals or media.rendered
+        elif item == "folder":
+            location = media.pdf.parent if media.pdf else media.originals or media.rendered
+        elif item == "original":
+            location = media.originals or media.local_source
+        elif item == "rendered":
+            location = media.rendered
+        else:
+            location = Path(job["output"]) / item
+        if location:
+            self._open(location)
+        else:
+            self.status.set("Für dieses Kapitel sind keine passenden Dateien vorhanden.")
+            self._refresh_library(force=True)
+
+    def _delete_library_selection(self, event=None):
+        if self.current_tab != "Bibliothek" or self.library_busy or (
+                event is not None and event.widget is not self.library_tree):
+            return "break"
+        jobs = self._selected_library_jobs()
+        if not jobs:
+            return "break"
+        scope = self.library_tree.selection()
+        identifiers = tuple(job["id"] for job in jobs)
+        tokens = {job["id"]: job["token"] for job in jobs}
+        names = {job["id"]: _queue_title(job) for job in jobs}
+        self.library_busy = True
+        self._library_selection_changed()
+        self.status.set("Prüfe, welche Dateien gelöscht werden können …")
+
+        def unlock():
+            self.library_busy = self.library_deleting = False
+            self._library_selection_changed()
+
+        def failure(message):
+            unlock()
+            self.status.set(f"Dateien konnten nicht gelöscht werden: {message}")
+            if self.current_tab == "Bibliothek":
+                self._refresh_library(force=True)
+
+        already_noted = set()
+
+        def planned(plan):
+            if self.current_tab != "Bibliothek" or self.library_tree.selection() != scope:
+                unlock()
+                self.status.set("Auswahl geändert. Es wurde nichts gelöscht.")
+                return
+            notes = self._library_delete_details(plan.skipped, names)
+            already_noted.update(plan.skipped)
+            if not plan.files:
+                unlock()
+                self.status.set("Keine löschbaren Dateien in der Auswahl.")
+                if notes:
+                    show_message(self.root, "Keine Dateien gelöscht", notes)
+                return
+            impacted = tuple(dict.fromkeys(item.job_id for item in plan.files))
+            label = "\n".join(f"• {names[identifier]}" for identifier in impacted[:6])
+            if len(impacted) > 6:
+                label += f"\n• und {len(impacted) - 6} weitere Kapitel"
+            pdfs = sum(item.kind == "pdf" for item in plan.files)
+            images = len(plan.files) - pdfs
+            kinds = [f"{number} {singular if number == 1 else plural}"
+                     for number, singular, plural in ((pdfs, "PDF-Datei", "PDF-Dateien"),
+                                                       (images, "Bilddatei", "Bilddateien")) if number]
+            details = " und ".join(kinds)
+            prompt = (f"{details} dauerhaft vom Datenträger löschen? "
+                      "Das lässt sich nicht rückgängig machen. Lokale Importquellen bleiben unangetastet."
+                      f"\n\nBetroffene Kapitel ({len(impacted)}):\n" + label)
+            if notes:
+                prompt += "\n\nNicht enthalten:\n" + notes
+            if not messagebox.askyesno("Dateien dauerhaft löschen?", prompt, parent=self.root, default="no"):
+                unlock()
+                self.status.set("Abgebrochen. Es wurde nichts gelöscht.")
+                return
+            self.status.set("Lösche die bestätigten Dateien …")
+            self.library_deleting = True
+            self._task(lambda: self.service.delete_library_files(plan), finished, failure)
+
+        def finished(result):
+            unlock()
+            self.library_media_revision += 1
+            self.library_pending = None
+            if self.current_tab == "Bibliothek":
+                self._refresh_library(force=True)
+            count = len(result.deleted)
+            remaining = tuple(result.failed) + tuple(issue for issue in result.skipped if issue not in already_noted)
+            self.status.set((f"{count} {'Datei' if count == 1 else 'Dateien'} gelöscht."
+                             if count else "Es wurde keine Datei gelöscht.")
+                            + (" Nicht alles konnte gelöscht werden." if remaining and count else ""))
+            if remaining:
+                show_message(self.root, "Ergebnis der Dateilöschung", self._library_delete_details(remaining, names))
+
+        self._task(lambda: self.service.plan_library_deletion(identifiers, expected_tokens=tokens), planned, failure)
+        return "break"
+
+    @staticmethod
+    def _library_delete_details(issues, names):
+        lines = list(dict.fromkeys(
+            ": ".join(part for part in (names.get(issue.job_id), issue.path.name if issue.path else None,
+                                       issue.reason) if part)
+            for issue in issues))
+        return "\n".join(lines[:6] + ([f"Weitere Hinweise: {len(lines) - 6}"] if len(lines) > 6 else []))
 
     def _open(self, location):
         try:
@@ -1087,7 +1337,12 @@ class Desktop:
             self.status.set("Für dieses Kapitel gibt es noch kein fertiges PDF.")
 
     def _queue_selection_summary(self):
-        count = len(self.queue_tree.selection()) if self.current_tab == "Warteschlange" else 0
+        if self.current_tab == "Warteschlange":
+            count = len(self.queue_tree.selection())
+        elif self.current_tab == "Bibliothek":
+            count = len(self.library_tree.selection())
+        else:
+            count = 0
         text = f"{count} markiert" if count else ""
         if self.queue_marked.get() != text:
             self.queue_marked.set(text)
@@ -1195,6 +1450,12 @@ class Desktop:
             if job and not job["archived"]:
                 return job
             self.status.set("Der Vorschauauftrag ist nicht mehr in der Warteschlange.")
+            return None
+        if tree is not None and tree is self.library_tree:
+            jobs = self._selected_library_jobs()
+            if len(jobs) == 1:
+                return jobs[0]
+            self.status.set("Wähle genau ein Kapitel aus.")
             return None
         selection = (self.queue_tree if tree is None else tree).selection()
         if len(selection) == 1 and int(selection[0]) in self.jobs:
@@ -1562,6 +1823,11 @@ class Desktop:
         self._task(load, apply, failed)
 
     def _refresh(self):
+        # The delete worker briefly holds the queue's write lock; don't wait
+        # for it on the Tk thread while removing a large selection.
+        if getattr(self, "library_deleting", False):
+            self.root.after(1100, self._refresh)
+            return
         try:
             self.jobs = {job["id"]: job for job in self.service.jobs()}
             if self.current_tab == "Entdecken" and self.manga:
@@ -1569,15 +1835,8 @@ class Desktop:
             if self.queue_tree.selection() != self._queue_selection_seen:
                 self._queue_selection_changed()
             self._refresh_queue_rows()
-            books = []
-            for identifier, job in self.jobs.items():
-                if job["status"] in FINISHED and published_pdf(Path(job["output"])):
-                    title, series, chapter, state, started = _queue_row(job)
-                    provider = (job["options"].get("catalog") or {}).get("provider")
-                    books.append((str(identifier), (series, chapter, title,
-                                                     "MangaDex" if provider == "mangadex" else "Lokal",
-                                                     state, started)))
-            _set_rows(self.library_tree, books)
+            if self.current_tab == "Bibliothek":
+                self._refresh_library()
             self._queue_detail()
             if self.current_tab == "Verlauf":
                 self._refresh_history()
