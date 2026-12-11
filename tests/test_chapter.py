@@ -195,7 +195,7 @@ class ChapterTests(unittest.TestCase):
         self.assertFalse(output.exists())
         with Queue(self.queue) as queue:
             self.assertEqual(queue.get(1)["status"], "failed")
-        report = self.report(next(self.directory.glob("*.manga-work")))
+        report = self.report(self.directory / ".manga-work" / output.name)
         self.assertEqual(report["status"], "incomplete")
         self.assertEqual([page["source"] for page in report["pages"]], ["1.png", "3.png"])
         self.assertEqual(report["failed_pages"][0]["source"], "2.png")

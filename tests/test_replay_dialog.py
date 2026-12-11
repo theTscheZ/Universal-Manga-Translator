@@ -65,7 +65,8 @@ class ReplayDialogTkTests(TestCase):
         app.queue_replay_choice._select("render")
         app._queue_detail()
         self.assertEqual(app.queue_replay_step.get(), "render")
-        with patch.object(app, "_task") as task, patch.object(app.service, "replay_stage") as replay:
+        with (patch.object(app, "_task") as task, patch.object(app.service, "restart_stage") as replay,
+              patch("manga_translator.desktop.messagebox.askyesno", return_value=True)):
             app.queue_replay_button.invoke()
             task.call_args.args[0]()
             replay.assert_called_once_with(self.id, "render", "6–8")

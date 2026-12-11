@@ -1,5 +1,6 @@
 """Page comparison keeps the same original numbering for jobs and test copies."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -135,11 +136,10 @@ class ComparisonTests(TestCase):
         self.assertTrue(view.render_button.instate(["disabled"]))
         self.assertFalse(errors)
 
-    def test_comparison_ocr_click_shows_confirmed_new_checkpoint_without_translating(self):
+    def test_comparison_ocr_restarts_same_job_and_reopens_selected_page(self):
         import tkinter as tk
         from manga_translator import formats
         from manga_translator.desktop import Desktop
-        from manga_translator.__main__ import _run
 
         try:
             root = tk.Tk()
@@ -182,35 +182,24 @@ class ComparisonTests(TestCase):
         view = app.tabs["Seitenvergleich"]
         view._load(2)
         root.update()
-        view.ocr_button.invoke()
+        with patch("manga_translator.desktop.messagebox.askyesno", return_value=True):
+            view.ocr_button.invoke()
         self.assertEqual(app.current_tab, "Seitenvergleich")
         self.assertIn("eingereiht", view.notice.get())
         self.assertTrue(view.ocr_button.instate(["disabled"]))
-        test = app._start_staged.call_args.args[0][0]
-        self.assertNotEqual(job, test)
-        with (Queue(database) as queue,
-              patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("Must not translate")),
-              patch("manga_translator.__main__._preflight", return_value=("", "")),
-              patch("manga_translator.chapter.page.recognize", return_value=new) as ocr):
-            _run(queue, queue.get(test))
-            ocr.assert_called_once()
-            self.assertEqual([bool(row["analysis"]) for row in queue.pages(test)], [False, True, False])
-            self.assertEqual(queue.draft_numbers(test), set())
-            self.assertTrue(queue.pages(job)[1]["analysis"])
-            self.assertEqual(queue.drafts(job)[2]["translations"], ["Alt"])
+        self.assertEqual(app._start_staged.call_args.args[0], [job])
+        with Queue(database) as queue:
+            row = queue.get(job)
+            self.assertEqual(len(queue.list()), 1)
+            self.assertEqual(json.loads(row["settings"])["restart_request"]["pages"], "2")
+            # Backend integration is covered separately. Simulate the worker's
+            # finished checkpoint to verify that this view reloads the same page.
+            queue.store_analysis(job, 2, new)
+            queue.store_draft(job, 2, {"translations": ["Neu"]})
+            queue.move(job, "waiting", ("queued",))
         view.update_replay({row["id"]: row for row in app.service.jobs()})
         root.update()
         self.assertIsNone(view.replay_pending)
-        self.assertEqual(view.identifier, test)
+        self.assertEqual(view.identifier, job)
         self.assertEqual(view.page.number, 2)
-        self.assertIsNone(view.page.german)
         self.assertEqual([spot.original for spot in view.page.spots], ["FRESH"])
-        self.assertIn("Texterkennung abgeschlossen", view.notice.get())
-        self.assertTrue(view.translate_button.winfo_ismapped())
-        for button in (view.ocr_button, view.render_button, view.translate_button):
-            self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth())
-        # Only the explicit next click schedules translation, on the same test.
-        app.jobs = {row["id"]: row for row in app.service.jobs()}
-        view.translate_button.invoke()
-        self.assertEqual(app._start_staged.call_args.args[0], [test])
-        self.assertEqual(len(app.service.jobs()), 2)

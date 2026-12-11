@@ -858,7 +858,7 @@ class Desktop:
         self.library_compare_button.pack(side="left")
         replay = ttk.Frame(actions, style="Panel.TFrame")
         replay.pack(fill="x", pady=(4, 0))
-        self.library_replay_button = ttk.Button(replay, text="Testkopie anlegen",
+        self.library_replay_button = ttk.Button(replay, text="Ab Schritt neu starten",
                                                command=lambda: self._open_replay(self.library_tree))
         self.library_replay_button.pack(side="left", padx=(0, 6))
         self.library_text_button = ttk.Button(replay, text="Textstatus ansehen",
@@ -933,7 +933,7 @@ class Desktop:
                                 (self.library_original_button, originals),
                                 (self.library_rendered_button, media and media.rendered),
                                 (self.library_compare_button, originals),
-                                (self.library_replay_button, originals and one["status"] not in QUEUE_PAUSABLE),
+                                (self.library_replay_button, originals),
                                 (self.library_text_button, one),
                                 (self.library_report_button, media and media.pdf)):
             self._queue_control(button, state="normal" if enabled else "disabled")
@@ -1303,7 +1303,7 @@ class Desktop:
         add("Seiten nebeneinander prüfen", self._open_compare, one)
         add("Schritt wiederholen …", lambda: self._open_replay(
             pages_spec=self.queue_pages.get() if one and one["id"] == self._queue_preview else "",
-            anchor=anchor), one and one["status"] not in QUEUE_PAUSABLE)
+            anchor=anchor), one)
         menu.add_separator()
         stages = popup_menu(menu)
         for step, title in STAGE_LABELS.items():
@@ -1512,27 +1512,27 @@ class Desktop:
         view.open(job["id"], _queue_title(job), passthrough=job["options"].get("passthrough", False))
         self.show("Seitenvergleich")
 
+    def _confirm_restart(self, job, step, pages, parent=None):
+        scope = f"Seiten: {pages.strip()}." if pages.strip() else "Alle Seiten des Auftrags."
+        data = {"ocr": "Texterkennung, Übersetzungen und deutsche Seitenbilder",
+                "translate": "Übersetzungen und deutsche Seitenbilder", "render": "deutsche Seitenbilder"}.get(step)
+        impact = (f"Ab „{STAGE_LABELS[step]}“ werden {data} ersetzt. " if data else "")
+        return messagebox.askyesno(
+            "Diesen Auftrag neu starten?",
+            f"{_queue_title(job)}\n{scope} {impact}Eine vorhandene Kapitel-PDF wird neu erstellt.\n\n"
+            "Die Originalbilder bleiben erhalten. Danach laufen die folgenden Schritte automatisch.",
+            parent=parent or self.root, default="no")
+
     def _replay_comparison(self, identifier, step, number):
         job = self.jobs.get(identifier)
-        if not job or job["status"] in {"running", "queued"}:
-            self.status.set("Zum Wiederholen erst warten oder den Auftrag pausieren.")
+        if not job or not self._confirm_restart(job, step, str(number)):
             return
         view = self.tabs["Seitenvergleich"]
         revision = view.generation
         view.begin_replay(step, number)
-        direct = (step in {"translate", "render"} and job["status"] == "waiting"
-                  and job["next_stage"] == step and job["options"].get("replay_pages") == [number])
 
         def current():
             return view.identifier == identifier and view.generation == revision
-
-        def create_or_continue():
-            if direct:
-                accepted, _ = self.service.schedule_stage([identifier], step)
-                if identifier not in accepted:
-                    raise ValueError("Der Testauftrag ist nicht mehr für diesen Schritt bereit.")
-                return identifier
-            return self.service.replay_stage(identifier, step, str(number))
 
         def failed(message):
             self.status.set(message)
@@ -1541,26 +1541,27 @@ class Desktop:
             else:
                 self._error(message)
 
-        def queued(test):
+        def queued(same_id):
             if current():
-                view.watch_replay(test, step, number)
+                view.watch_replay(same_id, step, number)
             try:
-                self._start_staged([test])
-                self.status.set(f"{STAGE_LABELS[step]} für Seite {number} eingereiht. Das Original bleibt unverändert.")
+                self._start_staged([same_id])
+                self.status.set(f"Seite {number}: Neustart ab {STAGE_LABELS[step]} eingereiht.")
             except (OSError, ValueError, sqlite3.Error) as error:
                 failed(str(error))
 
-        self._task(create_or_continue, queued, failed)
+        self._task(lambda: self.service.restart_stage(identifier, step, str(number)), queued, failed)
 
-    def _submit_replay(self, job, step, pages):
+    def _submit_replay(self, job, step, pages, parent=None):
         if self._replay_submission:
             return False
-        if job["status"] in QUEUE_PAUSABLE or step not in dict(_replay_choices(job)):
+        if step not in dict(_replay_choices(job)):
             self.status.set("Der gewählte Schritt ist für diesen Auftrag gerade nicht verfügbar.")
             return False
+        if not self._confirm_restart(job, step, pages, parent):
+            return False
         self._replay_submission = True
-        revision, tab = self._queue_selection_revision, self.current_tab
-        self.status.set("Bereite Testkopie vor …")
+        self.status.set("Bereite Neustart vor …")
         self._queue_detail()
 
         def failed(message):
@@ -1571,20 +1572,20 @@ class Desktop:
         def queued(identifier):
             self._replay_submission = False
             try:
-                self._follow_test_copy(identifier, revision, tab)
                 self._start_staged([identifier])
-                self.status.set(f"Testkopie {identifier} eingereiht. Ergebnisse findest du beim Testauftrag.")
+                self.status.set(f"Auftrag {identifier}: Neustart ab {STAGE_LABELS[step]} eingereiht.")
+                self._queue_detail()
             except (OSError, ValueError, sqlite3.Error) as error:
                 failed(str(error))
 
-        self._task(lambda: self.service.replay_stage(job["id"], step, pages), queued, failed)
+        self._task(lambda: self.service.restart_stage(job["id"], step, pages), queued, failed)
         return True
 
     def _open_replay(self, tree=None, *, pages_spec="", identifier=None, anchor=None):
         if not (job := self._selected_stage_job(tree, identifier=identifier)):
             return
-        if job["status"] in QUEUE_PAUSABLE or self._replay_submission:
-            self.status.set("Warte, bis das Kapitel fertig ist oder pausiert wurde.")
+        if self._replay_submission:
+            self.status.set("Ein Neustart wird bereits eingereiht.")
             return
         dialog = tk.Toplevel(self.root)
         dialog.withdraw()
@@ -1613,15 +1614,15 @@ class Desktop:
                                                                   padx=(px(12), 0), sticky="w", pady=(px(4), 0))
         fitted_label(form, "z. B. 2, 4–6 oder 8–. Leer: alle Seiten.",
                      style="Muted.TLabel", limit=px(375)).pack(anchor="w", pady=(px(7), px(12)))
-        fitted_label(form, f"Übersetzungsmodell: {model}. Vorhandene PDFs bleiben unverändert.",
+        fitted_label(form, f"Übersetzungsmodell: {model}. Der Auftrag läuft ab dem gewählten Schritt automatisch weiter.",
                      style="Muted.TLabel", limit=px(375)).pack(anchor="w", pady=(0, px(12)))
 
         def start(_event=None):
-            if self._submit_replay(job, selected.get(), pages.get()):
+            if self._submit_replay(job, selected.get(), pages.get(), parent=dialog):
                 dialog.destroy()
             return "break"
 
-        ttk.Button(form, text="Testkopie starten", style="Accent.TButton", command=start).pack(anchor="w")
+        ttk.Button(form, text="Neu starten", style="Accent.TButton", command=start).pack(anchor="w")
         entry.bind("<Return>", start)
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.update_idletasks()
@@ -1722,7 +1723,7 @@ class Desktop:
             self.queue_progress_label.pack_forget()
 
         self._queue_control(self.queue_compare, state="normal" if active_job else "disabled")
-        can_replay = bool(active_job and active_job["status"] not in QUEUE_PAUSABLE and not self._replay_submission)
+        can_replay = bool(active_job and not self._replay_submission)
         self._queue_control(self.queue_pages_entry, state="normal" if can_replay else "disabled")
         self._queue_control(self.queue_replay_choice, state="normal" if can_replay else "disabled")
         self._queue_control(self.queue_replay_button, state="normal" if can_replay else "disabled")

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from .context import preserved_names
 from .exports import published_pdf
-from .workflow import STAGES, first_stage, replay_next_stage, replay_scope
+from .workflow import STAGES, first_stage, output_reserved, replay_next_stage, replay_scope, workspace_for
 
 
 
@@ -158,7 +158,7 @@ class Queue:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             current = self.db.execute("SELECT * FROM jobs WHERE output=?", (str(output),)).fetchone()
-            if current is not None and current["status"] in {"completed", "completed_with_warnings"} and not output.exists():
+            if current is not None and not output_reserved(current):
                 for table in ("activity", "pages"):
                     self.db.execute(f"DELETE FROM {table} WHERE job=?", (current["id"],))
                 self.db.execute("DELETE FROM jobs WHERE id=?", (current["id"],))
@@ -180,8 +180,8 @@ class Queue:
                         and current["source"] == str(source) and previous == comparable):
                     return current["id"]
                 raise ValueError(f"Ziel bereits reserviert (Auftrag {current['id']}, {current['status']}): {output}")
-            if output.exists():
-                raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
+            if output.exists() or output.is_symlink() or workspace_for(output).exists() or workspace_for(output).is_symlink():
+                raise ValueError(f"Das Ausgabe- oder Arbeitsverzeichnis existiert bereits: {output}")
             cursor = self.db.execute(
                 "INSERT INTO jobs(token, source, output, settings) VALUES(?, ?, ?, ?)",
                 (uuid4().hex, str(source), str(output), data),

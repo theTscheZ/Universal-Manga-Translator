@@ -1,5 +1,7 @@
 """Stages shared by the durable queue, worker and desktop."""
 
+import os
+import shutil
 from pathlib import Path
 
 
@@ -28,9 +30,30 @@ def first_stage(settings):
     return stages_for(settings)[0]
 
 
+def workspace_for(output):
+    return output.parent / ".manga-work" / output.name
+
+
 def work_directory(job):
     output = Path(job["output"])
-    return output.parent / f".{output.name}.{job['token'][:8]}.manga-work"
+    legacy = output.parent / f".{output.name}.{job['token'][:8]}.manga-work"
+    return legacy if os.path.lexists(legacy) else workspace_for(output)
+
+
+def cleanup_workspace(work):
+    shutil.rmtree(work, ignore_errors=True)
+    if work.parent.name == ".manga-work":
+        try:
+            work.parent.rmdir()
+        except OSError:
+            pass
+
+
+def output_reserved(job):
+    # Terminal rows without any on-disk files must not force a new suffix.
+    # Broken links and unfinished or resumable jobs still reserve the location.
+    return (job["status"] not in {"completed", "completed_with_warnings", "cancelled"}
+            or os.path.lexists(job["output"]) or os.path.lexists(work_directory(job)))
 
 
 def replay_scope(settings):

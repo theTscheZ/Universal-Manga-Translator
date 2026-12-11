@@ -1,7 +1,6 @@
 """Run and resume a chapter with persisted OCR and rendered-page checkpoints."""
 
 import json
-import shutil
 import sys
 from subprocess import TimeoutExpired
 from contextlib import nullcontext
@@ -18,7 +17,7 @@ from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnava
 from .exports import chapter_filename, published_pdf
 from .translation import Bergamot
 from .providers import PROVIDERS
-from .workflow import replay_scope, work_directory
+from .workflow import cleanup_workspace, replay_scope, work_directory
 
 
 PROCESS_ERRORS = (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
@@ -333,7 +332,7 @@ def _engine(settings, node, worker_script):
 def process(queue, job, preflight, assets, worker_script):
     from .staged_chapter import process_staged
     settings = json.loads(job["settings"])
-    if "auto_steps" in settings or queue.workflow(job["id"]):
+    if "auto_steps" in settings or settings.get("restart_request") or queue.workflow(job["id"]):
         return process_staged(queue, job, settings, preflight, assets, worker_script)
     return _process_legacy(queue, job, preflight, assets, worker_script)
 
@@ -353,7 +352,7 @@ def _process_legacy(queue, job, preflight, assets, worker_script):
                 pdf = published_pdf(output, report)
                 if pdf and report.get("job_token") == job["token"]:
                     if queue.publish(job_id, None, output, report, settings):
-                        shutil.rmtree(work, ignore_errors=True)
+                        cleanup_workspace(work)
                         print(f"PDF: {pdf}", flush=True)
                     return
             raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
@@ -422,7 +421,7 @@ def _process_legacy(queue, job, preflight, assets, worker_script):
                       elapsed_seconds=page.seconds(started))
         _write_json(stage / "report.json", report)
         if queue.publish(job_id, stage, output, report, settings):
-            shutil.rmtree(work, ignore_errors=True)
+            cleanup_workspace(work)
             print(f"PDF: {output / pdf}\nBericht: {output / 'report.json'}", flush=True)
             if report["status"] == "completed_with_warnings":
                 print("Hinweis: Der Bericht enthält unveränderte Regionen oder Seiten ohne Übersetzung.",

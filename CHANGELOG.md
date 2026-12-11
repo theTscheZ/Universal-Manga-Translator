@@ -1,5 +1,7 @@
 # Changelog
 
+- „Schritt wiederholen“ setzt Ergebnisse ab dem gewählten Schritt im selben Auftrag zurück und läuft automatisch weiter. Originalseiten bleiben erhalten. Verwaiste Zielreservierungen ohne Dateien erzwingen kein Namenssuffix mehr. Neue Arbeitsordner nutzen einen gemeinsamen internen Ordner ohne Hash im Kapitelnamen.
+
 - Die ChatGPT-Übersetzung in der Warteschlange bündelt bis zu fünf benachbarte Seiten, vermeidet kleine Restblöcke und ordnet Antworten über geprüfte Seiten- und Blasen-IDs zu. Einzeltests und gespeicherter Fortschritt bleiben erhalten.
 
 - Seitentests lassen sich in der Warteschlange direkt mit kompakter Seitenwahl und Schrittauswahl starten. Der Dialog aus dem Kontextmenü öffnet sich beim Mauszeiger und passt sich seinem Inhalt an.

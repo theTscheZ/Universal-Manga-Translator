@@ -116,7 +116,7 @@ def load_page(path, identifier, number):
     return _assemble_page(path, identifier, job, options, number, original)
 
 
-def first_page(path, identifier):
+def first_page(path, identifier, preferred=None):
     """Enumerate and decode from one source handle, then publish the first pair."""
     job, options = _snapshot(path, identifier)
     source = original_location(job, options)
@@ -127,7 +127,7 @@ def first_page(path, identifier):
         numbers = tuple(n for n in range(1, len(pages) + 1) if scope is None or n in scope)
         if not numbers:
             raise ValueError("Dieses Kapitel enthält keine verfügbaren Originalseiten.")
-        number = numbers[0]
+        number = preferred if preferred in numbers else numbers[0]
         original = pages[number - 1][1]()
     return numbers, _assemble_page(path, identifier, job, options, number, original)
 
@@ -257,7 +257,7 @@ class ComparisonView(ttk.Frame):
         self.ocr_button.pack(fill="x")
         self.translate_button = ttk.Button(sidebar, text="Weiter: Übersetzen",
                                            command=lambda: self._start_replay("translate"))
-        self.replay_help = SelectableLabel(sidebar, text="OCR aktualisiert nur Text und Rahmen, nicht das deutsche Bild.",
+        self.replay_help = SelectableLabel(sidebar, text="Neu starten ersetzt die Ergebnisse ab dem gewählten Schritt in diesem Auftrag.",
                                           style="Muted.TLabel", wraplength=205)
         self.replay_help.pack(anchor="w", pady=(5, 0))
         SelectableLabel(self, textvariable=self.notice, style="Muted.TLabel", wraplength=700).grid(
@@ -282,7 +282,7 @@ class ComparisonView(ttk.Frame):
         widget.insert("1.0", value)
         widget.configure(state="disabled")
 
-    def open(self, identifier, caption, *, passthrough=False):
+    def open(self, identifier, caption, *, passthrough=False, preferred=None):
         self.identifier = identifier
         self.replay_pending = None
         self.passthrough = passthrough
@@ -306,7 +306,7 @@ class ComparisonView(ttk.Frame):
             self.picker.set_values(self.numbers)
             self._show_page(page)
 
-        self.task(lambda: first_page(self.database, identifier), ready,
+        self.task(lambda: first_page(self.database, identifier, preferred), ready,
                   lambda error: self._failed(revision, error))
 
     def _failed(self, revision, message):
@@ -406,10 +406,9 @@ class ComparisonView(ttk.Frame):
         elif state in {"failed", "cancelled", "paused", "missing"} or job["archived"]:
             self.replay_failed(job["error"] or f"{label} wurde nicht abgeschlossen. Siehe Warteschlange.")
         else:
-            # Load only the new test checkpoint, after the worker committed it.
-            # OCR alone therefore reveals fresh outlines without wearing a stale German image.
+            # Reload the page the user selected after the worker committed it.
             caption = (job["options"].get("catalog") or {}).get("chapter") or self.chapter.get()
-            self.open(test, caption, passthrough=self.passthrough)
+            self.open(test, caption, passthrough=self.passthrough, preferred=number)
 
     def _start_replay(self, action):
         if (self.replay_pending is None and not self.busy and self.page is not None

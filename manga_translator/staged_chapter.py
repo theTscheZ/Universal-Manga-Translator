@@ -1,7 +1,6 @@
 """Resumable download, OCR, translation, typesetting and export."""
 
 import json
-import shutil
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -13,7 +12,7 @@ from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_
 from .context import ChapterContext, ContextualTranslator, InvalidPageBatch
 from .exports import chapter_filename, published_pdf
 from .providers import PROVIDERS
-from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage, replay_next_stage, replay_scope
+from .workflow import STAGES, STAGE_LABELS, cleanup_workspace, first_stage, next_stage, replay_next_stage, replay_scope
 
 
 BATCH_SIZES = (5, 4, 3, 2, 1)
@@ -261,7 +260,7 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
             if row["number"] not in scope:
                 (page_directory / f"{row['number']:04d}.png").unlink(missing_ok=True)
     if queue.publish(identifier, stage_directory, output, report, settings):
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup_workspace(work)
         print(f"PDF: {output / pdf}", flush=True)
 
 
@@ -276,11 +275,19 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
     started = perf_counter()
     step = None
     try:
+        if request := settings.get("restart_request"):
+            from .restart import prepare_restart
+            step = request["step"]
+            if (settings := prepare_restart(queue, job, settings)) is None:
+                return
+            work = work_directory(job)
+            directory = work / "result"
+            page_directory = (directory if settings.get("keep_pages", True) else work) / "pages"
         if output.exists():
             if published_pdf(output) and (output / "report.json").is_file():
                 report = json.loads((output / "report.json").read_text(encoding="utf-8"))
                 if report.get("job_token") == job["token"] and queue.publish(identifier, None, output, report, settings):
-                    shutil.rmtree(work, ignore_errors=True)
+                    cleanup_workspace(work)
                     return
             raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
         plan = queue.workflow(identifier)

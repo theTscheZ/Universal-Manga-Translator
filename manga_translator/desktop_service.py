@@ -15,7 +15,8 @@ from .exports import chapter_filename, local_metadata, published_pdf, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
 from .replay import create_test
-from .workflow import STAGES, first_stage, replay_next_stage, replay_scope, work_directory
+from .workflow import (STAGES, first_stage, output_reserved, replay_next_stage, replay_scope,
+                       work_directory, workspace_for)
 from .render import plain_text
 
 
@@ -194,6 +195,10 @@ class DesktopService:
     def replay_stage(self, identifier, step, pages):
         return create_test(self.queue, identifier, step, pages, self._options(self.settings(), False))
 
+    def restart_stage(self, identifier, step, pages):
+        from .restart import request_restart
+        return request_restart(self.queue, identifier, step, pages, self._options(self.settings(), False))
+
     def chapter_text(self, identifier, *, details=False):
         with Queue(self.queue) as queue:
             drafts = queue.drafts(identifier)
@@ -261,15 +266,15 @@ class DesktopService:
     def _output_path(base, reserved):
         path = base
         index = 2
-        while str(path) in reserved or path.exists():
+        while (str(path) in reserved or path.exists() or path.is_symlink()
+               or workspace_for(path).exists() or workspace_for(path).is_symlink()):
             path = base.with_name(f"{base.name} ({index})")
             index += 1
         return path
 
     @staticmethod
     def _reserved(rows):
-        return {row["output"] for row in rows
-                if Path(row["output"]).exists() or effective_status(row) != "missing"}
+        return {row["output"] for row in rows if output_reserved(row)}
 
     def add_local(self, path, title, source, sfx, number="", chapter_title=None):
         path = Path(path).resolve(strict=True)
