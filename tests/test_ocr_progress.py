@@ -46,7 +46,8 @@ class OCRProgressTests(TestCase):
         view._task.assert_called_once()
         with patch.object(desktop.ocr_preview, "show") as show:
             view._task.call_args.args[1](("page", "image", {}))
-            show.assert_called_once_with(view.root, "page", "image", {})
+            show.assert_called_once_with(view.root, "page", "image", {},
+                                         assets=desktop.ASSETS, run_task=view._task)
         self.assert_idle(view)
 
     def test_feedback_resets_on_worker_failure(self):

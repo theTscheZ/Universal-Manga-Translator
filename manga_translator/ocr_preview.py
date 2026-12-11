@@ -8,7 +8,7 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-from . import detector, formats, koharu, ocr, page
+from . import baberu, detector, formats, koharu, ocr, page
 
 
 def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False):
@@ -40,7 +40,7 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
     return name, image, result
 
 
-def show(parent, name, image, result):
+def show(parent, name, image, result, *, assets=None, run_task=None):
     window = tk.Toplevel(parent)
     window.title(f"Texterkennung prüfen · {name}")
     width = min(960, parent.winfo_screenwidth() - 70)
@@ -67,6 +67,65 @@ def show(parent, name, image, result):
               justify="left").pack(anchor="w", fill="x")
     regions = ocr_regions
     selected = None
+    baberu_busy = False
+    baberu_hint = tk.StringVar()
+    baberu_results = {}
+    if run_task is not None and assets is not None:
+        actions = ttk.Frame(frame)
+        actions.pack(anchor="w", fill="x", pady=(8, 0))
+        baberu_setup = ttk.Button(actions, text="Baberu einrichten", command=lambda: setup_baberu())
+        baberu_setup.pack(side="left")
+        baberu_read = ttk.Button(actions, text="Rahmen mit Baberu lesen", command=lambda: compare_baberu())
+        baberu_read.pack(side="left", padx=(8, 0))
+        ttk.Label(frame, textvariable=baberu_hint, wraplength=max(200, width - 45),
+                  justify="left").pack(anchor="w", fill="x")
+
+    def selection_key():
+        return (layer.get(), selected) if selected is not None else None
+
+    def refresh_baberu(message=None):
+        if run_task is None or assets is None:
+            return
+        present = baberu.installed(assets)
+        baberu_setup.configure(state="disabled" if baberu_busy else "normal")
+        baberu_read.configure(state="normal" if not baberu_busy and present and selected is not None else "disabled")
+        if message is not None:
+            baberu_hint.set(message)
+        elif not baberu_busy:
+            baberu_hint.set(baberu_results.get(selection_key()) or
+                            ("Baberu ist lokal verfügbar." if present else "Baberu optional einrichten (122 MB)."))
+
+    def setup_baberu():
+        nonlocal baberu_busy
+        if baberu_busy:
+            return
+        baberu_busy = True
+        refresh_baberu("Baberu wird eingerichtet (122 MB Modell) …")
+        run_task(lambda: baberu.install(assets, lambda _: None),
+                 lambda _: done_baberu(message="Baberu eingerichtet. Wähle einen Rahmen."),
+                 lambda error: done_baberu(message=f"Baberu konnte nicht eingerichtet werden: {error}"))
+
+    def done_baberu(message=None, key=None, value=None):
+        nonlocal baberu_busy
+        if not window.winfo_exists():
+            return
+        baberu_busy = False
+        if key is not None and value is not None:
+            baberu_results[key] = "Baberu: " + (" ".join(value.split()) if value else "(kein Text gelesen)")
+        refresh_baberu(message)
+
+    def compare_baberu():
+        nonlocal baberu_busy
+        if baberu_busy or selected is None:
+            return
+        key = selection_key()
+        region = regions[selected]
+        box = tuple(region["box"])
+        baberu_busy = True
+        refresh_baberu(f"Baberu liest Rahmen {selected + 1} lokal …")
+        run_task(lambda: baberu.read_box(image, box, assets),
+                 lambda value: done_baberu(key=key, value=value),
+                 lambda error: done_baberu(message=f"Baberu konnte den Rahmen nicht lesen: {error}"))
 
     def switch():
         nonlocal regions, selected
@@ -85,6 +144,7 @@ def show(parent, name, image, result):
                         f"Gelb: {len(regions) - green} unsicher oder übersprungen")
         details.set("Klick auf einen Rahmen für Details. Mehrfachklick wechselt bei Überlappungen."
                     if regions else "In dieser Ebene sind keine Rahmen sichtbar.")
+        refresh_baberu()
         draw()
 
     def draw(_event=None):
@@ -136,6 +196,7 @@ def show(parent, name, image, result):
             confidence = f" · Konfidenz {region['confidence']:g}" if "confidence" in region else ""
             details.set(f"Region {index + 1} · {reason}{confidence}\n"
                         f"{region.get('original') or '(kein Text gelesen)'}")
+        refresh_baberu()
         draw()
 
     canvas.bind("<Configure>", draw)

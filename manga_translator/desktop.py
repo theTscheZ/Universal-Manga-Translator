@@ -527,7 +527,7 @@ class Desktop:
         def finished(result):
             self._set_ocr_preview_busy(False)
             self.status.set("OCR-Vorschau fertig.")
-            ocr_preview.show(self.root, *result)
+            ocr_preview.show(self.root, *result, assets=ASSETS, run_task=self._task)
 
         def failed(message):
             self._set_ocr_preview_busy(False)

@@ -101,6 +101,8 @@ Die Texterkennung läuft vor der Übersetzung. Qwen kann erkannte Dialoge flüss
 
 Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für zusätzliche Textbereiche wähle unter **Einstellungen → Zusatzdetektor** den Comic-Textdetektor und klicke **Detektor einrichten**. Es lädt rund 95 MB. Der Detektor schlägt unter anderem freistehenden Text auf hellem, einheitlichem Hintergrund vor. Bereiche mit unsicherem Hintergrund bleiben geschützt. In der CLI kann das installierte Modell mit `--comic-detector` ausgewählt werden.
 
+In der Vorschau kannst du zusätzlich **Baberu einrichten** und einen Rahmen mit **Rahmen mit Baberu lesen** prüfen. Das funktioniert auch mit orangefarbenen Detektor-Vorschlägen. Das Ergebnis ist ein lokaler Vergleich und ersetzt weder den vorhandenen OCR-Text noch die Übersetzung.
+
 ## Kapitelkontext und Glossar
 
 In der Oberfläche öffnest du **Manga-Kontext** beim ausgewählten MangaDex-Titel oder im **Dateiimport**. Dort kannst du Begriffe im Format `Original = Deutsch` festlegen und Wiki-Links oder eigene Notizen hinterlegen. Weise jeder Notiz das früheste spoilerfreie Kapitel zu. Neue Aufträge des Mangas übernehmen diese Daten. Nutze bei lokalen Importen denselben Manga-Titel und gib eine Kapitelnummer an, damit frühere Kapitel und Notizen zugeordnet werden.

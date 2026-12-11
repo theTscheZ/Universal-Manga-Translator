@@ -1,5 +1,7 @@
 # Recherche und CPU-Benchmark
 
+Die OCR-Vorschau bietet [Baberu OCR v1.2](https://huggingface.co/genshiai-daichi/baberu-ocr) als lokalen Vergleich auf ausgewählten Ausschnitten. Die Apache-2.0-Modelldateien werden aus Revision `b986843` separat geladen und geprüft. Die Trainingsdaten stammen unter anderem aus Manga109-s; sie werden nicht mitgeliefert.
+
 ## Koharu Layout HighRes
 
 - [Original](https://huggingface.co/mayocream/koharu-layout-highres), Mayo Takanashi, Apache 2.0. [ONNX-Export mit Lizenz und NOTICE](https://huggingface.co/erdeneetemp/koharu-layout-highres-onnx), unveränderte Gewichte der Originalrevision `68077eb`, SHA-256 im Installer festgelegt. Keine Modellgewichte oder Trainingsbilder im Repository.
