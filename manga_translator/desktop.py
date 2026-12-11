@@ -346,6 +346,8 @@ class Desktop:
         self.process_selection = ttk.Button(actions, text="Auswahl verarbeiten", style="Accent.TButton",
                                             command=self._enqueue_online)
         self.process_selection.pack(side="right")
+        ttk.Button(actions, text="Neu verarbeiten", command=lambda: self._enqueue_online(fresh=True)).pack(
+            side="right", padx=(0, 6))
         ttk.Button(actions, text="Nur herunterladen", command=lambda: self._enqueue_online(True)).pack(
             side="right", padx=(0, 6))
         wrapped.pack(fill="both", expand=True)
@@ -469,8 +471,8 @@ class Desktop:
                 if selected == "Alle Sprachen" or LANGUAGES.get(chapter.language, chapter.language) == selected]
 
     def _show_chapters(self):
-        states = {job["options"].get("remote", {}).get("chapter"): job["status"]
-                  for job in self.jobs.values()}
+        states = {job["options"].get("remote", {}).get("chapter"): job["catalog_status"]
+                  for job in self.jobs.values() if job.get("catalog_status")}
         _set_rows(self.chapter_tree, [(chapter.id, (chapter.label, chapter.volume or "–",
                                                    LANGUAGES.get(chapter.language, chapter.language),
                                                    chapter.pages if not chapter.external else "–",
@@ -484,10 +486,10 @@ class Desktop:
             if mode == "range":
                 chapters = chapter_range(chapters, self.from_chapter.get().strip(), self.to_chapter.get().strip())
             known = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
-                     if job["status"] not in {"cancelled", "missing"}}
+                     if job.get("catalog_status") not in {None, "cancelled", "missing"}}
             known_labels = {job["options"].get("catalog", {}).get("chapter_number") for job in self.jobs.values()
                             if self.manga and job["options"].get("catalog", {}).get("manga_id") == self.manga.id
-                            and job["status"] not in {"cancelled", "missing"}}
+                            and job.get("catalog_status") not in {None, "cancelled", "missing"}}
             preferred = self.preferences["preferred_language"]
             grouped = {}
             for chapter in chapters:
@@ -506,25 +508,36 @@ class Desktop:
         except ValueError as error:
             self._error(str(error))
 
-    def _enqueue_online(self, download_only=False):
+    def _enqueue_online(self, download_only=False, *, fresh=False):
         selection = set(self.chapter_tree.selection())
         if not selection or not self.manga:
             self.status.set("Wähle zuerst ein Kapitel aus.")
             return
+        if fresh and not messagebox.askyesno(
+            "Kapitel neu verarbeiten",
+            "Ausgewählte Kapitel neu herunterladen und bis zum PDF verarbeiten? "
+            "Texterkennung und Übersetzung starten ohne alte Ergebnisse. "
+            "Vorhandene Dateien bleiben erhalten.",
+            parent=self.root,
+        ):
+            return
         try:
             chapters = [chapter for chapter in self.chapters if chapter.id in selection]
             ids, skipped = self.service.add_online(self.manga, chapters, self.remote_sfx.get(),
-                                                   download_only=download_only)
+                                                   download_only=download_only, fresh=fresh)
             completed = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
                          if job["status"] in FINISHED}
             repeat = [chapter for chapter in chapters if chapter.id in completed]
-            if not download_only and not ids and repeat and messagebox.askyesno(
+            if not fresh and not download_only and not ids and repeat and messagebox.askyesno(
                 "Kapitel erneut übersetzen",
                 "Für diese Auswahl gibt es bereits fertige PDFs. Erneut mit den aktuellen Einstellungen verarbeiten? "
                 "Die vorhandenen PDFs bleiben erhalten.", parent=self.root,
             ):
                 ids, skipped = self.service.add_online(self.manga, repeat, self.remote_sfx.get(), retranslate=True)
-            self.status.set(f"{len(ids)} Kapitel eingereiht" + (f" · {len(skipped)} übersprungen" if skipped else ""))
+            skipped_text = f" · {len(skipped)} übersprungen" if skipped else ""
+            if fresh and skipped:
+                skipped_text += " (bereits aktiv oder nicht verfügbar)"
+            self.status.set(f"{len(ids)} Kapitel eingereiht{skipped_text}")
             if ids:
                 self._start_staged(ids)
                 self.show("Warteschlange")
@@ -854,7 +867,8 @@ class Desktop:
         SelectableLabel(form, text="Seiten, z. B. 2, 4–6 oder 8– (leer = alle)").pack(anchor="w")
         ttk.Entry(form, textvariable=pages, width=25).pack(anchor="w", pady=(3, 10))
         SelectableLabel(form, text=f"Übersetzung verwendet das gespeicherte Modell: {model}. "
-                        "Für den Test wird eine Kopie angelegt; Original und vorhandene PDFs bleiben gleich.",
+                        "Die Kopie übernimmt nur die nötigen Vorarbeiten für den gewählten Schritt. "
+                        "Für neue Texterkennung „Texterkennung“ wählen. Vorhandene PDFs bleiben gleich.",
                         style="Muted.TLabel", wraplength=440).pack(anchor="w", pady=(0, 10))
 
         def start():

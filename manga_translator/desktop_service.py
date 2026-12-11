@@ -10,12 +10,12 @@ from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import chatgpt, models
-from .exports import chapter_filename, local_metadata, safe_name
+from . import chatgpt, formats, models
+from .exports import chapter_filename, local_metadata, published_pdf, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
 from .replay import create_test
-from .workflow import STAGES, first_stage, replay_next_stage, replay_scope
+from .workflow import STAGES, first_stage, replay_next_stage, replay_scope, work_directory
 from .render import plain_text
 
 
@@ -26,6 +26,29 @@ PHASES = {"download": "Lade Mangaseiten", "ocr": "Texterkennung", "translate": "
           "import": "Lese Original", "copy": "Übernehme Original",
           "export": "PDF-Export"}
 FINISHED = {"completed", "completed_with_warnings"}
+
+
+def catalog_status(job, status, options):
+    """The discovery list reflects active work or actual on-disk chapter files."""
+    if not options.get("remote"):
+        return None
+    if status in {"queued", "running"} | FINISHED:
+        return status
+    output = Path(job["output"])
+    work = work_directory(job)
+    if status != "missing" and published_pdf(output):
+        return status
+    # A report, database checkpoint, empty folder, or download manifest alone
+    # is not a downloaded chapter. Search both staged and legacy layouts.
+    for root in (output, work / "result", work):
+        for name in ("Originalseiten", "original", "pages"):
+            try:
+                if any(file.suffix.casefold() in formats.IMAGE_TYPES and file.is_file()
+                       for file in (root / name).iterdir()):
+                    return status
+            except OSError:
+                continue
+    return None
 
 
 def text_stage_status(region, rendered, german):
@@ -136,7 +159,8 @@ class DesktopService:
                                 "errors": sum(bool(item["error"]) for item in picked)}
                 else:
                     progress = queue.progress(row["id"])
-                jobs.append(dict(row, status=status, options=options, next_stage=stage,
+                jobs.append(dict(row, status=status, catalog_status=catalog_status(row, status, options),
+                                 options=options, next_stage=stage,
                                  activity=queue.activity(row["id"]), progress=progress))
             return jobs
 
@@ -243,7 +267,7 @@ class DesktopService:
             output = self._output_path(library / name, self._reserved(queue.list()))
             return queue.add(path, output, settings)
 
-    def add_online(self, manga, chapters, sfx, retranslate=False, download_only=False):
+    def add_online(self, manga, chapters, sfx, retranslate=False, download_only=False, *, fresh=False):
         preferences = self.settings()
         options = self._options(preferences, sfx)
         library = Path(preferences["library"])
@@ -253,15 +277,17 @@ class DesktopService:
             reserved = self._reserved(jobs)
             known = {}
             for job in jobs:
-                key = (json.loads(job["settings"]).get("remote") or {}).get("chapter")
-                if key:
-                    known.setdefault(key, set()).add(effective_status(job))
+                options_for_job = json.loads(job["settings"])
+                key = (options_for_job.get("remote") or {}).get("chapter")
+                if key and (status := catalog_status(job, effective_status(job), options_for_job)):
+                    known.setdefault(key, set()).add(status)
             profile = queue.series_profile(manga.id)
             for chapter in chapters:
                 previous = known.get(chapter.id, set())
-                busy = previous - FINISHED - {"missing", "cancelled"}
+                busy = (previous & {"queued", "running"} if fresh else
+                        previous - FINISHED - {"missing", "cancelled"})
                 if (not selectable(chapter, preferences["keep_german"]) or busy
-                        or (previous & FINISHED and not retranslate)):
+                        or (previous & FINISHED and not (retranslate or fresh))):
                     skipped.append(chapter.label)
                     continue
                 volume = f"Band {safe_name(chapter.volume, 20)}" if chapter.volume else "Ohne Band"
@@ -279,7 +305,7 @@ class DesktopService:
                                         "volume": chapter.volume, "chapter_title": chapter.title,
                                         "language": chapter.language, "cover": manga.cover}}
                 identifier = queue.add(f"https://mangadex.org/chapter/{chapter.id}", output, settings,
-                                       stage_mode="manual" if download_only else None)
+                                       stage_mode="manual" if download_only else "full" if fresh else None)
                 ids.append(identifier)
                 reserved.add(str(output))
                 known.setdefault(chapter.id, set()).add("queued")
