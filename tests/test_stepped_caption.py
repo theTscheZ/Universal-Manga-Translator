@@ -43,3 +43,28 @@ class SteppedCaptionTests(TestCase):
         self.assertLessEqual(first_y, 66)
         self.assertLess(lines[-1][1], 82)
         self.assertTrue(np.array_equal(rgb[self.mask == 0], original[self.mask == 0]))
+
+    def test_long_caption_without_dictionary_uses_both_lobes_not_only_join(self):
+        # A long second word cannot fill the upper lobe without a dictionary,
+        # but that is no reason to squeeze the whole caption into its middle.
+        gray = np.where(self.mask > 0, 255, 25).astype(np.uint8)
+        gray[85:93, 26:80] = 0
+        rgb = np.repeat(gray[:, :, None], 3, axis=2)
+        original = rgb.copy()
+        region = ocr.Region((0, 0, 160, 204), self.mask)
+        reading = ocr.Reading("en", "Original", 0.0, [(26, 85, 54, 8)], False)
+        text = "ein freundlicher, junger, junger Mann, der äußerst gutaussehend,"
+        with (patch.object(render, "_word_breaks", return_value=()),
+              patch.object(render, "_draw_lines", wraps=render._draw_lines) as draw):
+            self.assertEqual(render.replace(rgb, gray, region, reading, text, FONTS)[0], "übersetzt")
+        lines = draw.call_args.args[1]
+        first_runs, first_x, first_y = lines[0]
+        self.assertEqual(first_runs[0][0], "ein")
+        self.assertGreater(first_x, 82)
+        self.assertLess(first_y, 62)
+        last_runs, last_x, last_y = lines[-1]
+        self.assertIn("gutaussehend,", last_runs[0][0])
+        self.assertLess(last_x, 82)
+        self.assertGreater(last_y, 133)
+        self.assertEqual(" ".join("".join(run[0] for run in runs) for runs, _, _ in lines), text)
+        self.assertTrue(np.array_equal(rgb[self.mask == 0], original[self.mask == 0]))

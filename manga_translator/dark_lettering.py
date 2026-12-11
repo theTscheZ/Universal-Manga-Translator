@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import render
+from . import halo_lettering, render
 from .outlined_text import _kernel, read
 
 
@@ -17,9 +17,36 @@ class Candidate:
     erase: np.ndarray
     safe: np.ndarray
     glyph_height: int
+    light_halo: bool = False
 
 
 def candidate_from_box(rgb, box):
+    if candidate := _plain_candidate(rgb, box):
+        return candidate
+    x, y, w, h = map(int, box)
+    if x < 0 or y < 0 or x + w > rgb.shape[1] or y + h > rgb.shape[0] or min(w, h) < 38:
+        return None
+    local = rgb[y:y+h, x:x+w]
+    if np.mean(np.ptp(local, axis=2) > 24) > .12:
+        return None
+    gray = cv2.cvtColor(local, cv2.COLOR_RGB2GRAY)
+    if (result := halo_lettering.detect(gray)) is None:
+        return None
+    ink, other, size, _ = result
+    border = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), dtype=np.uint8)) > 0
+    erase = ink | (border & (gray < 234) & ~other)
+    # Allow letters over original white knockout, but never over a dark
+    # component from the drawing. The halo itself remains in the source.
+    area = np.zeros_like(gray)
+    points = cv2.findNonZero(cv2.dilate(ink.astype(np.uint8), _kernel(max(3, size//2))))
+    cv2.fillConvexPoly(area, cv2.convexHull(points), 255)
+    safe = (area > 0) & ~(cv2.dilate(other.astype(np.uint8), _kernel(1)) > 0)
+    safe[:2] = safe[-2:] = safe[:, :2] = safe[:, -2:] = False
+    ocr = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
+    return Candidate((x, y, w, h), ocr, erase, safe.astype(np.uint8) * 255, size, True)
+
+
+def _plain_candidate(rgb, box):
     """Validate a detector proposal locally, dropping rays and unaligned components."""
     x, y, w, h = map(int, box)
     if x < 0 or y < 0 or min(w, h) < 24 or x + w > rgb.shape[1] or y + h > rgb.shape[0]:
@@ -36,7 +63,7 @@ def candidate_from_box(rgb, box):
         cx, cy = centers[index]
         if (height >= 6 and height <= min(44, max(10, h * .30)) and 2 <= width <= height * 2.45
                 and area >= height and .30 <= area / (width * height) <= .74
-                and left > 1 and top > 1 and left + width < w-1 and top + height < h-1):
+                and left >= 1 and top > 1 and left + width < w-1 and top + height < h-1):
             letters.append((index, left, top, width, height, cx, cy))
     if not 9 <= len(letters) <= 460:
         return None
@@ -114,6 +141,7 @@ def candidate_from_box(rgb, box):
     other = (labels != 0) & ~ink
     antialias = np.ones((3, 3), dtype=np.uint8) if compact else _kernel(1)
     fringe = (cv2.dilate(ink.astype(np.uint8), antialias) > 0) & (gray < 235) & ~other
+    fringe[0] = fringe[-1] = fringe[:, 0] = fringe[:, -1] = False
     erase = ink | fringe
     # An unlabeled soft antialias pixel can be included next to a selected
     # letter, but an independent mark is never erased.
@@ -136,8 +164,13 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:
-        restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
-        source[candidate.erase] = restored[candidate.erase]
+        if candidate.light_halo:
+            # The original letter is already printed on a deliberate white
+            # knockout. Restore that underlying white, not the artwork behind it.
+            source[candidate.erase] = 248
+        else:
+            restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
+            source[candidate.erase] = restored[candidate.erase]
         glyphs = Image.new("L", (w, h))
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs).astype(np.float32) / 255

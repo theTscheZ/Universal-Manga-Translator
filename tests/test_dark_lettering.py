@@ -56,14 +56,21 @@ class DarkLetteringTests(TestCase):
         draw.text((57, 68), "CLOSER...!!", fill="black", font=font)
         for i in range(6):
             draw.line(((140, 49 + i * 6), (135, 44 + i * 6)), fill="black", width=1)
-        rgb = np.array(image)
-        before = rgb.copy()
-        candidate = dark_lettering.candidate_from_box(rgb, (33, 49, 106, 39))
-        self.assertIsNotNone(candidate)
-        self.assertFalse(candidate.erase[:, -6:].any())
-        self.assertEqual(dark_lettering.replace(rgb, candidate, "Ein Sturm?!", ASSETS / "fonts")[0],
-                         "übersetzt")
-        np.testing.assert_array_equal(rgb[:, 134:], before[:, 134:])
+        before = np.array(image)
+        # Different ONNX builds may move the crop by one pixel. In the tight
+        # version, the first letter still has a single clear background column.
+        glyph_start = int(np.where(before[54:69, :130, 0] < 118)[1].min())
+        for start in (33, glyph_start - 1):
+            with self.subTest(start=start):
+                rgb = before.copy()
+                candidate = dark_lettering.candidate_from_box(rgb, (start, 49, 139 - start, 39))
+                self.assertIsNotNone(candidate)
+                self.assertFalse(candidate.erase[:, -6:].any())
+                self.assertFalse(candidate.erase[:, 0].any())
+                self.assertEqual(dark_lettering.replace(rgb, candidate, "Ein Sturm?!", ASSETS / "fonts")[0],
+                                 "übersetzt")
+                np.testing.assert_array_equal(rgb[:, 134:], before[:, 134:])
+                np.testing.assert_array_equal(rgb[:, start], before[:, start])
 
     def test_does_not_accept_an_arbitrary_two_line_subset_in_a_tall_box(self):
         rgb, _ = self.fixture()

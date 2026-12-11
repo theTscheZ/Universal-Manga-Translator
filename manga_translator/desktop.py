@@ -902,15 +902,22 @@ class Desktop:
             if not pages:
                 self.status.set("Noch kein erkannter Text gespeichert.")
                 return
-            number = (simpledialog.askinteger("OCR / Übersetzung", f"Welche Seite anzeigen? (1–{len(pages)})",
-                                              minvalue=1, maxvalue=len(pages), initialvalue=1, parent=self.root)
-                      if len(pages) > 1 else 1)
-            if number is not None:
-                title, lines = pages[number - 1]
-                paragraph = "\n\n".join(f"{i}. {source}" + (f"\nDE: {german}" if german else "")
-                                          for i, (source, german) in enumerate(lines, 1))
-                show_message(self.root, title, paragraph)
-        self._task(lambda: self.service.chapter_text(job["id"]), display)
+            numbers = {number: (name, lines) for number, name, lines in pages}
+            number = next(iter(numbers))
+            if len(numbers) > 1:
+                number = simpledialog.askinteger("Textstatus", "Welche Originalseite anzeigen?",
+                                                 minvalue=min(numbers), maxvalue=max(numbers),
+                                                 initialvalue=number, parent=self.root)
+            if number is None:
+                return
+            if number not in numbers:
+                self.status.set(f"Seite {number} ist nicht in dieser Auswahl oder hat keinen gespeicherten Text.")
+                return
+            title, lines = numbers[number]
+            paragraph = "\n\n".join(f"{i}. {status}\n{source}" + (f"\nDE: {german}" if german else "")
+                                      for i, (source, german, status) in enumerate(lines, 1))
+            show_message(self.root, f"Seite {number} · {title}", paragraph)
+        self._task(lambda: self.service.chapter_text(job["id"], details=True), display)
 
     def _queue_detail(self):
         selected = self._selected_queue_jobs()

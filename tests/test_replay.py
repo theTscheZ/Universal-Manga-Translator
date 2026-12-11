@@ -175,6 +175,22 @@ class ReplayTests(TestCase):
         with Queue(self.service.queue) as queue:
             self.assertEqual([tuple(row) for row in queue.memories(original["options"]["series"], 2)], memory)
 
+    def test_render_reuses_matching_german_from_legacy_page_report(self):
+        identifier = self.service.add_local(self.source, "Example", "en", False)
+        original = self.run_job(identifier)
+        pdf = published_pdf(Path(original["output"]))
+        before = pdf.read_bytes()
+        with Queue(self.service.queue) as queue, queue.db:
+            queue.db.execute("DELETE FROM translated_pages WHERE job=?", (identifier,))
+        copy = self.service.replay_stage(identifier, "render", "2")
+        with patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("Unexpected translation")):
+            job = self.run_job(copy)
+        self.assertEqual((job["status"], job["next_stage"]), ("waiting", "export"))
+        output = rendered_directory(job, job["options"])
+        self.assertTrue((output / "0002.png").is_file())
+        self.assertFalse((output / "0001.png").exists())
+        self.assertEqual(pdf.read_bytes(), before)
+
     def test_rejects_modified_source_when_reusing_old_geometry(self):
         identifier = self.service.add_local(self.source, "Example", "en", False)
         original = self.run_job(identifier)

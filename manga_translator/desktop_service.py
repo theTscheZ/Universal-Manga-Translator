@@ -28,6 +28,29 @@ PHASES = {"download": "Lade Mangaseiten", "ocr": "Texterkennung", "translate": "
 FINISHED = {"completed", "completed_with_warnings"}
 
 
+def text_stage_status(region, rendered, german):
+    status = rendered.get("status", region.get("status"))
+    if status == "übersetzt":
+        return "Im Bild eingesetzt"
+    if status == "soundeffekt":
+        return "Soundeffekt beibehalten"
+    if "[unleserlich]" == german.strip().casefold():
+        return "Nicht eingesetzt: Modell konnte den Text nicht lesen"
+    reasons = {"text_passt_nicht": "Text passt nicht lesbar in die Region",
+               "tinte_am_rand": "Text und Zeichnung am Rand nicht sicher trennbar",
+               "keine_tintenmaske": "keine sichere Buchstabenmaske",
+               "kein_sicherer_hintergrund": "Hintergrund nicht sicher rekonstruierbar",
+               "übersetzung_unplausibel": "Übersetzung nicht plausibel",
+               "übersetzung_leer": "keine nutzbare Übersetzung"}
+    if status in reasons:
+        return f"Nicht eingesetzt: {reasons[status]}"
+    if status == "offen":
+        return "Übersetzt · noch nicht im Bild" if german else "Erkannt · noch nicht übersetzt"
+    if region.get("position_warning"):
+        return "Erkannt · nicht übersetzt: sichere Buchstabenpositionen fehlen"
+    return "Nicht übernommen: " + (region.get("reason") or "Lesung unsicher")
+
+
 def chapter_range(chapters, first, last):
     left, right = chapter_number(first), chapter_number(last)
     if (first and left is None) or (last and right is None) or (left is not None and right is not None and left > right):
@@ -124,14 +147,15 @@ class DesktopService:
     def replay_stage(self, identifier, step, pages):
         return create_test(self.queue, identifier, step, pages, self._options(self.settings(), False))
 
-    def chapter_text(self, identifier):
+    def chapter_text(self, identifier, *, details=False):
         with Queue(self.queue) as queue:
             drafts = queue.drafts(identifier)
             pages = []
+            scope = replay_scope(json.loads(queue.get(identifier)["settings"])) if details else None
             for item in queue.pages(identifier):
-                if not item["analysis"]:
-                    continue
                 number = item["number"]
+                if not item["analysis"] or (scope is not None and number not in scope):
+                    continue
                 draft = drafts.get(number, {})
                 analysis = json.loads(item["analysis"])
                 final = json.loads(item["result"])["regions"] if item["result"] else []
@@ -142,11 +166,14 @@ class DesktopService:
                     original = region.get("original")
                     if not original:
                         continue
-                    if not german and index < len(final):
-                        german = final[index].get("german", "")
-                    lines.append((original, plain_text(german)))
+                    rendered = final[index] if index < len(final) else {}
+                    german = plain_text(rendered.get("formatted_german") or rendered.get("german") or german or "")
+                    if details:
+                        lines.append((original, german, text_stage_status(region, rendered, german)))
+                    else:
+                        lines.append((original, german))
                 if lines:
-                    pages.append((item["name"], lines))
+                    pages.append((number, item["name"], lines) if details else (item["name"], lines))
             return pages
 
     def archive_history(self, identifiers, archive):

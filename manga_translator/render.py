@@ -217,6 +217,13 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, top_right=False
     occupied_rows = np.flatnonzero(np.any(safe_region, axis=1)) if top_right else ()
     if top_right and not len(occupied_rows):
         return None
+    lower_start = None
+    if top_right and len(words) >= 6:
+        normal_right = int(np.flatnonzero(safe_region[occupied_rows[len(occupied_rows) // 5]])[-1])
+        for row in occupied_rows[len(occupied_rows) // 2:]:
+            if np.flatnonzero(safe_region[row])[-1] < normal_right - width * .15:
+                lower_start = int(row)
+                break
     whole_words = ((),) * len(words)
     hyphenated = None
     end = (len(words), 0)
@@ -255,6 +262,7 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, top_right=False
 
         # Prefer natural word spacing at the same size, but allow dictionary
         # breaks before shrinking text. Only load the dictionary when it helps.
+        stepped_best = None
         for split_words in (False, True):
             if split_words and hyphenated is None:
                 hyphenated = tuple(_word_breaks(word) for word, _ in words)
@@ -277,13 +285,54 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, top_right=False
                     options.append((extent, runs, after, with_hyphen))
                 return options
 
+            if top_right:
+                # The narrow upper lobe may fit the first word but not the
+                # next. Allow a gap at the step rather than centering all
+                # words in the overlap. Longer passages also use the lower
+                # lobe, instead of squeezing the final words into the join.
+                start = int(occupied_rows[0]) + ascent + top_offset
+                baselines = tuple(range(start, int(occupied_rows[-1]) + 2 - descent, stride)[:160])
+                if not baselines:
+                    continue
+
+                span_widths = [max(1, np.count_nonzero(safe_region[baseline])) for baseline in baselines]
+
+                @lru_cache(maxsize=None)
+                def flow(row, first):
+                    if row >= len(baselines):
+                        return None
+                    baseline = baselines[row]
+                    best = None
+                    for bounds, runs, after, with_hyphen in visible_lines(first):
+                        if after == end and lower_start is not None and baseline + bounds[1] < lower_start:
+                            continue
+                        x = position(bounds, baseline)
+                        if x is None:
+                            continue
+                        tail = (0., ()) if after == end else flow(row + 1, after)
+                        if tail is None:
+                            continue
+                        line_width = bounds[2] - bounds[0]
+                        # Compact text with a little preference for substantial
+                        # lines; never let raggedness win over the lobe order.
+                        cost = stride ** 2 + max(0, span_widths[row] * .53 - line_width) ** 2 + tail[0]
+                        if with_hyphen:
+                            cost += (size * .9) ** 2
+                        if best is None or cost < best[0]:
+                            best = cost, ((runs, x, baseline), *tail[1])
+                    if first != (0, 0) and (carry := flow(row + 1, first)) is not None:
+                        cost = carry[0] + (stride * 1.5) ** 2
+                        if best is None or cost < best[0]:
+                            best = cost, carry[1]
+                    return best
+
+                fitted = flow(0, (0, 0))
+                if fitted is not None and (stepped_best is None or fitted[0] < stepped_best[0]):
+                    stepped_best = fitted
+                continue
+
             for lines in range(1, max_lines + 1):
-                if top_right:
-                    start = int(occupied_rows[0]) + ascent + top_offset
-                    if start + (lines - 1) * stride + descent > occupied_rows[-1] + 1:
-                        break
-                else:
-                    start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
+                start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
                 target = target_width / lines
 
                 @lru_cache(maxsize=None)
@@ -316,6 +365,8 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, top_right=False
                 best = fit(0, (0, 0))
                 if best is not None:
                     return best[1]
+        if stepped_best is not None:
+            return stepped_best[1]
     return None
 
 
@@ -390,23 +441,28 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     minimum = min(maximum, max(11, round(original_size * .85)))
     stepped = not region.detected_text and _stepped_caption(region.mask)
 
-    def layout_in(mask):
-        if stepped:
-            # A long indivisible word may need the wider middle band on its
-            # second line. A small drop still starts in the upper-right lobe.
-            for fraction in (0, .10, .17):
-                fitted = _layout(words, mask, paths, maximum, min_size=minimum, top_right=True,
-                                 top_offset=round(mask.shape[0] * fraction))
-                if fitted is not None:
-                    return fitted
-        return _layout(words, mask, paths, maximum, min_size=minimum)
+    def stepped_layout(mask):
+        # If a particular font consumes more ascender space, test a small
+        # start offset before giving up on the upper-right lobe.
+        for fraction in (0, .10):
+            fitted = _layout(words, mask, paths, maximum, min_size=minimum, top_right=True,
+                             top_offset=round(mask.shape[0] * fraction))
+            if fitted is not None:
+                return fitted
+        return None
 
-    layout = layout_in(safe)
+    stepped_margin = cv2.erode(region.mask, np.ones((13, 13), np.uint8),
+                               borderType=cv2.BORDER_CONSTANT, borderValue=0) if stepped and padding > 6 else safe
+    layout = stepped_layout(stepped_margin) if stepped else None
+    if layout is None:
+        layout = _layout(words, safe, paths, maximum, min_size=minimum)
     tighter = layout is None and tight and not region.detected_text
     if tighter:
         narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        layout = layout_in(narrow)
+        layout = stepped_layout(narrow) if stepped else None
+        if layout is None:
+            layout = _layout(words, narrow, paths, maximum, min_size=minimum)
     if layout is None:
         return "text_passt_nicht", style, None
 

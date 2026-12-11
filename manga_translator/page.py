@@ -15,6 +15,8 @@ from . import baberu, baberu_retry, dark_lettering, detector, koharu, ocr, outli
 
 
 def _german_text(text):
+    if re.fullmatch(r"\s*\[\s*(?:unleserlich|illegible|unreadable)\s*\]\s*", text, flags=re.IGNORECASE):
+        return "", False
     text = re.sub(r"&(?:#[xX][0-9a-fA-F]+|#\d+|[A-Za-z][A-Za-z0-9]+);", lambda match: unescape(match[0]), text)
     text = unicodedata.normalize("NFKC", text).replace("−", "-").replace("⁄", "/")
     cleaned = []

@@ -52,6 +52,41 @@ def rendered_directory(job, settings):
     return (work / "result" if settings.get("keep_pages", True) else work) / "pages"
 
 
+def _restore_rendered_draft(row, settings):
+    """Reuse older jobs' German text only if it still matches the saved OCR regions."""
+    if not row or not row["analysis"] or not row["result"]:
+        return None
+    analysis, result = json.loads(row["analysis"]), json.loads(row["result"])
+    original, rendered = analysis.get("regions", ()), result.get("regions", ())
+    if analysis.get("language") != result.get("language") or len(original) != len(rendered):
+        return None
+    texts, learned = [], []
+    for proposal, final in zip(original, rendered, strict=True):
+        if (proposal.get("box"), proposal.get("original")) != (final.get("box"), final.get("original")):
+            return None
+        if proposal.get("status") != "offen":
+            continue
+        status = final.get("status")
+        text = final.get("formatted_german", final.get("german"))
+        if status in {"übersetzung_leer", "übersetzung_unplausibel"}:
+            # Nothing usable was provided on that line; preserve the original.
+            text = ""
+        elif status == "soundeffekt" and not isinstance(text, str):
+            text = proposal.get("original")
+        if not isinstance(text, str):
+            return None
+        texts.append(text)
+        if status == "übersetzt":
+            learned.append({key: final[key] for key in ("status", "original", "german", "sound_effect")
+                            if key in final})
+    transcript = result.get("dialogue_transcript", [])
+    elapsed = (result.get("seconds") or {}).get("translation", 0.0)
+    return {"translations": texts, "transcript": transcript if len(transcript) == len(texts) else [],
+            "timing": elapsed, "tight": bool(settings.get("chatgpt_model") or not settings.get("ollama_model")
+                                            or any(region.get("tight_typesetting") for region in rendered)),
+            "learned": learned}
+
+
 def create_test(queue_path, identifier, step, pages, current):
     if step not in REPLAY_STAGES:
         raise ValueError("Dieser Schritt kann nicht als Seitentest wiederholt werden.")
@@ -81,8 +116,13 @@ def create_test(queue_path, identifier, step, pages, current):
             missing = [n for n in selected if not analyses.get(n) or not analyses[n]["analysis"]]
             if missing:
                 raise ValueError(f"Texterkennung fehlt ab Seite {missing[0]}. Starte zuerst Texterkennung.")
-            if step == "render" and (missing := [n for n in selected if n not in drafts]):
-                raise ValueError(f"Gespeicherte Übersetzung fehlt auf Seite {missing[0]}. Starte zuerst Übersetzen.")
+            if step == "render":
+                for n in selected:
+                    if n not in drafts:
+                        recovered = _restore_rendered_draft(analyses[n], existing)
+                        if recovered is None:
+                            raise ValueError(f"Gespeicherte Übersetzung fehlt auf Seite {n}. Starte zuerst Übersetzen.")
+                        drafts[n] = recovered
 
         # Inherit settings unrelated to this operation; only a translation test
         # deliberately changes the engine to the user's current saved choice.
