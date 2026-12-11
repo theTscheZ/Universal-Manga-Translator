@@ -160,7 +160,19 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
     maximum = max(11, min(38, round(candidate.glyph_height * 1.65)))
     minimum = max(8, round(candidate.glyph_height * .68))
-    layout = render._layout(render._words(text), candidate.safe, (font, font), maximum, min_size=minimum)
+    words = render._words(text)
+    layout = render._layout(words, candidate.safe, (font, font), maximum, min_size=minimum)
+    if layout is None:
+        # Borrow only nearby light pixels inside this independently verified
+        # lettering crop. Leave dark artwork and original-glyph cleanup alone.
+        gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+        clean = (gray >= 225) | candidate.erase
+        protected = (gray < 190) & ~candidate.erase
+        borrowed = (cv2.dilate(candidate.safe, _kernel(2)) > 0) & clean
+        borrowed &= cv2.dilate(protected.astype(np.uint8), _kernel(1)) == 0
+        borrowed[:2] = borrowed[-2:] = borrowed[:, :2] = borrowed[:, -2:] = False
+        allowed = np.where((candidate.safe > 0) | borrowed, 255, 0).astype(np.uint8)
+        layout = render._layout(words, allowed, (font, font), maximum, min_size=min(minimum, 9))
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:

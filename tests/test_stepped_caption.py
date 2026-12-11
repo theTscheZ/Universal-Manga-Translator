@@ -76,14 +76,32 @@ class SteppedCaptionTests(TestCase):
         first_runs, first_x, first_y = lines[0]
         self.assertEqual(first_runs[0][0], "ein")
         self.assertGreater(first_x, 82)
-        self.assertLess(first_y, 62)
+        # Vertically center the blocks in their full overlapping lobes, not
+        # in two artificially short boxes separated by a large empty gutter.
+        self.assertLess(first_y, 83)
         last_runs, last_x, last_y = lines[-1]
         self.assertIn("gutaussehend,", last_runs[0][0])
         self.assertLess(last_x, 82)
         self.assertGreater(last_y, 133)
         upper, lower = self.assert_two_blocks(lines, render._stepped_caption(self.mask))
         self.assertEqual(" ".join(upper + lower), text)
-        self.assertEqual(len({font.size for runs, _, _ in lines for _, _, font in runs}), 1)
+        sizes = {font.size for runs, _, _ in lines for _, _, font in runs}
+        self.assertEqual(len(sizes), 1)
+        self.assertGreaterEqual(next(iter(sizes)), 14)
+        upper_lines = []
+        word_count = 0
+        for line in lines:
+            if word_count == len(upper):
+                break
+            upper_lines.append(line)
+            word_count += sum(len(text.split()) for text, _, _ in line[0])
+        lower_lines = lines[len(upper_lines):]
+        self.assertTrue(render._separate_blocks(upper_lines, lower_lines, gap=3))
+        for group, box in zip((upper_lines, lower_lines), render._stepped_caption(self.mask), strict=True):
+            extents = render._placement_bounds(group)
+            block_center = (extents[0][1] + extents[-1][3]) / 2
+            box_center = (box[1] + box[3]) / 2
+            self.assertLess(abs(block_center - box_center), 8)
         self.assertTrue(np.array_equal(rgb[self.mask == 0], original[self.mask == 0]))
 
     def test_short_caption_is_not_split_into_single_words(self):

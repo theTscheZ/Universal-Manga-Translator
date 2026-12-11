@@ -207,9 +207,9 @@ def _stepped_caption(mask):
             and right_top - left_top >= width * .25 and right_bottom - left_bottom >= width * .25):
         return None
 
-    # The shoulder at the left and the notch at the right delimit the overlap.
-    # Split across its midpoint, then keep each block within its own rectangle.
-    # Neither the seam nor these virtual side boundaries is drawn.
+    # The shoulder and notch reconstruct the two overlapping rectangles.
+    # Let both blocks use their full height. A line can borrow a small
+    # amount of width at the join; the real outline still clips the mask.
     shared = []
     for y in ys:
         xs = np.flatnonzero(mask[y])
@@ -217,23 +217,44 @@ def _stepped_caption(mask):
             shared.append(int(y))
     if len(shared) < height * .12:
         return None
-    seam = round((shared[0] + shared[-1]) / 2)
-    gap = max(3, round(height * .025))
-    inset = max(2, round(width * .025))
-    return ((round(left_top) + inset, int(top), round(right_top) + 1, seam - gap),
-            (round(left_bottom), seam + gap, round(right_bottom) + 1 - inset, int(ys[-1]) + 1))
+    borrow = max(3, round(width * .10))
+    return ((max(0, round(left_top) - borrow), int(top), round(right_top) + 1, shared[-1] + 1),
+            (round(left_bottom), shared[0], min(width, round(right_bottom) + 1 + borrow), int(ys[-1]) + 1))
+
+
+def _placement_bounds(layout):
+    line_boxes = []
+    for runs, x, baseline in layout:
+        boxes = [(left + x + offset, top + baseline, right + x + offset, bottom + baseline)
+                 for text, offset, font in runs
+                 for left, top, right, bottom in (font.getbbox(text, anchor="ls"),)]
+        line_boxes.append((min(box[0] for box in boxes), min(box[1] for box in boxes),
+                           max(box[2] for box in boxes), max(box[3] for box in boxes)))
+    return line_boxes
+
+
+def _separate_blocks(first, second, gap):
+    # The overlap is shared layout space, not part of either printed block.
+    # Avoid collisions, but don't leave an artificial horizontal gutter.
+    one, two = _placement_bounds(first), _placement_bounds(second)
+    return (one[0][1] < two[0][1] and
+            all(r1 + gap <= l2 or r2 + gap <= l1 or b1 + gap <= t2 or b2 + gap <= t1
+                for l1, t1, r1, b1 in one for l2, t2, r2, b2 in two))
 
 
 def _stepped_layout(words, safe, boxes, paths, maximum, minimum):
     if not words or len(words) > 160:
         return None
-    masks = tuple(safe[y0:y1, x0:x1] for x0, y0, x1, y1 in boxes)
+    def text_masks(bounds):
+        return tuple(safe[y0:y1, x0:x1] for x0, y0, x1, y1 in bounds)
+
+    masks = text_masks(boxes)
     if any(not mask.size for mask in masks):
         return None
 
-    def place(group, index, size):
-        if (local := _layout(group, masks[index], paths, size, min_size=size)) is not None:
-            x0, y0, _, _ = boxes[index]
+    def place(group, index, size, bounds=boxes, regions=masks):
+        if (local := _layout(group, regions[index], paths, size, min_size=size)) is not None:
+            x0, y0, _, _ = bounds[index]
             return [(runs, x + x0, baseline + y0) for runs, x, baseline in local]
         return None
 
@@ -257,11 +278,25 @@ def _stepped_layout(words, safe, boxes, paths, maximum, minimum):
 
     min_words = 2 if len(words) >= 4 else 1
     splits = sorted(range(min_words, len(words) - min_words + 1), key=cost)
+    upper, lower = boxes
+    seam = round((upper[3] + lower[1]) / 2)
     for size in range(maximum, minimum - 1, -1):
+        gap = max(3, round(size * .35))
         for split in splits:
             first = place(words[:split], 0, size)
             if first is not None and (second := place(words[split:], 1, size)) is not None:
-                return first + second
+                if _separate_blocks(first, second, gap):
+                    return first + second
+        # If both centered blocks need the same pixels, use the invisible
+        # seam as a fallback instead of letting the blocks overlap.
+        divided = ((*upper[:3], seam - gap // 2),
+                   (lower[0], seam + (gap + 1) // 2, *lower[2:]))
+        trimmed = text_masks(divided)
+        if all(mask.size for mask in trimmed):
+            for split in splits:
+                first = place(words[:split], 0, size, divided, trimmed)
+                if first is not None and (second := place(words[split:], 1, size, divided, trimmed)) is not None:
+                    return first + second
     return None
 
 
@@ -405,8 +440,25 @@ def _small_rim_overlap(raw, safe, words):
     return 0 < outside <= 12 and outside <= .014 * inside
 
 
+def _verified_rim_clip(raw, interior, words):
+    """Allow a little clipping only when the exact OCR boxes mostly remain inside."""
+    confirmed = raw & _exact_word_area(raw.shape, words)
+    outside = np.count_nonzero(confirmed & ~interior)
+    inside = np.count_nonzero(confirmed & interior)
+    if not (inside >= 32 and 0 < outside <= 96 and outside <= .20 * inside):
+        return False
+    for x, y, w, h in words:
+        area = np.s_[max(0, y):y + h, max(0, x):x + w]
+        exact = confirmed[area]
+        # Never erase a word that's essentially outside the usable contour.
+        if np.count_nonzero(exact & ~interior[area]) > .28 * np.count_nonzero(exact):
+            return False
+    return True
+
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
-            dry_run=False, allow_edge_sliver=False):
+            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
@@ -433,28 +485,36 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     minimum = min(maximum, max(11, round(original_size * .85)))
     boxes = None if region.detected_text else _stepped_caption(region.mask)
 
-    def fit(mask):
+    def fit(mask, floor=None):
         if boxes:
             # The two individual boxes are narrower than the joined mask.
             # Let the text give up a little size instead of orphaning a word.
             lobe_minimum = min(maximum, max(11, round(original_size * .78)))
-            return _stepped_layout(words, mask, boxes, paths, maximum, lobe_minimum)
-        return _layout(words, mask, paths, maximum, min_size=minimum)
+            return _stepped_layout(words, mask, boxes, paths, maximum,
+                                   lobe_minimum if floor is None else min(lobe_minimum, floor))
+        return _layout(words, mask, paths, maximum, min_size=minimum if floor is None else min(minimum, floor))
 
     margin = cv2.erode(region.mask, np.ones((13, 13), np.uint8),
                        borderType=cv2.BORDER_CONSTANT, borderValue=0) if boxes and padding > 6 else safe
     layout = fit(margin)
-    tighter = layout is None and (tight or boxes is not None) and not region.detected_text
-    if tighter:
+    tighter = False
+    if layout is None:
+        # Keep the contour untouched, but give a long German line the usable
+        # inner rim before shrinking it below the normal relative font floor.
         narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        layout = fit(narrow)
+        if not region.detected_text:
+            layout = fit(narrow)
+        if layout is None:
+            layout = fit(narrow, floor=9)
+        tighter = layout is not None
     if layout is None:
         return "text_passt_nicht", style, None
 
     # Typesetting needs a visual margin. Erasing recognised letters can go closer
     # to a known bubble boundary without erasing its outline.
     erase_area = safe
+    clipped = False
     if not region.detected_text:
         outline_margin = np.ones((5, 5), np.uint8)
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
@@ -463,12 +523,19 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
             # Preserve the rim. A verified tiny intrusion must not invalidate
             # all the other letters; larger overlaps still stop the erase.
             touches_word = np.any(ink & (erase_area == 0) & _exact_word_area(ink.shape, reading.words))
-            if touches_word and not (allow_edge_sliver and _small_rim_overlap(raw, erase_area > 0, reading.words)):
-                return "tinte_am_rand", style, None
+            if touches_word:
+                tiny = allow_edge_sliver and _small_rim_overlap(raw, erase_area > 0, reading.words)
+                clipped = (not tiny and allow_rim_clip
+                           and _verified_rim_clip(raw, erase_area > 0, reading.words))
+                if not (tiny or clipped):
+                    return "tinte_am_rand", style, None
+                if clipped:
+                    ink &= _exact_word_area(ink.shape, reading.words)
             ink &= erase_area > 0
             if not np.any(ink):
                 return "keine_tintenmaske", None, None
-        ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
+        if not clipped:
+            ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
     erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     erase &= erase_area > 0
     if np.any(ink & ~erase):
@@ -481,7 +548,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     if region.detected_text and np.max(hi - lo) > 10:
         return "kein_sicherer_hintergrund", style, None
     flat = np.max(hi - lo) <= 8 or region.detected_text
-    method = ("flach" if flat else "telea") + ("+enger_satz" if tighter else "")
+    method = (("flach" if flat else "telea") + ("+rand_geclippt" if clipped else "")
+              + ("+enger_satz" if tighter else ""))
     if dry_run:
         return "übersetzt", style, method
     cleaned = source.copy()

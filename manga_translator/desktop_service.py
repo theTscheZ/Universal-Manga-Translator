@@ -54,6 +54,8 @@ def catalog_status(job, status, options):
 def text_stage_status(region, rendered, german):
     status = rendered.get("status", region.get("status"))
     if status == "übersetzt":
+        if "rand_geclippt" in (rendered.get("cleanup") or "").split("+"):
+            return "Im Bild eingesetzt · Rand beschnitten"
         return "Im Bild eingesetzt"
     if status == "soundeffekt":
         return "Soundeffekt beibehalten"

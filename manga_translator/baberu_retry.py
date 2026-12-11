@@ -14,6 +14,22 @@ def _normalized(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("’", "'").split())
 
 
+# Narrow English checks, not a grammar validator. These only spend another
+# local image read: e.g. "can't off the ..." or "didn't down the ...".
+# A genuine use such as "didn't down the drink" must still be kept if the
+# pixels do not produce a better, consistent transcription.
+_MISSING_VERB = re.compile(
+    r"\b(?:didn't|doesn't|don't|can't|couldn't|won't|wouldn't|shouldn't|mustn't)\s+"
+    r"(?:down|through|across|along|toward[s]?|off|into|onto)\s+"
+    r"(?:a|an|the|my|your|his|her|our|their)\s+[a-z]+\b"
+)
+
+
+def suspicious_english(text):
+    """Recognize high-signal malformed multi-word Latin dialogue cheaply."""
+    return bool(_MISSING_VERB.search(_normalized(text)))
+
+
 def _letters(value):
     return "".join(char for char in _normalized(value) if char.isalnum())
 
@@ -51,20 +67,24 @@ def _line_bands(ink):
 
 def retry(crop, ink, original, stable, assets):
     """Return a confirmed alternative, its source, and whether recheck found disagreement."""
-    if len(_letters(original)) < 18:
+    suspicious = suspicious_english(original)
+    if len(_letters(original)) < (12 if suspicious else 18):
         return None, None, False
     bands = _line_bands(ink)
-    if len(bands) < 3:
+    if len(bands) < (2 if suspicious else 3):
         return None, None, False
     margin = max(2, min(6, round(float(np.median([y2-y1 for y1, y2 in bands])) * .35)))
     tight = _ink_box(ink, 0, ink.shape[0], margin)
     if tight is None:
         return None, None, False
     area_ratio = (tight[2] - tight[0]) * (tight[3] - tight[1]) / (crop.width * crop.height)
-    if stable and area_ratio > .82:
+    if stable and not suspicious and area_ratio > .82:
         return None, None, False
     tighter = _agree(crop.crop(tight), assets, margin)
-    if tighter and _close(tighter, original):
+    def preferable(candidate):
+        return _close(candidate, original) and (not suspicious or not suspicious_english(candidate))
+
+    if tighter and preferable(tighter):
         return tighter, "enger Ausschnitt", False
 
     # Read pairs/groups rather than isolated words, retaining enough context.
@@ -77,6 +97,10 @@ def retry(crop, ink, original, stable, assets):
             pieces = [_agree(crop.crop(box), assets, margin) for box in boxes]
             if all(pieces):
                 combined = " ".join(pieces)
-                if _close(combined, original):
+                if preferable(combined):
                     return combined, "Zeilengruppen", False
+    # Stable independent reads may confirm an uncommon but genuine phrase.
+    # A grammar heuristic alone must not reject or rewrite it.
+    if suspicious and tighter and _normalized(tighter) == _normalized(original):
+        return None, None, not stable
     return None, None, True

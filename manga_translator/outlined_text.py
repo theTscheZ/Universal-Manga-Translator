@@ -159,7 +159,12 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     font = custom_fonts / "Bold.ttf" if custom_fonts else fonts / "ComicNeue-Bold.ttf"
     maximum = max(12, min(64, round(candidate.glyph_height * 1.38)))
     minimum = max(9, round(candidate.glyph_height * .64))
-    layout = render._layout(render._words(text), allowed, (font, font), maximum, min_size=minimum)
+    words = render._words(text)
+    layout = render._layout(words, allowed, (font, font), maximum, min_size=minimum)
+    if layout is None:
+        allowed[:] = 255
+        allowed[:2] = allowed[-2:] = allowed[:, :2] = allowed[:, -2:] = 0
+        layout = render._layout(words, allowed, (font, font), maximum, min_size=min(minimum, 9))
     if layout is None:
         return "text_passt_nicht", "Bold", None
     if dry_run:
@@ -172,7 +177,7 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
     white = np.asarray(glyphs).astype(np.float32) / 255
     edge = cv2.dilate(white, _kernel(max(1, round(candidate.glyph_height * .12))))
-    visible = edge > 0
+    visible = (edge > 0) & (allowed > 0)
     colors = np.array(candidate.outline)
     if np.mean(colors) > 115:
         colors = np.array([25, 28, 38])

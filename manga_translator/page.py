@@ -94,7 +94,7 @@ def _clear_first_read(raw, original, language, region, boxes, vertical, coverage
         if (not re.fullmatch(r"""["'(]*[A-Za-z]+(?:['’][A-Za-z]+)*[.,!?…:;"')]*""", word)
                 or re.search(r"([a-z])\1{3,}", word.casefold())):
             return False
-    return True
+    return not baberu_retry.suspicious_english(original)
 
 
 def _slice_region(region, box):
@@ -452,7 +452,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
                                                        tight=tight, custom_fonts=custom_fonts, dry_run=dry_run,
-                                                       allow_edge_sliver=bool(proposal.get("edge_sliver")))
+                                                       allow_edge_sliver=bool(proposal.get("edge_sliver")),
+                                                       allow_rim_clip=bool(proposal.get("text_confirmed")))
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

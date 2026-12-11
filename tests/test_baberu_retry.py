@@ -51,3 +51,23 @@ class BaberuRetryTests(TestCase):
             self.assertEqual(baberu_retry.retry(self.crop, self.ink, "Go away!", True, self.assets),
                              (None, None, False))
         read.assert_not_called()
+
+    def test_suspicious_short_contraction_rechecks_even_with_stable_decoder(self):
+        ink = np.zeros((28, 90), dtype=bool)
+        ink[1:12, 1:88] = ink[16:27, 1:88] = True
+        crop = Image.new("RGB", (90, 28), "white")
+        initial = "Can't off the rode."
+        correct = "Cut off the road."
+        self.assertTrue(baberu_retry.suspicious_english(initial))
+        self.assertFalse(baberu_retry.suspicious_english(correct))
+        with patch.object(baberu_retry.baberu, "read", return_value=correct) as read:
+            self.assertEqual(baberu_retry.retry(crop, ink, initial, True, self.assets),
+                             (correct, "enger Ausschnitt", False))
+        self.assertEqual(read.call_count, 2)
+
+    def test_grammar_trigger_does_not_rewrite_a_confirmed_uncommon_wording(self):
+        actual = "He didn't down the drink."
+        self.assertTrue(baberu_retry.suspicious_english(actual))
+        with patch.object(baberu_retry.baberu, "read", return_value=actual):
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, actual, True, self.assets),
+                             (None, None, False))
