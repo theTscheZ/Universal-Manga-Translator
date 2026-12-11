@@ -34,6 +34,8 @@ def _preflight(settings):
     bergamot = not (settings.get("chatgpt_model") or settings["ollama_model"])
     if bergamot and not node:
         raise ValueError("Für Bergamot fehlt Node.js. Siehe README.md.")
+    if settings["source"] != "auto" and settings["source"] not in baberu.LANGUAGES:
+        raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     profiles = ocr.OCR_PROFILES if settings["source"] == "auto" else [settings["source"]]
     names = {language for language in profiles}
     names.add("en")
@@ -56,8 +58,8 @@ def _preflight(settings):
     for name in needed:
         if not (ASSETS / name).is_file():
             raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
-    if settings.get("baberu_reader") and not baberu.ready(ASSETS):
-        raise ValueError("Für diesen Auftrag ist Baberu ausgewählt. Bitte Baberu erneut einrichten.")
+    if not baberu.ready(ASSETS):
+        raise ValueError("Baberu fehlt. In der App Baberu einrichten oder manga_translator baberu-install ausführen.")
     if settings.get("koharu_detector"):
         koharu.require(ASSETS)
     elif settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
@@ -70,8 +72,6 @@ def _chapter_arguments(parser):
     parser.add_argument("--output", "-o", type=Path, required=True, help="Ausgabeverzeichnis")
     parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
     parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
-    parser.add_argument("--ocr-reader", choices=("auto", "tesseract"), default="auto",
-                        help="Baberu wenn eingerichtet, oder nur Tesseract")
     detectors = parser.add_mutually_exclusive_group()
     detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
     detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
@@ -101,7 +101,6 @@ def _add(queue, args, reuse=False):
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
     settings["koharu_detector"] = args.koharu_detector
-    settings["baberu_reader"] = args.ocr_reader == "auto" and baberu.ready(ASSETS)
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"),
                     font_directory=render.font_directory(args.font_directory))
@@ -168,6 +167,10 @@ def main():
             return _queue_command(sys.argv[2:])
         if sys.argv[1:2] == ["wiki"]:
             return wiki_command(sys.argv[2:])
+        if sys.argv[1:] == ["baberu-install"]:
+            baberu.install(ASSETS, print)
+            print("Baberu ist eingerichtet.")
+            return 0
         if sys.argv[1:] == ["chatgpt-login"]:
             sign_in()
             print("Mit ChatGPT verbunden.")

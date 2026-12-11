@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 
 from manga_translator import context, ocr_language, page
 from manga_translator.jobs import job_settings
-from manga_translator.ocr import Reading, Region
+from manga_translator.ocr import Region
 
 
 def candidate(text, x):
@@ -40,14 +40,13 @@ class BaberuContextTests(TestCase):
         image = Image.new("RGB", (240, 160), "white")
         ImageDraw.Draw(image).rectangle((51, 45, 70, 56), fill="black")
         region = Region((20, 20, 185, 110), np.full((110, 185), 255, np.uint8))
-        legacy = Reading("en", "Wa1t", 41., [(30, 25, 21, 12)], False)
         check = Mock(return_value=[True])
         with patch.object(page.ocr, "detect", return_value=[region]), \
              patch.object(page.panels, "reading_order", return_value=[(1, region)]), \
-             patch.object(page.ocr, "readings", return_value=[legacy]), \
+             patch.object(page.ocr, "positions", return_value=([(30, 25, 21, 12)], False)), \
              patch.object(page.baberu, "read", side_effect=["WAIT HERE!", "STAY THERE!"]):
             result = page.recognize(image, "en", True, "", Path("."), False, diagnostics=True,
-                                    baberu_reader=True, baberu_plausibility=check)
+                                    baberu_plausibility=check)
         record, = result["regions"]
         self.assertEqual(record["status"], "offen")
         self.assertTrue(record["ocr_local_confirmed"])

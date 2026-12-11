@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from difflib import SequenceMatcher
 from html import unescape
 from time import perf_counter
@@ -53,51 +53,33 @@ def _text_agrees(first, second, ratio):
     return bool(first and second) and SequenceMatcher(None, first, second, autojunk=False).ratio() >= ratio
 
 
-def _baberu_choice(image, gray, region, geometry, language, assets, threshold, extended):
+def _reader_crop(image, region):
     x, y, w, h = region.box
     crop = image.crop((x, y, x + w, y + h))
     if not region.detected_text:
         paper = Image.new("RGB", crop.size, "white")
         paper.paste(crop, mask=Image.fromarray(region.mask))
-        crop = paper
-    first = " ".join(baberu.read(crop, assets).split())
-    key = _ocr_key(first)
-    if not key or not ocr.SCRIPT[language].search(first):
-        return None, None, False
-    if language == "en" and len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", first)) > 0:
-        return None, None, False
-    if geometry is None or not geometry.words:
-        return None, first, False
-    legacy = _ocr_key(geometry.text)
-    reliable = geometry.confidence >= threshold
-    if reliable and not (0.50 <= len(key) / max(1, len(legacy)) <= 2.0):
-        return None, first, False
-    needs_review = False
-    if not (reliable and _text_agrees(key, legacy, .72)):
-        border = max(3, round(min(w, h) * .045))
-        repeat = _ocr_key(baberu.read(ImageOps.expand(crop, border=border, fill="white"), assets))
-        if not _text_agrees(key, repeat, .87):
-            if reliable or not (2 <= len(key) <= 240) or not any(c.isalpha() for c in key):
-                return None, first, False
-            needs_review = True
-    if not reliable:
-        # A reader does not supply letter positions. Do not erase an area when
-        # the OCR coordinates cover only a small portion of the visible ink.
-        binary = region.crop(gray) < ocr.ink_threshold(region.crop(gray), region.mask, extended)
-        inner = cv2.erode(region.mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT,
-                          borderValue=0) > 0
-        ink = binary & inner
-        areas = render._word_areas(region, geometry) > 0
-        if not ink.any() or np.sum(areas & ink) / np.sum(ink) < .80:
-            return None, first, False
-    if first == geometry.text:
-        return geometry, first, needs_review
-    return replace(geometry, text=first, word_texts=None), first, needs_review
+        return paper
+    # Open-text detectors can hug the first and last glyph. Give the
+    # recognizer a small horizontal margin without pulling in nearby art.
+    margin = max(3, round(min(w, h) * .075))
+    pixels = np.asarray(crop)
+    edges = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
+    background = tuple(np.median(edges, axis=0).astype(int))
+    return ImageOps.expand(crop, border=(margin, 0, margin, 0), fill=background)
+
+
+def _baberu_stable(crop, original, assets):
+    border = max(3, round(min(crop.size) * .045))
+    repeat = baberu.read(ImageOps.expand(crop, border=border, fill="white"), assets)
+    return _text_agrees(_ocr_key(original), _ocr_key(repeat), .87)
 
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
-              baberu_reader=False, baberu_plausibility=None):
+              baberu_plausibility=None):
+    if source != "auto" and source not in baberu.LANGUAGES:
+        raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     pixels, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
@@ -109,90 +91,81 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
         regions = ocr.sort_regions(regions + extra, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
-    regions = [region for _, region in ordered]
     detection_time = seconds(start)
     start = perf_counter()
-    candidates = [ocr.readings(gray, region, tesseract, assets / "tessdata", source, extended)
-                  for region in regions]
-    raw_candidates = candidates
-    candidates = [[reading for reading in options if not region.extra_outline or reading.confidence >= 64]
-                  for region, options in zip(regions, candidates, strict=True)]
-    language = ocr.preferred_language(candidates) if source == "auto" else source
+    samples = []
+    for panel_number, region in ordered:
+        ink = ocr.positioning_ink(gray, region, extended)
+        crop = None
+        original = ""
+        if ink.any() and (translate_sfx or not region.known_sound_effect):
+            crop = _reader_crop(image, region)
+            original = " ".join(baberu.read(crop, assets).split())
+        samples.append((panel_number, region, ink, crop, original))
+    language = ocr.preferred_language([sample[-1] for sample in samples]) if source == "auto" else source
 
     records = []
-    for (panel_number, region), options, raw_options in zip(ordered, candidates, raw_candidates, strict=True):
-        reading = max((item for item in options if item.language == language),
-                      key=lambda item: item.confidence, default=None)
+    for panel_number, region, ink, crop, original in samples:
         record = {"box": list(region.box), "status": "ocr_unsicher"}
         if panel_number is not None:
             record["panel"] = panel_number
         if region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
-        use_baberu = baberu_reader and language in baberu.LANGUAGES and (
-            translate_sfx or not region.known_sound_effect)
-        if region.extra_outline and reading is None and not diagnostics and not use_baberu:
-            continue
-        baberu_used = False
-        if use_baberu:
-            geometry = reading or max((item for item in raw_options if item.language == language),
-                                      key=lambda item: item.confidence, default=None)
-            threshold = 79 if region.detected_text else 64 if region.extra_outline else 54
-            try:
-                alternative, transcription, needs_review = _baberu_choice(image, gray, region, geometry, language, assets,
-                                                            threshold, extended)
-            except (OSError, ValueError, RuntimeError) as error:
-                record["baberu_error"] = str(error)
-                baberu_reader = False
-                alternative, transcription, needs_review = None, None, False
-            if transcription:
-                record["baberu_original"] = transcription
-            if alternative is not None:
-                if reading and (ocr.is_sound_effect(reading.text) and (
-                        region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip())))):
-                    record["sound_effect"] = True
-                reading = alternative
-                baberu_used = True
-                record["reader"] = "baberu"
-                if needs_review:
-                    record["ocr_review_required"] = True
-                    record["reason"] = "Baberu-Lesung unsicher"
-                if geometry.text != reading.text:
-                    record["tesseract_original"] = geometry.text
-            elif transcription and (reading is None or reading.confidence < threshold):
-                record["reason"] = "Baberu gelesen, aber Lesung oder Buchstabenposition nicht sicher genug"
-        if diagnostics and reading is None and "reason" not in record:
-            best = max(raw_options, key=lambda item: item.confidence, default=None)
-            if best is not None:
-                record.update(original=best.text, confidence=round(best.confidence, 1))
-            record["reason"] = ("Keine lesbaren Zeichen" if best is None else
-                                "Lesung für die gewählte Sprache nicht sicher genug")
-        if region.extra_outline and reading is None and not diagnostics and not record.get("baberu_original"):
-            continue
-        if reading:
-            record.update(original=reading.text, confidence=round(reading.confidence, 1),
-                          vertical=reading.vertical)
-            # In a closed bubble, a dictionary match alone cannot distinguish
-            # dialogue from an effect. Keep only distinctive, stylized spellings.
-            sound_effect = region.known_sound_effect or record.get("sound_effect") or ocr.is_sound_effect(reading.text) and (
-                region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip()))
-            )
-            if sound_effect:
-                record.update(sound_effect=True, status="soundeffekt")
-            threshold = 79 if region.detected_text else 75 if sound_effect else 54
-            if (translate_sfx or not sound_effect) and (baberu_used or reading.confidence >= threshold):
-                record.update(status="offen", reading=asdict(reading))
+        if original:
+            record.update(original=original, reader="baberu")
+        compatible = (bool(ocr.SCRIPT[language].search(original)) and not ocr.SCRIPT["ko"].search(original)
+                      and (language != "en" or not ocr.SCRIPT["ja"].search(original)))
+        sound_effect = region.known_sound_effect or (ocr.is_sound_effect(original) and (
+            region.detected_text or language != "en"
+            or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", original))))
+        if sound_effect:
+            record.update(sound_effect=True)
+        if sound_effect and not translate_sfx:
+            record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
+        elif compatible:
+            boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
+            key = _ocr_key(original)
+            if boxes:
+                # The renderer uses only these boxes, never Tesseract's recognized strings.
+                tokens = original.split()
+                word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
+                reading = ocr.Reading(language, original, 0., boxes, vertical, word_texts)
+                coverage = np.count_nonzero(ink & (render._word_areas(region, reading) > 0)) / np.count_nonzero(ink)
+                safe = coverage >= .80
+            else:
+                safe = False
+            if safe:
+                record.update(status="offen", reading=asdict(reading), vertical=vertical)
                 if not diagnostics:
                     threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                     if emphasized := render.emphasis(gray, region, reading, threshold):
                         record["emphasis"] = emphasized
-            elif diagnostics:
-                record.setdefault("reason", "Soundeffekt (unverändert)" if sound_effect and not translate_sfx else
-                                  f"OCR-Konfidenz unter {threshold}")
-        records.append(record)
+            else:
+                record["position_warning"] = "Positionen zum sicheren Ersetzen fehlen; Original bleibt unverändert"
+            # A single Han character next to expressive punctuation can also be a
+            # misread effect. Ask for the same local check rather than guessing.
+            short_han_shout = bool(re.fullmatch(r"[\u3400-\u9fff]", key)
+                                   and re.search(r"[!?！？]", original))
+            if _baberu_stable(crop, original, assets) and not short_han_shout:
+                record["text_confirmed"] = True
+                if not safe:
+                    record["reason"] = "Baberu hat den Text gelesen · " + record["position_warning"]
+            elif 1 <= len(key) <= 240 and any(c.isalpha() for c in key):
+                record.update(ocr_review_required=True, reason="Baberu-Lesung unsicher")
+            else:
+                record.update(status="ocr_unsicher", reason="Baberu-Lesung nicht stabil genug")
+                record.pop("reading", None)
+        elif original:
+            record["reason"] = "Baberu-Lesung passt nicht zur gewählten Sprache"
+        else:
+            record["reason"] = "Baberu hat keinen Text gelesen"
+        if diagnostics or not region.extra_outline or original or sound_effect:
+            records.append(record)
 
-    result = {"language": language, "regions": records, "extended": extended,
-              "seconds": {"detection": detection_time, "ocr": seconds(start)}}
+    result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
+              "seconds": {"detection": detection_time}}
     finish_ocr_review(result, baberu_plausibility)
+    result["seconds"]["ocr"] = seconds(start)
     if diagnostics:
         result["comic_detector_trace"] = detector_trace
         if koharu_detector:
@@ -209,12 +182,14 @@ def finish_ocr_review(analysis, check):
         for record, plausible in zip(batch, results, strict=True):
             record.pop("ocr_review_required", None)
             if plausible is True:
-                record["ocr_local_confirmed"] = True
-                record["reason"] = "Baberu-Lesung lokal als plausibel eingestuft"
+                reason = "Baberu-Lesung lokal als plausibel eingestuft"
+                if warning := record.get("position_warning"):
+                    reason += " · " + warning
+                record.update(text_confirmed=True, ocr_local_confirmed=True, reason=reason)
             else:
-                record.update(status="ocr_unsicher",
-                              reason=("Baberu-Lesung lokal als unplausibel eingestuft" if plausible is False else
-                                      "Lokale OCR-Sprachprüfung nicht verfügbar; Original bleibt unverändert"))
+                reason = ("Baberu-Lesung lokal als unplausibel eingestuft" if plausible is False else
+                          "Lokale OCR-Sprachprüfung nicht verfügbar; Original bleibt unverändert")
+                record.update(status="ocr_unsicher", reason=reason)
                 record.pop("reading", None)
 
 

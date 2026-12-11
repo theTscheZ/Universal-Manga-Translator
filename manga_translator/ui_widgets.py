@@ -1,0 +1,246 @@
+"""Small shared Tk widgets for scrollable forms and copyable display text."""
+
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
+
+
+def _contains(parent, widget):
+    while widget is not None:
+        if widget is parent:
+            return True
+        widget = getattr(widget, "master", None)
+    return False
+
+
+class Scrollable(ttk.Frame):
+    """Canvas viewport with scrollbars; the body still expands when space is available."""
+
+    def __init__(self, parent, *, padding=0):
+        super().__init__(parent)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        style = ttk.Style(self)
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
+                                background=style.lookup("TFrame", "background"),
+                                yscrollincrement=18, xscrollincrement=18)
+        vertical = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        horizontal = ttk.Scrollbar(self, orient="horizontal", command=self.canvas.xview)
+        self.canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        self.content = ttk.Frame(self.canvas, padding=padding)
+        self._window = self.canvas.create_window(0, 0, window=self.content, anchor="nw")
+        self._pending = False
+        self.canvas.bind("<Configure>", self.refresh)
+        self.content.bind("<Configure>", self.refresh)
+        # Descendant layout may change even if the embedded frame already fills the viewport.
+        toplevel = self.winfo_toplevel()
+        toplevel.bind("<Configure>", self._child_layout, add="+")
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            toplevel.bind(sequence, self._wheel, add="+")
+        toplevel.bind("<FocusIn>", self._reveal_focus, add="+")
+        self.refresh()
+
+    def _child_layout(self, event):
+        if _contains(self.content, event.widget):
+            self.refresh()
+
+    def refresh(self, _event=None):
+        if not self._pending:
+            self._pending = True
+            self.after_idle(self._layout)
+
+    def _layout(self):
+        self._pending = False
+        width = max(self.canvas.winfo_width(), self.content.winfo_reqwidth())
+        height = max(self.canvas.winfo_height(), self.content.winfo_reqheight())
+        if (width, height) != tuple(int(float(self.canvas.itemcget(self._window, option)))
+                                    for option in ("width", "height")):
+            self.canvas.itemconfigure(self._window, width=width, height=height)
+        self.canvas.configure(scrollregion=(0, 0, width, height))
+
+    def _wheel(self, event):
+        if not _contains(self, event.widget):
+            return
+        if event.state & 0x0001:
+            view = self.canvas.xview
+        else:
+            if isinstance(event.widget, (ttk.Treeview, tk.Text, tk.Listbox)):
+                # Preserve native wheel scrolling inside tables and editable text fields.
+                if event.widget.yview() != (0.0, 1.0):
+                    return
+            view = self.canvas.yview
+        if view() == (0.0, 1.0):
+            return
+        if event.num in (4, 5):
+            units = -3 if event.num == 4 else 3
+        elif event.delta:
+            units = -3 * (int(event.delta / 120) or (1 if event.delta > 0 else -1))
+        else:
+            return
+        view("scroll", units, "units")
+
+    def _reveal_focus(self, event):
+        widget = event.widget
+        if (not _contains(self.content, widget) or isinstance(widget, SelectableLabel)
+                or not widget.winfo_viewable()):
+            return
+        for axis in ("x", "y"):
+            coordinate = getattr(widget, f"winfo_root{axis}")() - getattr(self.canvas, f"winfo_root{axis}")()
+            size = widget.winfo_width() if axis == "x" else widget.winfo_height()
+            available = self.canvas.winfo_width() if axis == "x" else self.canvas.winfo_height()
+            if 0 <= coordinate and coordinate + size <= available:
+                continue
+            extent = self.content.winfo_width() if axis == "x" else self.content.winfo_height()
+            view = getattr(self.canvas, f"{axis}view")
+            if extent > available and size < available:
+                start = view()[0] * extent
+                target = start + (coordinate if coordinate < 0 else coordinate + size - available)
+                view("moveto", max(0, target) / extent)
+
+
+class SelectableLabel(tk.Text):
+    """A read-only, auto-sizing text widget styled like the label it replaces."""
+
+    def __init__(self, parent, *, text="", textvariable=None, style="TLabel", font=None,
+                 wraplength=0, justify="left"):
+        styles = ttk.Style(parent)
+        descriptor = font or styles.lookup(style, "font") or "TkDefaultFont"
+        self._font = tkfont.Font(root=parent, font=descriptor)
+        super().__init__(parent, height=1, width=1, wrap="word", borderwidth=0, highlightthickness=0,
+                         padx=0, pady=0, background=styles.lookup(style, "background"),
+                         foreground=styles.lookup(style, "foreground"),
+                         selectbackground="#30445a", selectforeground="#ffffff",
+                         font=self._font, cursor="xterm", exportselection=False,
+                         takefocus=False, undo=False, state="disabled")
+        self._text = None
+        self._wraplength = wraplength or 790
+        self._variable = textvariable
+        self._measure_pending = False
+        self.tag_configure("label", justify=justify)
+        self.bind("<Configure>", self._queue_measure)
+        self.bind("<Map>", self._queue_measure)
+        self.bind("<Button-3>", self._copy_menu)
+        self._trace = None
+        if textvariable is not None:
+            self._trace = textvariable.trace_add("write", self._updated)
+            self.bind("<Destroy>", self._remove_trace, add="+")
+        self._set_text(textvariable.get() if textvariable is not None else text)
+
+    def _updated(self, *_):
+        self._set_text(self._variable.get())
+
+    def _remove_trace(self, _event):
+        if self._trace is not None:
+            self._variable.trace_remove("write", self._trace)
+            self._trace = None
+
+    def _set_text(self, text):
+        if text != self._text:
+            self._text = text
+            pixels = min(self._wraplength, max(map(self._font.measure, text.splitlines() or [""])))
+            digit = max(1, self._font.measure("0"))
+            self.configure(state="normal", width=max(1, (pixels + digit - 1) // digit))
+            self.delete("1.0", "end")
+            self.insert("1.0", text, "label")
+            self.configure(state="disabled")
+            self._queue_measure()
+
+    def _queue_measure(self, _event=None):
+        if not self._measure_pending:
+            self._measure_pending = True
+            self.after_idle(self._measure)
+
+    def _measure(self):
+        self._measure_pending = False
+        if self.winfo_exists():
+            count = self.tk.call(self._w, "count", "-update", "-displaylines", "1.0", "end")
+            height = max(1, int(count))
+            if int(self.cget("height")) != height:
+                self.configure(height=height)
+
+    def _copy_menu(self, event):
+        menu = tk.Menu(self, tearoff=False)
+        menu.add_command(label="Markierung kopieren", command=lambda: self.event_generate("<<Copy>>"),
+                         state="normal" if self.tag_ranges("sel") else "disabled")
+        menu.add_command(label="Ganzen Text kopieren", command=lambda: _copy(self, self._text))
+        menu.bind("<Unmap>", lambda _: menu.after_idle(menu.destroy), add="+")
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+
+def show_message(parent, title, text):
+    window = tk.Toplevel(parent)
+    window.title(title)
+    window.transient(parent)
+    window.protocol("WM_DELETE_WINDOW", window.destroy)
+    width = min(540, max(240, parent.winfo_screenwidth() - 70))
+    height = min(280, max(155, parent.winfo_screenheight() - 100))
+    window.geometry(f"{width}x{height}")
+    frame = ttk.Frame(window, padding=12)
+    frame.pack(fill="both", expand=True)
+    button = ttk.Button(frame, text="OK", command=window.destroy)
+    button.pack(side="bottom", anchor="e", pady=(8, 0))
+    view = Scrollable(frame)
+    view.pack(fill="both", expand=True)
+    SelectableLabel(view.content, text=text, wraplength=width - 55).pack(fill="x", anchor="w")
+    window.bind("<Escape>", lambda _: window.destroy())
+    window.wait_visibility()
+    window.grab_set()
+    button.focus_set()
+    window.wait_window()
+
+
+def _copy(widget, text):
+    widget.clipboard_clear()
+    widget.clipboard_append(text)
+
+
+def copyable_tree(tree):
+    """Keep row selection for app actions; allow marking actual text from a cell."""
+
+    def display(text):
+        window = tk.Toplevel(tree)
+        window.title("Zelltext")
+        window.transient(tree.winfo_toplevel())
+        window.geometry("600x175")
+        panel = ttk.Frame(window, padding=10)
+        panel.pack(fill="both", expand=True)
+        field = tk.Text(panel, height=5, width=1, wrap="word", exportselection=False)
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=field.yview)
+        field.configure(yscrollcommand=scroll.set)
+        field.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        field.insert("1.0", text)
+        field.configure(state="disabled")
+        field.focus_set()
+        window.bind("<Escape>", lambda _: window.destroy())
+
+    def rows():
+        return "\n".join("\t".join(str(value) for value in tree.item(item, "values"))
+                         for item in tree.selection())
+
+    def keyboard_copy(_event):
+        if tree.selection():
+            _copy(tree, rows())
+        return "break"
+
+    def menu_for_cell(event):
+        row = tree.identify_row(event.y)
+        column = tree.identify_column(event.x)
+        if not row or not column or column == "#0":
+            return
+        text = str(tree.set(row, column))
+        menu = tk.Menu(tree, tearoff=False)
+        menu.add_command(label="Zelltext markieren …", command=lambda: display(text))
+        menu.add_command(label="Zelle kopieren", command=lambda: _copy(tree, text))
+        menu.add_command(label="Ausgewählte Zeilen kopieren", command=lambda: _copy(tree, rows()),
+                         state="normal" if tree.selection() else "disabled")
+        menu.bind("<Unmap>", lambda _: menu.after_idle(menu.destroy), add="+")
+        menu.tk_popup(event.x_root, event.y_root)
+        return "break"
+
+    tree.bind("<Button-3>", menu_for_cell, add="+")
+    tree.bind("<<Copy>>", keyboard_copy, add="+")

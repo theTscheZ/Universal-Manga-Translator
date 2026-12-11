@@ -1,4 +1,4 @@
-"""Detect bounded light text regions and recognize their contents."""
+"""Detect bounded light text regions and locate ink with Tesseract."""
 
 import csv
 import io
@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 
-OCR_PROFILES = {"en": ("eng",), "ja": ("jpn",), "ko": ("kor",), "zh": ("chi_sim", "chi_tra")}
+OCR_PROFILES = {"en": ("eng",), "ja": ("jpn",), "zh": ("chi_sim", "chi_tra")}
 SCRIPT = {
     "en": re.compile(r"[A-Za-z]"),
     "ja": re.compile(r"[\u3040-\u30ff\u3400-\u9fff]"),
@@ -142,8 +142,7 @@ def sort_regions(regions, right_to_left):
     ]
 
 
-def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1, shear=0.0) -> Reading | None:
-    vertical = segmentation == 5
+def _position_boxes(binary, tesseract, data, profile, segmentation, scale=1, shear=0.0):
     ink = cv2.findNonZero(255 - binary)
     x, y, width, height = cv2.boundingRect(ink)
     margin = 14
@@ -165,12 +164,12 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
     if process.returncode:
         raise RuntimeError(process.stderr.decode("utf-8", "replace").strip())
     rows = csv.DictReader(io.StringIO(process.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
-    if not rows.fieldnames or "text" not in rows.fieldnames:
-        raise RuntimeError("Tesseract lieferte keine TSV-Daten.")
-    words, texts, confidences = [], [], []
+    if not rows.fieldnames or not {"level", "left", "top", "width", "height"} <= set(rows.fieldnames):
+        raise RuntimeError("Tesseract lieferte keine Positionsdaten.")
+    boxes = []
     for row in rows:
-        text = (row["text"] or "").strip()
-        if not text or int(row["level"]) != 5:
+        # Deliberately ignore the recognized strings and confidence; only geometry is consumed.
+        if int(row["level"]) != 5:
             continue
         left = (int(row["left"]) - margin) // scale
         top = (int(row["top"]) - margin) // scale
@@ -180,44 +179,9 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
             right = left + width - int(shear * top)
             left -= int(np.ceil(shear * (top + height)))
             width = right - left
-        words.append((x + left, y + top, width, height))
-        texts.append(text)
-        if any(character.isalnum() for character in text):
-            confidences.append((float(row["conf"]), len(text)))
-    if not confidences:
-        return None
-    if language == "ko" and not vertical:
-        joined = _korean_spacing(texts, words)
-    else:
-        joined = (" " if language == "en" else "").join(texts)
-    script_characters = SCRIPT[language].findall(joined)
-    if not script_characters and not is_sound_effect(joined):
-        return None
-    script_fraction = len(script_characters) / sum(character.isalnum() for character in joined)
-    confidence = sum(conf * length for conf, length in confidences) / sum(length for _, length in confidences)
-    score = confidence * script_fraction
-    if vertical:
-        score = min(100, score + 5)
-    if len(script_characters) == 1 and score < 80 and not is_sound_effect(joined):
-        return None
-    return Reading(language, joined, score, words, vertical, texts)
-
-
-def _korean_spacing(texts, words):
-    # Tesseract may split one Hangul word into individual syllables. Keep gaps
-    # large enough to have been a space in the original horizontal text.
-    gap = max(4, np.median([word[3] for word in words]) * 0.22)
-    result = texts[0]
-    prev_x, prev_y, width, prev_height = words[0]
-    edge = prev_x + width
-    for text, (x, y, width, height) in zip(texts[1:], words[1:], strict=True):
-        new_line = abs(y - prev_y) > min(prev_height, height) * 0.6
-        if new_line or x - edge >= gap:
-            result += " "
-        result += text
-        edge = x + width if new_line else max(edge, x + width)
-        prev_y, prev_height = y, height
-    return result
+        if width > 0 and height > 0:
+            boxes.append((x + left, y + top, width, height))
+    return boxes
 
 
 def ink_threshold(cropped, mask, adaptive):
@@ -226,67 +190,49 @@ def ink_threshold(cropped, mask, adaptive):
     return min(155, int(np.median(cropped[mask > 0])) - 24)
 
 
-def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Reading]:
+def positioning_ink(gray, region, adaptive):
     cropped = region.crop(gray)
-    clearance = cv2.distanceTransform(
-        cv2.copyMakeBorder(region.mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0),
-        cv2.DIST_L2, 3,
-    )[1:-1, 1:-1]
-    inset = max(3, round(min(cropped.shape) * 0.05))
-    dark = (cropped < ink_threshold(cropped, region.mask, adaptive)) & (clearance >= inset)
-    if np.count_nonzero(dark) < 13:
-        return []
-    binary = np.where(dark, 0, 255).astype(np.uint8)
-    y, x = np.where(dark)
-    ink_is_tall = np.ptp(y) > np.ptp(x) * 1.15
-    results = []
-    languages = OCR_PROFILES if source == "auto" else [source]
-    small_outline = region.extra_outline and min(np.ptp(x), np.ptp(y)) < 22
-    for language in languages:
-        retry_english = adaptive and language == "en" and max(cropped.shape) <= 500
-        retry_confidence = 83 if retry_english else 67
-        for profile in OCR_PROFILES[language]:
-            result = _recognize(binary, tesseract, data, profile, language, 6)
-            if (small_outline or retry_english) and (result is None or result.confidence < retry_confidence):
-                alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=2)
-                if alternative and (result is None or alternative.confidence > result.confidence):
-                    result = alternative
-            if adaptive and language == "en" and not region.detected_text and (
-                result is None or result.confidence < 54 or (region.extra_outline and result.confidence < 64)
-            ):
-                for shear, scale in ((.10, 1), (.32, 2)):
-                    alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=scale, shear=shear)
-                    if alternative and (result is None or alternative.confidence > result.confidence):
-                        result = alternative
-            if language in {"ja", "zh"} and np.ptp(x) > 3 * np.ptp(y) and (
-                result is None or result.confidence < 54
-            ):
-                alternative = _recognize(binary, tesseract, data, profile, language, 13)
-                if alternative and (result is None or alternative.confidence > result.confidence):
-                    result = alternative
-            if result:
-                results.append(result)
-            if language != "en" and ink_is_tall:
-                result = _recognize(binary, tesseract, data, profile + "_vert", language, 5)
-                if result:
-                    results.append(result)
-    return results
+    clearance = cv2.distanceTransform(cv2.copyMakeBorder(
+        region.mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0), cv2.DIST_L2, 3)[1:-1, 1:-1]
+    inset = max(3, round(min(cropped.shape) * 0.045))
+    return (cropped < ink_threshold(cropped, region.mask, adaptive)) & (clearance >= inset)
 
 
-def preferred_language(candidates: list[list[Reading]]) -> str | None:
-    scores = dict.fromkeys(OCR_PROFILES, 0.0)
-    for region in candidates:
-        for language in scores:
-            options = [item for item in region if item.language == language]
-            if not options:
-                continue
-            best = max(options, key=lambda item: item.confidence)
-            # Kana and hangul disambiguate CJK against overlapping Han characters.
-            distinctive = any("\u3040" <= letter <= "\u30ff" or "\uac00" <= letter <= "\ud7af"
-                              for letter in best.text)
-            bonus = 12 if distinctive and language in {"ja", "ko"} else 0
-            scores[language] += max(0, best.confidence - 45 + bonus)
-    return max(scores, key=scores.get) if any(scores.values()) else None
+def positions(ink, tesseract, data, language):
+    """Rank the attempts geometrically, without depending on the OCR text."""
+    count = np.count_nonzero(ink)
+    if count < 10:
+        return [], False
+    binary = np.where(ink, 0, 255).astype(np.uint8)
+    y, x = np.where(ink)
+    tall = np.ptp(y) > np.ptp(x) * 1.15
+    initial = [(name, 6, 1, 0.) for name in OCR_PROFILES[language]]
+    if tall and language != "en":
+        initial.insert(0, (OCR_PROFILES[language][0] + "_vert", 5, 1, 0.))
+    fallback = [(OCR_PROFILES[language][0], 6, 2, 0.),
+                (OCR_PROFILES[language][0], 11, 1, 0.)]
+    if language == "en":
+        fallback.append((OCR_PROFILES[language][0], 6, 2, .28))
+    best = (0., [], False)
+    for profile, psm, scale, shear in initial + fallback:
+        boxes = _position_boxes(binary, tesseract, data, profile, psm, scale, shear)
+        mask = np.zeros(ink.shape, np.uint8)
+        for left, top, width, height in boxes:
+            cv2.rectangle(mask, (left - 1, top - 1), (left + width, top + height), 1, cv2.FILLED)
+        coverage = np.count_nonzero(ink & (mask > 0)) / count
+        if coverage > best[0]:
+            best = coverage, boxes, psm == 5
+        if coverage >= .88:
+            break
+    return best[1:]
+
+
+def preferred_language(texts):
+    counts = {code: sum(len(SCRIPT[code].findall(text)) for text in texts)
+              for code in ("en", "ja", "zh")}
+    if counts["ja"] > counts["zh"]:
+        return "ja" if counts["ja"] >= counts["en"] else "en"
+    return "zh" if counts["zh"] > counts["en"] else "en"
 
 
 def is_sound_effect(text: str) -> bool:

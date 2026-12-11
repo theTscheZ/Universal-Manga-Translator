@@ -1,65 +1,70 @@
-"""Baberu may supply dialogue, but not unverified cleanup geometry."""
+"""Baberu is the only transcription source; positions are a separate safety gate."""
 
+import unittest
 from pathlib import Path
-from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from manga_translator import baberu, desktop_service, page
-from manga_translator.ocr import Reading, Region
+from manga_translator import ocr, page
 
 
-class BaberuDefaultTests(TestCase):
-    def recognize(self, legacy, replies, *, language="en", enabled=True):
+class BaberuDefaultTests(unittest.TestCase):
+    def recognize(self, baberu_texts, boxes, check=None, source="en"):
         image = Image.new("RGB", (240, 160), "white")
         draw = ImageDraw.Draw(image)
         draw.rectangle((50, 45, 70, 56), fill="black")
-        draw.rectangle((130, 77, 165, 90), fill="black")
-        region = Region((20, 20, 185, 110), np.full((110, 185), 255, np.uint8))
+        draw.rectangle((90, 45, 113, 56), fill="black")
+        region = ocr.Region((20, 20, 185, 110), np.full((110, 185), 255, np.uint8))
         with patch.object(page.ocr, "detect", return_value=[region]), \
              patch.object(page.panels, "reading_order", return_value=[(1, region)]), \
-             patch.object(page.ocr, "readings", return_value=[legacy] if legacy else []), \
-             patch.object(page.baberu, "read", side_effect=replies) as reader:
-            records = page.recognize(image, language, True, "", Path("."), False,
-                                     diagnostics=True, baberu_reader=enabled)["regions"]
-        return records[0], reader.call_count
+             patch.object(page.ocr, "positions", return_value=(boxes, False)), \
+             patch.object(page.baberu, "read", side_effect=baberu_texts):
+            return page.recognize(image, source, True, "", Path("."), False,
+                                  diagnostics=True, baberu_plausibility=check)["regions"][0]
 
     def test_primary_uses_baberu_text_and_keeps_real_geometry(self):
-        words = [(30, 25, 21, 12), (110, 57, 36, 14)]
-        left = Reading("en", "Wait here.", 90., words, False, ["Wait", "here."])
-        record, count = self.recognize(left, ["WAIT HERE!"])
-        self.assertEqual(count, 1)
+        rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]
+        record = self.recognize(["Wait here!", "Wait here!"], rectangles)
+        self.assertEqual(record["status"], "offen")
         self.assertEqual(record["reader"], "baberu")
-        self.assertEqual(record["reading"]["text"], "WAIT HERE!")
-        self.assertEqual(record["reading"]["words"], words)
-        self.assertEqual(record["tesseract_original"], "Wait here.")
+        self.assertEqual(record["original"], "Wait here!")
+        self.assertTrue(record["text_confirmed"])
+        self.assertEqual(record["reading"]["words"], rectangles)
+        self.assertEqual(record["reading"]["word_texts"], ["Wait", "here!"])
 
-    def test_weak_tesseract_crop_cannot_erase_unlocated_letters(self):
-        left = Reading("en", "SPLIT", 42., [(30, 25, 21, 12)], False)
-        record, count = self.recognize(left, ["SPLIT HIM!", "SPLIT HIM!"])
-        self.assertEqual(count, 2)
-        self.assertEqual(record["baberu_original"], "SPLIT HIM!")
+    def test_blank_baberu_does_not_fall_back_to_tesseract(self):
+        record = self.recognize([""], [(30, 25, 90, 12)])
         self.assertEqual(record["status"], "ocr_unsicher")
+        self.assertNotIn("original", record)
         self.assertNotIn("reading", record)
 
-    def test_blank_or_unavailable_baberu_falls_back_to_tesseract(self):
-        left = Reading("en", "Wait here.", 91., [(30, 25, 21, 12)], False)
-        record, _ = self.recognize(left, [ValueError("test model error")])
-        self.assertEqual(record["original"], "Wait here.")
-        self.assertEqual(record["status"], "offen")
-        self.assertIn("baberu_error", record)
-        korean = Reading("ko", "안녕", 92., [(30, 25, 21, 12)], False)
-        record, count = self.recognize(korean, [], language="ko")
-        self.assertEqual(count, 0)
-        self.assertEqual(record["original"], "안녕")
+    def test_no_geometry_does_not_hide_locally_confirmed_text(self):
+        checker = Mock(return_value=[True])
+        record = self.recognize(["WAIT HERE!", "STAY THERE!"], [], checker)
+        checker.assert_called_once_with("en", ["WAIT HERE!"])
+        self.assertEqual(record["status"], "ocr_unsicher")
+        self.assertTrue(record["text_confirmed"])
+        self.assertIn("Positionen", record["reason"])
+        self.assertNotIn("reading", record)
 
-    def test_desktop_snapshots_default_and_manual_override(self):
-        service = desktop_service.DesktopService()
-        settings = {"model": ""}
-        with patch.object(baberu, "ready", return_value=True):
-            automatic = service._options(settings, False)
-            manual = service._options({**settings, "ocr_reader": "tesseract"}, False)
-        self.assertTrue(automatic["baberu_reader"])
-        self.assertFalse(manual["baberu_reader"])
+    def test_weak_tesseract_crop_cannot_erase_unlocated_letters(self):
+        record = self.recognize(["Wait here!", "Wait here!"], [(30, 25, 21, 12)])
+        self.assertEqual(record["status"], "ocr_unsicher")
+        self.assertTrue(record["text_confirmed"])
+        self.assertIn("Positionen", record["reason"])
+        self.assertNotIn("reading", record)
+
+    def test_position_parser_ignores_confidence_and_text_columns(self):
+        binary = np.full((100, 100), 255, np.uint8)
+        binary[20:35, 10:60] = 0
+        result = Mock(returncode=0, stdout=b"level\tleft\ttop\twidth\theight\tconf\ttext\n"
+                                          b"5\t14\t14\t50\t15\tnot a score\tWRONG TESSERACT TEXT\n")
+        with patch.object(ocr.subprocess, "run", return_value=result):
+            self.assertEqual(ocr._position_boxes(binary, "", Path("."), "eng", 6), [(10, 20, 50, 15)])
+
+    def test_auto_uses_baberu_script_not_tesseract(self):
+        self.assertEqual(ocr.preferred_language(["HELLO", "I am here."]), "en")
+        self.assertEqual(ocr.preferred_language(["こんにちは！", "そうだ。"]), "ja")
+        self.assertEqual(ocr.preferred_language(["前面有危險！"]), "zh")

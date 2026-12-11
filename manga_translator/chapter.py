@@ -87,16 +87,22 @@ def _retry(operation, on_error=None):
                 raise
 
 
-def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
+def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory):
     plausibility = ocr_language.Plausibility()
     items = queue.pages(job_id)
-    recognized = sum(item["analysis"] is not None for item in items)
+    def already_recognized(item):
+        if item["analysis"] is None:
+            return False
+        return (settings.get("passthrough") or json.loads(item["analysis"]).get("reader") == "baberu"
+                or item["result"] and (page_directory / f"{item['number']:04d}.png").is_file())
+
+    recognized = sum(bool(already_recognized(item)) for item in items)
     phase = "import" if settings.get("passthrough") else "ocr"
     queue.update_activity(job_id, phase, recognized, len(items))
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
-        if item["analysis"] is not None:
+        if already_recognized(item):
             continue
         number = item["number"]
         try:
@@ -108,7 +114,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
                     assets, settings["translate_sfx"], settings.get("ocr_revision", 1) >= 2,
                     settings.get("comic_detector", False),
                     koharu_detector=settings.get("koharu_detector", False),
-                    baberu_reader=settings.get("baberu_reader", False), baberu_plausibility=plausibility,
+                    baberu_plausibility=plausibility,
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
@@ -196,7 +202,12 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
 
 def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, assets):
     items = queue.pages(job_id)
-    analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
+    analyses = {}
+    for item in items:
+        if item["analysis"]:
+            analysis = json.loads(item["analysis"])
+            if settings.get("passthrough") or analysis.get("reader") == "baberu":
+                analyses[item["number"]] = analysis
     plausibility = ocr_language.Plausibility()
     for item in items:
         number = item["number"]
@@ -217,12 +228,12 @@ def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, 
         if not _active(queue, job_id):
             return
         number = item["number"]
-        if number not in analyses:
-            continue
         path = page_directory / f"{number:04d}.png"
         if item["result"] and path.is_file():
             context.learn(json.loads(item["result"]))
             print(f"Seite {number}/{len(items)} · Fortschritt übernommen", flush=True)
+            continue
+        if number not in analyses:
             continue
         try:
             result = _retry(
@@ -303,7 +314,7 @@ def process(queue, job, preflight, assets, worker_script):
             if not descriptors:
                 raise ValueError("Keine lesbaren Bildseiten gefunden.")
             queue.prepare(job_id, fingerprint, [name for name, _ in descriptors])
-            _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets)
+            _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory)
             _render_pages(queue, job_id, descriptors, settings, translator, page_directory, assets)
 
         report = _report(queue, job, settings, page.seconds(started))

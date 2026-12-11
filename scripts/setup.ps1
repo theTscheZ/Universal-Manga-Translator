@@ -169,6 +169,7 @@ try {
 
     Invoke-Checked 'Installiere Python-Pakete.' $venvPython @('-m', 'pip', 'install', '--only-binary=:all:', '-r', 'requirements.txt')
     Invoke-Checked 'Pruefe Windows-Oberflaeche.' $venvPython @('-c', 'import tkinter')
+    Invoke-Checked 'Richte Baberu fuer die Texterkennung ein.' $venvPython @('-m', 'manga_translator', 'baberu-install')
     if ($SkipBergamot) {
         Invoke-Checked 'Lade Tesseract-Sprachprofile und Schriften.' $venvPython @('scripts/setup_assets.py', '--skip-bergamot')
     } else {

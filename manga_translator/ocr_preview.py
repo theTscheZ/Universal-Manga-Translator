@@ -9,9 +9,14 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from . import baberu, detector, formats, koharu, ocr, ocr_language, page
+from .ui_widgets import Scrollable, SelectableLabel
 
 
-def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False, baberu_reader=False):
+def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False):
+    if source != "auto" and source not in baberu.LANGUAGES:
+        raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
+    if not baberu.ready(assets):
+        raise ValueError("Baberu fehlt. Wähle in den Einstellungen „Baberu einrichten“.")
     if number < 1:
         raise ValueError("Die erste Seite hat die Nummer 1.")
     paths_file = assets / "windows-tools.json"
@@ -37,7 +42,7 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
         image = load()
     result = page.recognize(image, source, True, tesseract, assets, False, extended=True,
                             comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector,
-                            baberu_reader=baberu_reader, baberu_plausibility=ocr_language.Plausibility())
+                            baberu_plausibility=ocr_language.Plausibility())
     return name, image, result
 
 
@@ -47,8 +52,9 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
     width = min(960, parent.winfo_screenwidth() - 70)
     height = min(850, parent.winfo_screenheight() - 100)
     window.geometry(f"{width}x{height}")
-    frame = ttk.Frame(window, padding=12)
-    frame.pack(fill="both", expand=True)
+    viewport = Scrollable(window, padding=12)
+    viewport.pack(fill="both", expand=True)
+    frame = viewport.content
     ocr_regions = result["regions"]
     detector_regions = result.get("comic_detector_trace")
     layer = tk.StringVar(value="ocr")
@@ -61,10 +67,10 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
                     command=lambda: switch()).pack(side="left")
     summary = tk.StringVar()
     details = tk.StringVar()
-    ttk.Label(frame, textvariable=summary, wraplength=max(200, width - 45)).pack(anchor="w", pady=(5, 0))
-    canvas = tk.Canvas(frame, background="#192233", highlightthickness=0)
+    SelectableLabel(frame, textvariable=summary, wraplength=max(200, width - 70)).pack(anchor="w", fill="x", pady=(5, 0))
+    canvas = tk.Canvas(frame, background="#192233", highlightthickness=0, width=300, height=380)
     canvas.pack(fill="both", expand=True, pady=8)
-    ttk.Label(frame, textvariable=details, wraplength=max(200, width - 45),
+    SelectableLabel(frame, textvariable=details, wraplength=max(200, width - 70),
               justify="left").pack(anchor="w", fill="x")
     regions = ocr_regions
     selected = None
@@ -78,7 +84,7 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
         baberu_setup.pack(side="left")
         baberu_read = ttk.Button(actions, text="Rahmen mit Baberu lesen", command=lambda: compare_baberu())
         baberu_read.pack(side="left", padx=(8, 0))
-        ttk.Label(frame, textvariable=baberu_hint, wraplength=max(200, width - 45),
+        SelectableLabel(frame, textvariable=baberu_hint, wraplength=max(200, width - 70),
                   justify="left").pack(anchor="w", fill="x")
 
     def selection_key():
@@ -140,9 +146,9 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
                             "Orange: verworfen · Schwächere Vorschläge werden nicht angezeigt.")
         else:
             regions = ocr_regions
-            green = sum(region["status"] == "offen" for region in regions)
+            green = sum(bool(region.get("text_confirmed")) for region in regions)
             summary.set(f"{len(regions)} Regionen · Grün: {green} lesbar · "
-                        f"Gelb: {len(regions) - green} unsicher oder übersprungen")
+                        f"Gelb: {len(regions) - green} unsicher oder übersprungen. Klick zeigt, ob die Position zum Ersetzen reicht.")
         details.set("Klick auf einen Rahmen für Details. Mehrfachklick wechselt bei Überlappungen."
                     if regions else "In dieser Ebene sind keine Rahmen sichtbar.")
         refresh_baberu()
@@ -168,7 +174,7 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
             if layer.get() == "detector":
                 color = "#40a9ff" if region["accepted"] else "#ff8b38"
             else:
-                color = "#16c273" if region["status"] == "offen" else "#ffbf24"
+                color = "#16c273" if region.get("text_confirmed") else "#ffbf24"
             canvas.create_rectangle(x0 + x * scale, y0 + y * scale,
                                     x0 + (x + w) * scale, y0 + (y + h) * scale,
                                     outline=color, width=3 if index == selected else 2)
@@ -194,15 +200,10 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
             details.set(f"Vorschlag {index + 1} · Modellwert {region['score']:.1%} · {region['reason']}")
         else:
             reason = region.get("reason", "OCR akzeptiert")
-            confidence = f" · Konfidenz {region['confidence']:g}" if "confidence" in region else ""
             reader = " · Baberu" if region.get("reader") == "baberu" else ""
-            backup = region.get("tesseract_original")
-            alternative = region.get("baberu_original") if not reader else None
             reason = reason + reader
-            details.set(f"Region {index + 1} · {reason}{confidence}\n"
-                        f"{region.get('original') or '(kein Text gelesen)'}"
-                        + (f" · Tesseract: {backup}" if backup else "")
-                        + (f" · Baberu (nicht übernommen): {alternative}" if alternative else ""))
+            details.set(f"Region {index + 1} · {reason}\n"
+                        f"{region.get('original') or '(kein Text gelesen)'}")
         refresh_baberu()
         draw()
 

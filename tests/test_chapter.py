@@ -149,9 +149,12 @@ class ChapterTests(unittest.TestCase):
         from manga_translator import ocr, page
 
         region = ocr.Region((5, 5, 50, 40), np.full((40, 50), 255, dtype=np.uint8))
-        reading = ocr.Reading("en", "Click!", 90, [(5, 5, 20, 10)], False)
+        ink = np.zeros((40, 50), dtype=bool)
+        ink[5:15, 5:25] = True
         with (patch.object(ocr, "detect", return_value=[region]),
-              patch.object(ocr, "readings", return_value=[reading]), Image.open(self.original) as image):
+              patch.object(ocr, "positioning_ink", return_value=ink),
+              patch.object(ocr, "positions", return_value=([(5, 5, 20, 10)], False)),
+              patch.object(page.baberu, "read", return_value="Click!"), Image.open(self.original) as image):
             analysis = page.recognize(image, "en", True, None, ROOT / ".assets", False)
         self.assertEqual(analysis["regions"][0]["status"], "offen")
 

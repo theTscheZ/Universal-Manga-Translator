@@ -2,7 +2,7 @@
 
 Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Lokale Übersetzungsmodelle funktionieren nach der Einrichtung offline. Optional steht eine ChatGPT-Anmeldung für das im Abo enthaltene Codex-Kontingent zur Verfügung.
 
-Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bibliothek und die persistente Warteschlange. Die CLI bleibt verfügbar. Der native Android-Reader folgt in einem späteren Meilenstein. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Die Windows-Oberfläche unterstützt lokale Kapitel, die MangaDex-Suche, eine Bibliothek und die persistente Warteschlange. Die Ansichten sind scrollbar. Infotexte und OCR-Ausgaben lassen sich mit der Maus markieren; bei Tabellen ist der vollständige Zelltext per Rechtsklick erreichbar. Die CLI bleibt verfügbar. Der native Android-Reader folgt in einem späteren Meilenstein. Den aktuellen Stand und die Abnahmegrenzen dokumentieren [ROADMAP.md](ROADMAP.md), [RESEARCH.md](RESEARCH.md) und [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Installation unter Windows
 
@@ -63,16 +63,16 @@ Vorausgesetzt sind Python 3.12 mit venv, Node.js mit npm und Tesseract 5 aus der
 .venv/bin/python -m manga_translator "/pfad/zum/kapitel" -o out/kapitel
 ```
 
-Das Setup lädt OCR- und Übersetzungsmodelle, WASM und Schriften. Diese belegen rund 217 MiB zuzüglich der Python-Abhängigkeiten. Es speichert die Modelle in `node_modules/` und `.assets/`.
+Das Setup lädt OCR- und Übersetzungsmodelle, WASM und Schriften. Diese belegen zusammen rund 330 MiB zuzüglich der Python-Abhängigkeiten. Es speichert die Modelle in `node_modules/` und `.assets/`.
 
 ## Eingabe und Ausgabe
 
-- `--source auto` ist der Standard. `--source en`, `ja`, `ko` oder `zh` fixiert die Ausgangssprache und spart OCR-Aufrufe.
+- `--source auto` ist der Standard. `--source en`, `ja` oder `zh` fixiert die Ausgangssprache. Koreanische OCR wird von Baberu nicht unterstützt.
 - `--direction rtl` ist der Standard. `--direction ltr` ändert die Reihenfolge der Textblöcke innerhalb einer Zeile.
 - Bildnamen werden numerisch sortiert. Ein PDF wird mit 150 dpi gerastert. Ein neues Kapitel braucht ein freies Zielverzeichnis.
 - Die PDF heißt beispielsweise `Kapitel 7 – Der Turm.pdf`. Windows erlaubt im Dateinamen keinen Doppelpunkt. Lokale Importe haben Felder für Kapitelnummer und Kapiteltitel. Ordner erhalten lesbare Namen. Falls ein Ordnername schon belegt ist, wird er durchnummeriert.
 - Standardmäßig bleiben nach dem Export die PDF und `report.json` erhalten. Für Einzelbilder aktiviere unter **Einstellungen** die Option **Einzelne Seitenbilder zusätzlich zum PDF behalten** oder nutze `--keep-pages` in der CLI. Der Bericht enthält Sprache, OCR-Ergebnisse, Auslassungen und Laufzeiten.
-- Unsichere Regionen werden unverändert exportiert. Auch bei einer hohen OCR-Konfidenz kann der erkannte Text falsch sein. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
+- Unsichere Regionen werden unverändert exportiert. Auch eine stabile Baberu-Lesung kann einen Lesefehler enthalten. Die Konsolenausgabe zählt die tatsächlich ersetzten Regionen.
 
 ## Kapitelaufträge fortsetzen
 
@@ -95,13 +95,13 @@ Das PDF wird erst veröffentlicht, wenn alle Seiten verarbeitet wurden. Ein Auft
 
 Unter **Einstellungen → Zusatzdetektor** kannst du weiterhin den bisherigen Comic-Textdetektor verwenden oder **Koharu Layout HighRes** wählen. Klicke einmal auf **Detektor einrichten** (ca. 175 MB Modell plus ONNX Runtime, falls es noch fehlt). Die Auswahl gilt für die Vorschau und neue Kapitelaufträge. Die Verarbeitung läuft lokal auf der CPU. Mit **Koharu vor Filtern** in der Vorschau kannst du dessen Dialog- und SFX-Vorschläge prüfen. SFX bleiben standardmäßig erhalten. Unsichere OCR und unsichere Textentfernung lassen die Vorlage weiterhin stehen. Koharu ist nur der Detektor, kein Ersatz für die OCR und kein Inpainting-Modell.
 
-Unter **Dateiimport → Texterkennung prüfen** öffnest du eine Originalseite. Bei Ordnern, Archiven und PDFs wählst du die Seitennummer (ab 1). Die Vorschau verwendet die gewählte Ausgangssprache und den gewählten Zusatzdetektor. Grüne Rahmen zeigen zuverlässig gelesene Regionen, gelbe erkannte, aber unsichere oder übersprungene Regionen. Ein Klick zeigt den Originaltext und ggf. den Grund. Die Vorschau läuft lokal, startet keinen Kapitelauftrag, ändert keine Dateien und benötigt kein ChatGPT-Kontingent. Ein fehlender OCR-Rahmen bedeutet, dass die Stelle nicht bis zur OCR kam. In der Ebene des jeweiligen Zusatzdetektors vor Filtern siehst du Modellvorschläge ab 10 % Modellwert: blau für weitergegebene, orange für verworfene. Der Klick zeigt Modellwert und Filtergrund. Diese Ebene betrifft nur den ausgewählten Zusatzdetektor, nicht die geometrische Basissuche.
+Unter **Dateiimport → Texterkennung prüfen** öffnest du eine Originalseite. Bei Ordnern, Archiven und PDFs wählst du die Seitennummer (ab 1). Die Vorschau verwendet die gewählte Ausgangssprache und den gewählten Zusatzdetektor. Grüne Rahmen zeigen gelesenen Text, gelbe unsichere oder übersprungene Regionen. Ob sich der Text auch sicher ersetzen lässt, steht separat in den Details. Ein Klick zeigt den Originaltext und ggf. den Grund. Die Vorschau läuft lokal, startet keinen Kapitelauftrag, ändert keine Dateien und benötigt kein ChatGPT-Kontingent. Ein fehlender OCR-Rahmen bedeutet, dass die Stelle nicht bis zur OCR kam. In der Ebene des jeweiligen Zusatzdetektors vor Filtern siehst du Modellvorschläge ab 10 % Modellwert: blau für weitergegebene, orange für verworfene. Der Klick zeigt Modellwert und Filtergrund. Diese Ebene betrifft nur den ausgewählten Zusatzdetektor, nicht die geometrische Basissuche.
 
 Die Texterkennung läuft vor der Übersetzung. Qwen kann erkannte Dialoge flüssiger formulieren und in den Kapitelzusammenhang einordnen. Übersehene Blasen brauchen eine bessere Texterkennung.
 
 Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für zusätzliche Textbereiche wähle unter **Einstellungen → Zusatzdetektor** den Comic-Textdetektor und klicke **Detektor einrichten**. Es lädt rund 95 MB. Der Detektor schlägt unter anderem freistehenden Text auf hellem, einheitlichem Hintergrund vor. Bereiche mit unsicherem Hintergrund bleiben geschützt. In der CLI kann das installierte Modell mit `--comic-detector` ausgewählt werden.
 
-In der Vorschau kannst du zusätzlich **Baberu einrichten** und einen Rahmen mit **Rahmen mit Baberu lesen** prüfen. Das funktioniert auch mit orangefarbenen Detektor-Vorschlägen. Der Klick ist ein lokaler Vergleich. Sobald Baberu eingerichtet ist, verwenden neue Kapiteljobs und die OCR-Vorschau es standardmäßig für Englisch, Japanisch und Chinesisch. Über **Einstellungen → OCR-Lesemodell → Nur Tesseract** kannst du zurückwechseln. Tesseract liefert weiterhin die Buchstabenpositionen und dient als Rückfall. Bei unsicheren Baberu-Lesungen mit brauchbaren Buchstabenpositionen prüft Gemma 3 lokal, ob der Text in der Ausgangssprache plausibel ist. Unter **Einstellungen → Lokalen OCR-Check einrichten** wird ein vorhandenes unterstütztes Gemma-3-Modell übernommen oder Gemma 3 1B (ca. 806 MB) über Ollama geladen. Der Check übersetzt und korrigiert nichts. ChatGPT erhält nur freigegebene Texte zur normalen Übersetzung; ohne lokalen Check oder bei Ablehnung bleibt die Blase unverändert. Bildschutz und Detektorschwellen bleiben unverändert.
+**Baberu** ist der einzige Textleser für Vorschau und Kapitel. Falls es fehlt, wähle **Einstellungen → Baberu einrichten** (ca. 122 MB), oder `python -m manga_translator baberu-install`. **Rahmen mit Baberu lesen** funktioniert auch mit orangefarbenen Detektor-Vorschlägen und zeigt die direkte Lesung. Tesseract liefert nur Positionen, keinen Text und keinen Textrückfall. Unsichere Baberu-Lesungen prüft **Gemma 3** lokal auf Sprachplausibilität, auch wenn die Positionen zum sicheren Ersetzen fehlen. Einrichtung über **Einstellungen → Lokalen OCR-Check einrichten**. Plausibler Text wird in der Vorschau grün; ohne sichere Positionen bleibt das Original im PDF trotzdem unverändert. ChatGPT ist am OCR-Check nicht beteiligt.
 
 ## Kapitelkontext und Glossar
 

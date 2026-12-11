@@ -10,8 +10,8 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from manga_translator import ocr_preview, page
-from manga_translator.ocr import Reading, Region
+from manga_translator import baberu, ocr_preview, page
+from manga_translator.ocr import Region
 
 
 class OCRPreviewTests(unittest.TestCase):
@@ -21,34 +21,27 @@ class OCRPreviewTests(unittest.TestCase):
         accepted = Region((10, 10, 50, 30), mask)
         weak = Region((10, 50, 50, 30), mask, extra_outline=True)
         empty = Region((10, 90, 50, 30), mask)
-        certain = Reading("en", "Hello", 95, [], False)
-        uncertain = Reading("en", "Wail", 60, [], False)
+        for x, y in ((18, 19), (18, 59)):
+            ImageDraw.Draw(image).rectangle((x, y, x + 12, y + 8), fill="black")
         with patch.object(page.ocr, "detect", return_value=[accepted, weak, empty]), \
              patch.object(page.panels, "reading_order", return_value=[(1, r) for r in (accepted, weak, empty)]), \
-             patch.object(page.ocr, "readings", side_effect=lambda gray, region, *args:
-                          [certain] if region is accepted else [uncertain] if region is weak else []), \
-             patch.object(page.render, "emphasis", return_value=None) as emphasis:
-            standard = page.recognize(image, "en", True, "", Path("."), False)
-            self.assertEqual(len(standard["regions"]), 2)
-            emphasis.reset_mock()
+             patch.object(page.baberu, "read", side_effect=["Hello", "Wait", "Hello", "Stop"]), \
+             patch.object(page.ocr, "positions", side_effect=[([(8, 9, 13, 9)], False), ([], False)]), \
+             patch.object(page.render, "emphasis") as emphasis:
             diag = page.recognize(image, "en", True, "", Path("."), False, diagnostics=True)
             emphasis.assert_not_called()
         self.assertEqual([r["status"] for r in diag["regions"]], ["offen", "ocr_unsicher", "ocr_unsicher"])
-        self.assertEqual(diag["regions"][1]["original"], "Wail")
-        self.assertIn("nicht sicher", diag["regions"][1]["reason"])
-        self.assertIn("Keine lesbaren Zeichen", diag["regions"][2]["reason"])
+        self.assertEqual(diag["regions"][1]["original"], "Wait")
+        self.assertIn("Sprachprüfung nicht verfügbar", diag["regions"][1]["reason"])
+        self.assertIn("keinen Text", diag["regions"][2]["reason"])
 
     @unittest.skipUnless(shutil.which("tesseract"), "Tesseract fehlt")
     def test_preview_reads_only_selected_cbz_page(self):
-        lang = next((p for p in (Path(".assets/tessdata/eng.traineddata"),
-                                Path("/usr/share/tesseract-ocr/5/tessdata/eng.traineddata")) if p.is_file()), None)
-        if not lang:
-            self.skipTest("Englisches OCR-Profil fehlt")
+        assets = Path(".assets").resolve()
+        if not (assets / "tessdata/eng.traineddata").is_file() or not baberu.ready(assets):
+            self.skipTest("Englisches Positionsprofil oder Baberu fehlt")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            assets = root / "assets"
-            (assets / "tessdata").mkdir(parents=True)
-            shutil.copyfile(lang, assets / "tessdata/eng.traineddata")
             source = root / "chapter.cbz"
             png = root / "page.png"
             image = Image.new("RGB", (800, 900), "#d8d8d8")
@@ -66,7 +59,7 @@ class OCRPreviewTests(unittest.TestCase):
             self.assertEqual(name, "02.png")
             self.assertEqual(preview.tobytes(), image.tobytes())
             self.assertEqual(source.read_bytes(), original)
-            self.assertTrue(any("Hello there" in region.get("original", "") for region in result["regions"]), result)
+            self.assertTrue(any("hello there" in region.get("original", "").casefold() for region in result["regions"]), result)
             with self.assertRaisesRegex(ValueError, "enthält 2 Seiten"):
                 ocr_preview.analyze(source, 3, "en", assets)
 
