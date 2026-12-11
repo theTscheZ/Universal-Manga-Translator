@@ -130,7 +130,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
                 last_backend = backend
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
-            queue.update_activity(job_id, phase, recognized, total, item["name"])
+            queue.update_activity(job_id, phase, recognized, total, item["name"], backend=backend)
             print(f"OCR {number}/{len(descriptors)} · {item['name']}", flush=True)
         except PROCESS_ERRORS as error:
             queue.page_error(job_id, number, f"OCR: {error}")

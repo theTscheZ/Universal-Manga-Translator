@@ -128,6 +128,10 @@ class Queue:
                 since INTEGER NOT NULL,
                 baseline INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS activity_backend (
+                job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+                backend TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS glossary (
                 series TEXT NOT NULL,
                 chapter INTEGER NOT NULL,
@@ -291,9 +295,10 @@ class Queue:
         """, (job,)).fetchone()
 
     def activity(self, job):
-        return self.db.execute("SELECT * FROM activity WHERE job=?", (job,)).fetchone()
+        return self.db.execute("""SELECT activity.*, activity_backend.backend FROM activity
+            LEFT JOIN activity_backend USING (job) WHERE activity.job=?""", (job,)).fetchone()
 
-    def update_activity(self, job, phase, done, total, detail=""):
+    def update_activity(self, job, phase, done, total, detail="", *, backend=None):
         with self.db:
             self.db.execute("""
                 INSERT INTO activity VALUES (?, ?, ?, ?, ?, unixepoch(), ?)
@@ -304,6 +309,11 @@ class Queue:
                     baseline=CASE WHEN activity.phase=excluded.phase AND excluded.done>activity.done
                                   THEN activity.baseline ELSE excluded.baseline END
             """, (job, phase, done, total, detail, done))
+            if backend and phase == "ocr":
+                self.db.execute("""INSERT INTO activity_backend VALUES (?,?)
+                    ON CONFLICT(job) DO UPDATE SET backend=excluded.backend""", (job, backend))
+            else:
+                self.db.execute("DELETE FROM activity_backend WHERE job=?", (job,))
 
     def next(self, job=None):
         if job is not None:

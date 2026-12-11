@@ -1,0 +1,125 @@
+"""Recover and replace an entire narrow balloon when lettering touches nearby art."""
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageOps
+
+from . import baberu, render
+
+
+@dataclass
+class Candidate:
+    rows: tuple
+    erase: np.ndarray
+    safe: np.ndarray
+    glyph_height: int
+
+
+def candidate(gray, region, reading, threshold):
+    """Make a bounded overpaint stencil from originally located word rows."""
+    _, _, w, h = region.box
+    if not (region.extra_outline and not region.detected_text and not reading.vertical
+            and 34 <= w <= 105 and h >= 1.45 * w):
+        return None
+    rows = tuple(render.line_bounds(reading.words))
+    if not 4 <= len(rows) <= 8:
+        return None
+    glyph_height = round(float(np.median([y2-y1 for _, y1, _, y2 in rows])))
+    if not 8 <= glyph_height <= 23 or any(
+            x1 < 0 or y1 < 0 or x2 > w or y2 > h or y2-y1 < .60 * glyph_height
+            or y2-y1 > 1.60 * glyph_height or x2-x1 < glyph_height
+            for x1, y1, x2, y2 in rows):
+        return None
+    if any(not 2 <= after[1]-before[3] <= .9 * glyph_height for before, after in zip(rows, rows[1:])):
+        return None
+    gray = region.crop(gray)
+    mask = region.mask > 0
+    dark = gray < threshold
+    top = max(0, rows[0][1] - glyph_height // 2)
+    bottom = min(h, rows[-1][3] + glyph_height // 2)
+    local_paper = gray[top:bottom][mask[top:bottom]]
+    if not len(local_paper) or np.mean(local_paper >= 225) < .57:
+        return None
+
+    missing_ink = dark & ~mask
+    zone = np.zeros_like(mask)
+    touched = []
+    reach = max(3, round(glyph_height * .35))
+    extension = max(3, round(glyph_height * 1.12))
+    for index, (x1, y1, x2, y2) in enumerate(rows):
+        right = np.count_nonzero(missing_ink[y1:y2, max(0, x2-1):min(w, x2+reach)])
+        left = np.count_nonzero(missing_ink[y1:y2, max(0, x1-reach):min(w, x1+1)])
+        trailing = right >= max(3, glyph_height // 4)
+        leading = left >= max(3, glyph_height // 4)
+        if trailing or leading:
+            touched.append(index)
+        a = max(0, x1 - (extension if leading else 2))
+        b = min(w, x2 + (extension if trailing else 2))
+        zone[max(0, y1-2):min(h,y2+2), a:b] = True
+    # True contact is limited to few adjoining rows, not throughout the art.
+    if not touched or len(touched) > 2 or any(b != a+1 for a,b in zip(touched,touched[1:])):
+        return None
+    erase = zone & (gray < 245)
+    if not erase.any() or np.count_nonzero(erase & ~mask) > glyph_height ** 2 * len(touched):
+        return None
+    protected = cv2.dilate((dark & ~erase).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    safe = ((mask & (gray >= 225)) | zone) & ~protected
+    safe[:top] = safe[bottom:] = False
+    safe[:, [0, -1]] = False
+    return Candidate(rows, erase, safe.astype(np.uint8), glyph_height)
+
+
+def _key(text):
+    return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+
+
+def full_read(image, region, found, partial, assets):
+    """Both unmasked crops must agree and retain the established clean lines."""
+    x, y, w, h = region.box
+    left = min(rect[0] for rect in found.rows)
+    right = max(rect[2] for rect in found.rows)
+    start, end = found.rows[0][1], found.rows[-1][3]
+    height = found.glyph_height
+    partial = _key(partial)
+    if len(partial) < 6:
+        return None
+    readings = []
+    for up, down, extra in ((.35, .64, 1.), (.45, .5, .35)):
+        bounds = (x+max(0,left-round(.45*height)), y+max(0,start-round(up*height)),
+                  x+min(w,right+round(extra*height)), y+min(h,end+round(down*height)))
+        crop = ImageOps.expand(image.crop(bounds), border=5, fill="white")
+        text = " ".join(baberu.read(crop, assets).split())
+        key = _key(text)
+        if (not re.fullmatch(r'''[A-Za-z0-9 ,.!?‘'’—–-]+''', text)
+                or not key.endswith(partial) or not 2 <= len(key)-len(partial) <= 12):
+            return None
+        readings.append(text)
+    return readings[0] if _key(readings[0]) == _key(readings[1]) else None
+
+
+def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False):
+    """Overpaint only the audited rows, then render the German as one block."""
+    source = region.crop(rgb)
+    y1 = max(0, found.rows[0][1] - found.glyph_height // 2)
+    y2 = min(source.shape[0], found.rows[-1][3] + found.glyph_height // 2)
+    font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
+    layout = render._layout(render._words(text), found.safe[y1:y2], (font, font),
+                            max(11, min(34, round(found.glyph_height * 1.55))), min_size=9)
+    if layout is None:
+        return "text_passt_nicht", "BoldItalic", None
+    if not dry_run:
+        safe = found.safe > 0
+        white = source[safe & ~found.erase]
+        color = np.median(white, axis=0).astype(np.uint8) if len(white) else np.array((255, 255, 255), np.uint8)
+        source[found.erase] = color
+        glyphs = Image.new("L", (source.shape[1], y2-y1))
+        render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+        alpha = np.asarray(glyphs)[...,None].astype(float) / 255
+        visible = (alpha[...,0] > 0) & safe[y1:y2]
+        piece = source[y1:y2]
+        piece[visible] = np.round(piece[visible]*(1-alpha[visible]) + 25*alpha[visible]).astype(np.uint8)
+    return "übersetzt", "BoldItalic", "lokal_uebermalt"

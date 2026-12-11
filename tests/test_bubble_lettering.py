@@ -39,3 +39,15 @@ class BubbleLetteringTests(TestCase):
     def test_one_row_is_not_enough_evidence(self):
         self.gray[52:59, 5:35] = 255
         self.assertIsNone(bubble_lettering.candidate(self.gray, self.region, open_rim=True))
+
+    def test_halftone_dots_do_not_hide_complete_letter_rows(self):
+        y, x = np.indices(self.gray.shape)
+        paper = self.gray == 255
+        self.gray[paper] = np.where((x + y) % 3 == 0, 164, 222)[paper]
+        found = bubble_lettering.candidate(self.gray, self.region)
+        self.assertIsNotNone(found)
+        self.assertTrue(found.textured)
+        self.assertEqual(int(found.letters.sum()), 2 * 4 * 3 * 7)
+        self.assertFalse(found.erase[:, 32].any())
+        with patch.object(bubble_lettering.baberu, "read", return_value="COME BACK!"):
+            self.assertEqual(bubble_lettering.confirm(found, "Come back!", Path(".")), "Come back!")

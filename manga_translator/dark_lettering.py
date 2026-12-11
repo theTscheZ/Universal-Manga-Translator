@@ -153,6 +153,39 @@ def _plain_candidate(rgb, box):
     return Candidate((x, y, w, h), ocr, erase, safe.astype(np.uint8) * 255, size)
 
 
+def positioned_candidate(rgb, region, reading):
+    """Match a compact caption mask to stored word positions after edge rejection."""
+    x, y, w, h = region.box
+    if not (24 <= w <= 150 and 18 <= h <= 55 and reading.words and not reading.vertical):
+        return None
+    if len(render.line_bounds(reading.words)) != 2:
+        return None
+    expected = render._word_areas(region, reading) > 0
+    gray = cv2.cvtColor(rgb[y:y+h, x:x+w], cv2.COLOR_RGB2GRAY)
+    positioned_ink = (gray < 155) & expected
+
+    # A model rectangle may include a sliver of exterior rays at the top
+    # or bottom. Try moving by a couple of pixels, never enlarging the crop.
+    variants = [(0, 0), (1, 0), (2, 0), (0, 1), (0, 2), (1, 1), (2, 1), (1, 2), (2, 2)]
+    for top, bottom in variants:
+        stop = h - bottom
+        found = candidate_from_box(rgb, (x, y + top, w, stop - top))
+        if found is None or found.light_halo:
+            continue
+        selected = np.asarray(found.ocr_image.convert("L")) < 120
+        count = np.count_nonzero(selected)
+        if not count or np.count_nonzero(selected & expected[top:stop]) < .92 * count:
+            continue
+        # The old coordinates can include some touching rays, but a mask
+        # that skips a whole recognized word or line must never be accepted.
+        if np.count_nonzero(found.erase & positioned_ink[top:stop]) < .85 * np.count_nonzero(positioned_ink):
+            continue
+        if all(np.any(selected[max(0, wy-top):max(0, wy+wh-top), max(0, wx):wx+ww])
+               for wx, wy, ww, wh in reading.words):
+            return found
+    return None
+
+
 def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     """Draw only inside the available light area, protecting line art."""
     x, y, w, h = candidate.box

@@ -16,6 +16,7 @@ class Candidate:
     erase: np.ndarray
     safe: np.ndarray
     height: int
+    textured: bool = False
 
 
 def candidate(gray, region, *, open_rim=False):
@@ -31,12 +32,18 @@ def candidate(gray, region, *, open_rim=False):
         if x < 1 or np.mean(gray[y:y+h, x-1] < 155) < .92:
             return None
     valid = region.mask > 0
-    if not valid.any() or np.mean(crop[valid] > 225) < .76:
+    if not valid.any():
+        return None
+    local_gray = crop[valid]
+    textured = np.mean(local_gray > 225) < .76
+    if textured and (open_rim or np.median(local_gray) < 188 or np.mean(local_gray < 120) > .09):
         return None
     # In a narrow panel-edge bubble an open glyph can be part of the panel
     # rule outside this box. The border outside the crop is never touched.
     raw = crop < 155
-    ink = raw if open_rim else raw & valid
+    # Screentone dots can look like hundreds of tiny characters at the
+    # ordinary threshold. Use just high-contrast letter cores to find rows.
+    ink = raw if open_rim else ((crop < 120) if textured else raw) & valid
     _, tags, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
     # Exclude balloon contours, continuous rules and unrelated large marks.
     glyphs = []
@@ -68,14 +75,35 @@ def candidate(gray, region, *, open_rim=False):
                     and top - 1 <= y and y + height <= bottom + 2):
                 glyphs.append(label)
     letters = np.isin(tags, glyphs)
+    if textured:
+        # Attach tiny low-contrast punctuation on the row baseline when
+        # nearby dark cores are absent (e.g. the last dot of an ellipsis).
+        _, fringe_tags, fringe_stats, _ = cv2.connectedComponentsWithStats((raw & valid).astype(np.uint8))
+        for band in bands:
+            top, bottom = int(band[0]), int(band[-1]) + 1
+            _, xs = np.where(letters[top:bottom])
+            left, right = int(xs.min()), int(xs.max()) + 1
+            for label, (x, y, width, height, area) in enumerate(fringe_stats[1:], 1):
+                if (left <= x <= right + nominal // 2 and bottom - 3 <= y < bottom
+                        and 2 <= area <= 5 and width <= 3 and height <= 3):
+                    letters |= fringe_tags == label
     # Protect any true artwork not included in the audited OCR mask.
     other = raw & ~letters
     around = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    erase = letters | (around & (crop < 238) & ~other)
+    erase = letters | (around & (crop < 238) & (~other if not textured else (crop >= 120)))
     if not open_rim:
         erase &= valid
     protected = cv2.dilate(other.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    safe = ((crop > 225) | erase) & ~protected
+    if textured:
+        # Typeset on the light area of the screentone, not just its bright
+        # pinholes. Preserve all isolated strongly dark art and the contour.
+        dark_art = np.isin(tags, [idx for idx, (_, _, w, h, area) in enumerate(stats[1:], 1)
+                                if idx not in glyphs and area >= 6 and max(w, h) >= 4])
+        safe = ((cv2.GaussianBlur(crop, (5, 5), 0) > 168) | erase)
+        safe &= cv2.dilate(dark_art.astype(np.uint8), np.ones((3, 3), np.uint8)) == 0
+        safe &= cv2.erode(valid.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    else:
+        safe = ((crop > 225) | erase) & ~protected
     if open_rim:
         # The flawed detected interior drops the left rule-adjacent line.
         # The new glyphs can use adjacent clean paper, but stay off the seam.
@@ -86,7 +114,7 @@ def candidate(gray, region, *, open_rim=False):
         safe &= valid
     safe[[0, -1]] = False
     safe[:, [0, -1]] = False
-    return Candidate(letters, erase, safe.astype(np.uint8), nominal)
+    return Candidate(letters, erase, safe.astype(np.uint8), nominal, textured)
 
 
 def _key(value):
@@ -114,10 +142,28 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
     font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
     layout = render._layout(render._words(text), found.safe, (font, font),
                             max(11, min(34, round(found.height * 1.65))), min_size=9)
+    if layout is None and found.textured:
+        # Keep the new text near the original rows, but allow a small shift
+        # if a hand-drawn dot or contour obstructs the centered placement.
+        for shift in range(2, 2 * found.height + 1, 2):
+            for top, bottom in ((2 * shift, h), (0, h - 2 * shift)):
+                if top >= bottom:
+                    continue
+                moved = render._layout(render._words(text), found.safe[top:bottom], (font, font),
+                                       max(11, min(34, round(found.height * 1.65))), min_size=9)
+                if moved is not None:
+                    layout = [(runs, x0, baseline + top) for runs, x0, baseline in moved]
+                    break
+            if layout is not None:
+                break
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:
-        target[found.erase] = 255
+        if found.textured:
+            restored = cv2.inpaint(target.copy(), found.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
+            target[found.erase] = restored[found.erase]
+        else:
+            target[found.erase] = 255
         glyphs = Image.new("L", (w, h))
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs)[..., None].astype(float) / 255

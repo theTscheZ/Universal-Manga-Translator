@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, baberu_retry, bubble_lettering, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
+from . import baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
 
 
 def _german_text(text):
@@ -386,10 +386,25 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 piece = minor_rim or _recover_clipped_dialogue(image, gray, region, boxes, assets)
                 if piece:
                     clipped, localized = piece
-                    if not minor_rim and (len(render.line_bounds(localized.words)) < len(render.line_bounds(boxes))
-                                          or _ocr_key(localized.text) != _ocr_key(original)):
-                        # A shortened fallback may be diagnostically useful,
-                        # but must not overwrite some original lines and leave others.
+                    threshold = ocr.ink_threshold(region.crop(gray), region.mask, True)
+                    found = contact_dialogue.candidate(gray, region, reading, threshold)
+                    # A minor rim crop can retain all row *positions* while
+                    # still masking parts of a glyph in those rows. Verify
+                    # the complete raw text against the independently clean tail.
+                    excerpt = (piece if not minor_rim else
+                               _recover_clipped_dialogue(image, gray, region, boxes, assets)) if found else None
+                    full = (contact_dialogue.full_read(image, region, found, excerpt[1].text, assets)
+                            if excerpt else None)
+                    if full:
+                        reading.text = full
+                        record.update(original=full, text_confirmed=True, status="offen",
+                                      reason="Vollständige Lesung am Rand; Berührung wird lokal übermalt",
+                                      contact_dialogue=True, reading=asdict(reading), vertical=False)
+                    elif found or (not minor_rim and
+                                   (len(render.line_bounds(localized.words)) < len(render.line_bounds(boxes))
+                                    or _ocr_key(localized.text) != _ocr_key(original))):
+                        # Don't repaint only a subset while the rest of the
+                        # source remains visible.
                         record.update(status="ocr_unsicher", reason="Nicht alle Textzeilen vollständig lokalisierbar",
                                       position_warning="Die ganze Blase bleibt unverändert.",
                                       local_excerpt=localized.text)
@@ -572,10 +587,26 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
-                status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
-                                                       tight=tight, custom_fonts=custom_fonts, dry_run=dry_run,
-                                                       allow_edge_sliver=bool(proposal.get("edge_sliver")),
-                                                       allow_rim_clip=bool(proposal.get("text_confirmed")))
+                contact = (contact_dialogue.candidate(gray, region, reading, threshold)
+                           if proposal.get("contact_dialogue") or (proposal.get("region_slice") and
+                                                                  proposal.get("text_confirmed")) else None)
+                if contact is not None:
+                    status, style, method = contact_dialogue.replace(pixels, region, contact, text, fonts,
+                                                                     custom_fonts=custom_fonts, dry_run=dry_run)
+                elif proposal.get("contact_dialogue"):
+                    status, style, method = "tinte_am_rand", None, None
+                else:
+                    status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
+                                                           tight=tight, custom_fonts=custom_fonts, dry_run=dry_run,
+                                                           allow_edge_sliver=bool(proposal.get("edge_sliver")),
+                                                           allow_rim_clip=bool(proposal.get("text_confirmed")))
+                if (status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
+                        and proposal.get("text_confirmed") and reading.language == "en"
+                        and (recovered := dark_lettering.positioned_candidate(pixels, region, reading))):
+                    repaired = dark_lettering.replace(pixels, recovered, text, fonts, custom_fonts=custom_fonts,
+                                                        dry_run=dry_run)
+                    if repaired[0] == "übersetzt":
+                        status, style, method = repaired
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

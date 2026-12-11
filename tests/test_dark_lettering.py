@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from manga_translator import dark_lettering
+from manga_translator import dark_lettering, detector, ocr, page
 
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
@@ -71,6 +71,35 @@ class DarkLetteringTests(TestCase):
                                  "übersetzt")
                 np.testing.assert_array_equal(rgb[:, 134:], before[:, 134:])
                 np.testing.assert_array_equal(rgb[:, start], before[:, start])
+
+    def test_rerender_cached_position_only_record_keeps_complete_caption(self):
+        font_file = ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"
+        if not font_file.is_file():
+            self.skipTest("Project fonts are not installed.")
+        image = Image.new("RGB", (380, 420), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype(str(font_file), 16)
+        draw.text((40, 54), "THE STORM", fill="black", font=font)
+        draw.text((57, 68), "CLOSER...!!", fill="black", font=font)
+        for i in range(6):
+            draw.line(((140, 49 + i * 6), (135, 44 + i * 6)), fill="black", width=1)
+        rgb = np.asarray(image)
+        box = (33, 49, 106, 39)
+        region = detector.rectangle(box)
+        original = "THE STORM CLOSER...!!"
+        words = [(7, 7, 97, 13), (23, 22, 75, 12)]
+        reading = ocr.Reading("en", original, 0., words, False)
+        self.assertIsNotNone(dark_lettering.positioned_candidate(rgb, region, reading))
+        incomplete = ocr.Reading("en", original, 0., words + [(102, 9, 3, 5)], False)
+        self.assertIsNone(dark_lettering.positioned_candidate(rgb, region, incomplete))
+        cached = {"extended": True, "regions": [{
+            "box": box, "status": "offen", "detector": "koharu", "original": original,
+            "text_confirmed": True, "reading": vars(reading),
+        }]}
+        with patch.object(page.render, "replace", return_value=("tinte_am_rand", None, None)):
+            output, report, _ = page.typeset(image, cached, ["Der Sturm naht!"], True, ASSETS / "fonts")
+        self.assertEqual(report[0]["cleanup"], "schwarze_glyphenmaske")
+        np.testing.assert_array_equal(np.asarray(output)[:, 134:], rgb[:, 134:])
 
     def test_does_not_accept_an_arbitrary_two_line_subset_in_a_tall_box(self):
         rgb, _ = self.fixture()

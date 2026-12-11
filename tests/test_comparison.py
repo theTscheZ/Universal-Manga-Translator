@@ -1,0 +1,120 @@
+"""Page comparison keeps the same original numbering for jobs and test copies."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from PIL import Image
+
+from manga_translator.comparison import load_page, pages_for
+from manga_translator.formats import write_pdf
+from manga_translator.jobs import Queue, encode, job_settings
+from manga_translator.workflow import work_directory
+
+
+class ComparisonTests(TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        self.database = self.root / "queue.sqlite3"
+        self.output = self.root / "published"
+        for i, size in enumerate(((110, 150), (120, 160), (130, 170)), 1):
+            Image.new("RGB", size, "#aaaabb").save(self.source / f"{i:04d}.png")
+
+    def create(self, **options):
+        with Queue(self.database) as queue:
+            return queue.add(self.source, self.output, job_settings(**options))
+
+    def test_compare_draft_and_render_status_without_writing_job(self):
+        job = self.create()
+        with Queue(self.database) as queue:
+            queue.prepare(job, "original", ["0001.png", "0002.png", "0003.png"])
+            queue.store_analysis(job, 2, {"regions": [
+                {"box": [2, 4, 12, 14], "original": "WAIT!", "text_confirmed": True, "status": "offen"},
+                {"box": [5, 6, 9, 10], "original": "Hi.", "status": "ocr_unsicher",
+                 "position_warning": "missing"}]})
+            queue.store_draft(job, 2, {"translations": ["Warte!"]})
+            workspace = work_directory(queue.get(job))
+        self.assertEqual(pages_for(self.database, job), (1, 2, 3))
+        review = load_page(self.database, job, 2)
+        self.assertEqual(review.original.size, (120, 160))
+        self.assertIsNone(review.german)
+        self.assertTrue(review.has_draft)
+        self.assertEqual([x.german for x in review.spots], ["Warte!", ""])
+        self.assertIn("noch nicht im Bild", review.spots[0].status)
+        self.assertIn("Buchstabenpositionen", review.spots[1].status)
+        preview = workspace / "pages"
+        preview.mkdir(parents=True)
+        Image.new("RGB", (120, 160), "white").save(preview / "0002.png")
+        with Queue(self.database) as queue:
+            queue.store_result(job, 2, {"regions": [{"status": "übersetzt", "german": "Warte!"}, {}]})
+        review = load_page(self.database, job, 2)
+        self.assertEqual(review.german.size, (120, 160))
+        self.assertTrue(review.spots[0].placed)
+        self.assertFalse(review.spots[1].placed)
+
+    def test_nonconsecutive_test_pages_map_to_pdf_page_order(self):
+        job = self.create(replay_pages=[1, 3])
+        self.output.mkdir()
+        one, three = self.root / "one.png", self.root / "three.png"
+        Image.new("RGB", (50, 80), "red").save(one)
+        Image.new("RGB", (50, 80), "blue").save(three)
+        write_pdf([one, three], self.output / "comparison.pdf")
+        (self.output / "report.json").write_text(
+            encode({"pdf": "comparison.pdf", "pages": [{"number": 1}, {"number": 3}]}),
+            encoding="utf-8")
+        self.assertEqual(pages_for(self.database, job), (1, 3))
+        rendered = load_page(self.database, job, 3).german
+        self.assertIsNotNone(rendered)
+        self.assertEqual(rendered.getpixel((20, 20)), (0, 0, 255))
+        with self.assertRaisesRegex(ValueError, "gehört nicht"):
+            load_page(self.database, job, 2)
+
+    def test_native_compare_click_and_page_actions(self):
+        import tkinter as tk
+        from manga_translator.comparison import ComparisonView
+        from manga_translator.desktop import _styles
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Desktop display not available")
+        self.addCleanup(root.destroy)
+        root.geometry("1000x660")
+        _styles(root)
+        job = self.create()
+        with Queue(self.database) as queue:
+            queue.prepare(job, "sample", ["0001.png", "0002.png", "0003.png"])
+            queue.store_analysis(job, 1, {"regions": [{"box": [16, 20, 45, 28],
+                                  "original": "WAIT!", "text_confirmed": True, "status": "offen"}]})
+            queue.store_draft(job, 1, {"translations": ["Warte!"]})
+        actions = []
+        errors = []
+
+        def task(run, reply, fail):
+            try:
+                reply(run())
+            except Exception as error:
+                fail(str(error))
+                errors.append(str(error))
+
+        view = ComparisonView(root, self.database, task, lambda: None,
+                              lambda *args: actions.append(args))
+        view.pack(fill="both", expand=True)
+        view.open(job, "Kapitel 01")
+        root.update()
+        view._draw()
+        x, y, scale = (view.layout[key] for key in ("x", "y", "scale"))
+        view.canvas.event_generate("<Button-1>", x=round(x + 25 * scale), y=round(y + 30 * scale))
+        root.update()
+        self.assertEqual(view.source_text.get("1.0", "end-1c"), "WAIT!")
+        self.assertEqual(view.target_text.get("1.0", "end-1c"), "Warte!")
+        view.render_button.invoke()
+        self.assertEqual(actions, [(job, "render", 1)])
+        view.next.invoke()
+        root.update()
+        self.assertEqual(view.page.number, 2)
+        self.assertTrue(view.render_button.instate(["disabled"]))
+        self.assertFalse(errors)
