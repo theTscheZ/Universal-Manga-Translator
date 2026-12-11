@@ -1,5 +1,8 @@
 # Changelog
 
+- „Text am Rand trotzdem einsetzen“ kann einen einzelnen fehlerhaften Buchstabenrahmen an einer ansonsten bestätigten Zeile korrigieren, ohne OCR und Übersetzung zu wiederholen.
+- Baberu prüft breite helle Schriftzüge auf farbigem Grund in überlappenden Wortgruppen. Unbestätigte Fehlablesungen werden nicht allein durch die Sprachprüfung freigegeben.
+
 - Seitenvergleich zeigt den laufenden OCR-Test und lädt danach dessen neue Rahmen und Lesungen. Übersetzen ist ein separater Klick; der ursprüngliche Export bleibt unverändert.
 - Knöpfe verwenden die für ihre sichtbaren Beschriftungen nötige Breite.
 

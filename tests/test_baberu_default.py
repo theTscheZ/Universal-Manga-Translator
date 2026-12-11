@@ -64,7 +64,9 @@ class BaberuDefaultTests(unittest.TestCase):
         self.assertEqual(result["status"], "ocr_unsicher")
         self.assertEqual(result["original"], bad)
         self.assertNotIn("reading", result)
-        self.assertEqual(checker.call_count, 2)
+        self.assertEqual(checker.call_count, 1)
+        self.assertEqual(result["baberu_recheck_status"], "kein_konsens")
+        self.assertNotIn("ocr_local_confirmed", result)
 
     def test_selective_check_keeps_uncertain_blanks_unsafe_and_special_shapes_on_full_path(self):
         rectangles = [(30, 25, 21, 12), (70, 25, 24, 12)]

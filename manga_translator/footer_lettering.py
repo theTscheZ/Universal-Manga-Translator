@@ -1,0 +1,125 @@
+"""Read condensed white Latin lettering on a strongly chromatic wide strip."""
+from dataclasses import dataclass
+import re
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+from . import baberu, render
+
+
+@dataclass
+class Candidate:
+    box: tuple
+    image: np.ndarray
+    ink: np.ndarray
+    words: tuple
+    rows: tuple
+
+
+def candidate_from_box(rgb, box):
+    x, y, w, h = box
+    if not (w >= 220 and 18 <= h <= 125 and w / h >= 9):
+        return None
+    crop = rgb[y:y+h, x:x+w]
+    if crop.shape[:2] != (h, w):
+        return None
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    hue, sat, value = cv2.split(hsv)
+    if np.mean(((hue <= 13) | (hue >= 171)) & (sat >= 95) & (value >= 60)) < .20:
+        return None
+    white = (sat < 60) & (value > 192)
+    rows = np.flatnonzero(white.sum(axis=1) >= max(6, round(.012*w)))
+    if not len(rows) or not .42*h <= len(rows) <= .83*h or np.any(np.diff(rows) > 1):
+        return None
+    top, bottom = int(rows[0]), int(rows[-1]+1)
+    white[:top] = white[bottom:] = False
+    if not .11 <= white.mean() <= .42:
+        return None
+    spans = np.flatnonzero(np.diff(np.r_[False, white.sum(axis=0) >= 2, False])).reshape(-1, 2)
+    if len(spans) < 14:
+        return None
+    gaps = spans[1:, 0] - spans[:-1, 1]
+    cut = max(4, round((bottom-top)*.22))
+    words = tuple((int(group[0, 0]), int(group[-1, 1]))
+                  for group in np.split(spans, np.flatnonzero(gaps >= cut)+1))
+    if not 6 <= len(words) <= 16 or words[-1][1] - words[0][0] < .85*w:
+        return None
+    major = gaps[gaps >= cut]
+    minor = gaps[gaps < cut]
+    if major.min() < 1.65 * max(1, int(minor.max(initial=0))) or major.max() > 2.2 * major.min():
+        return None
+    return Candidate(tuple(box), crop, white, words, (top, bottom))
+
+
+def _tokens(text):
+    words = text.split()
+    if not words or any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9'’.,!?:-]*", word) for word in words):
+        return []
+    return words
+
+
+def read(candidate, assets):
+    """Assemble corroborated local reads, with no manufactured or skipped words."""
+    words = candidate.words
+    votes = [dict() for _ in words]
+    top, bottom = candidate.rows
+    tall = bottom-top
+    y0, y1 = max(0, top-round(tall*.10)), min(candidate.image.shape[0], bottom+round(tall*.19))
+    attempts = set()
+
+    def check(i, j):
+        if (i, j) in attempts:
+            return
+        attempts.add((i, j))
+        margin = max(3, round(tall*.13))
+        x0, x1 = max(0, words[i][0]-margin), min(candidate.image.shape[1], words[j-1][1]+margin)
+        source = candidate.image[y0:y1, x0:x1].astype(np.uint16)
+        images = (255-source[..., 1], 255-(source[..., 1]+source[..., 2])//2)
+        texts = [_tokens(str(baberu.read(Image.fromarray(gray.astype(np.uint8)).convert("RGB"), assets)))
+                 for gray in images]
+        if len(texts[0]) != j-i or [w.casefold() for w in texts[0]] != [w.casefold() for w in texts[1]]:
+            return
+        for offset, token in enumerate(texts[0], i):
+            key = token.casefold()
+            votes[offset].setdefault(key, token)
+
+    for i in range(0, len(words)-2, 2):
+        check(i, i+3)
+    check(len(words)-3, len(words))
+    if not all(votes):
+        for size in (3, 4, 2):
+            for i in range(len(words)-size+1):
+                if not all(votes[i:i+size]):
+                    check(i, i+size)
+    if not all(len(variants) == 1 for variants in votes):
+        return ""
+    return " ".join(next(iter(v.values())) for v in votes)
+
+
+def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False):
+    x, y, w, h = found.box
+    target = rgb[y:y+h, x:x+w]
+    safe = np.ones((h, w), np.uint8)
+    safe[:3] = safe[-3:] = safe[:, :3] = safe[:, -3:] = 0
+    font = custom_fonts / "Bold.ttf" if custom_fonts else fonts / "ComicNeue-Bold.ttf"
+    glyph_height = found.rows[1]-found.rows[0]
+    layout = render._layout(render._words(text), safe, (font, font), max(14, round(glyph_height*1.10)),
+                            min_size=max(10, round(glyph_height*.54)))
+    if layout is None:
+        return "text_passt_nicht", "Bold", None
+    if not dry_run:
+        radius = min(8, max(2, round(glyph_height * .19)))
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*radius+1, 2*radius+1))
+        erase = cv2.dilate(found.ink.astype(np.uint8), kernel) > 0
+        restored = cv2.inpaint(target.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_NS)
+        target[erase] = restored[erase]
+        glyphs = Image.new("L", (w, h))
+        render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+        white = np.asarray(glyphs).astype(np.float32)/255
+        edge = cv2.dilate(white, np.ones((5, 5), np.uint8))
+        visible = (edge > 0) & (safe > 0)
+        mix = target[visible] * (1-edge[visible, None]) + np.array([56, 6, 9]) * edge[visible, None]
+        target[visible] = np.round(mix * (1-white[visible, None]) + 255 * white[visible, None])
+    return "übersetzt", "Bold", "footer_glyphenmaske"

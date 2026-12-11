@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
+from . import baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, footer_lettering, koharu, ocr, outlined_text, panels, render
 
 
 def _german_text(text):
@@ -342,6 +342,21 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             continue
         if region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
+        if extended and language == "en" and region.detected_text and not region.known_sound_effect:
+            if footer := footer_lettering.candidate_from_box(pixels, region.box):
+                localized = footer_lettering.read(footer, assets)
+                record["baberu_recheck_status"] = "bestätigt" if localized else "kein_konsens"
+                if localized:
+                    record.update(original=localized, reader="baberu", text_confirmed=True, status="offen",
+                                  glyph_mask="footer", baberu_first_pass=original,
+                                  baberu_retry="überlappende Wortgruppen",
+                                  reason="Baberu erneut gelesen: überlappende Wortgruppen")
+                else:
+                    if original:
+                        record.update(original=original, reader="baberu")
+                    record["reason"] = "Gezielte Baberu-Nachprüfung ergab keine bestätigte Lesung"
+                records.append(record)
+                continue
         if original:
             record.update(original=original, reader="baberu")
         compatible = (bool(ocr.SCRIPT[language].search(original)) and not ocr.SCRIPT["ko"].search(original)
@@ -425,6 +440,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 refined, method, disagreement = baberu_retry.retry(
                     _reader_crop(image, region, detected_padding=False), ink, original, stable, assets,
                     plausibility=baberu_plausibility if malformed else None)
+                if malformed:
+                    record["baberu_recheck_status"] = "bestätigt" if refined else "kein_konsens"
                 if refined:
                     stable = True
                     if refined != original:
@@ -455,7 +472,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             # misread effect. Ask for the same local check rather than guessing.
             short_han_shout = bool(re.fullmatch(r"[\u3400-\u9fff]", key)
                                    and re.search(r"[!?！？]", original))
-            if stable and not short_han_shout:
+            if malformed and baberu_retry.broken_latin_quote(original):
+                record.update(status="ocr_unsicher",
+                              reason="Gezielte Baberu-Nachprüfung ergab keine bestätigte Lesung")
+                record.pop("reading", None)
+                record.pop("position_warning", None)
+            elif stable and not short_han_shout:
                 record["text_confirmed"] = True
                 if not safe:
                     record["reason"] = "Baberu hat den Text gelesen · " + record["position_warning"]
@@ -582,6 +604,16 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 record["status"] = "soundeffekt"
             else:
                 box = tuple(proposal["box"])
+                if proposal.get("glyph_mask") == "footer":
+                    found = footer_lettering.candidate_from_box(pixels, box)
+                    status, style, method = (footer_lettering.replace(pixels, found, text, fonts,
+                                                                       custom_fonts=custom_fonts, dry_run=dry_run)
+                                             if found else ("keine_tintenmaske", None, None))
+                    record.update(status=status, german=plain, font=style, cleanup=method)
+                    if text != plain:
+                        record["formatted_german"] = text
+                    records.append(record)
+                    continue
                 if proposal.get("detector") == "outlined" or proposal.get("glyph_mask") == "dark":
                     colored = proposal.get("detector") == "outlined"
                     candidate = (outlined if colored else dark).get(box)
@@ -623,11 +655,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
-                contact = (contact_dialogue.candidate(gray, region, reading, threshold)
-                           if proposal.get("contact_dialogue") or (proposal.get("region_slice") and
-                                                                  proposal.get("text_confirmed")) else None)
                 try_force = (force_text_at_edge and proposal.get("text_confirmed")
                              and not proposal.get("position_warning"))
+                contact = (contact_dialogue.candidate(gray, region, reading, threshold,
+                                                      allow_position_repair=bool(try_force))
+                           if proposal.get("contact_dialogue") or (proposal.get("region_slice") and
+                                                                  proposal.get("text_confirmed")) else None)
 
                 def normal(probe):
                     return render.replace(pixels, gray, region, reading, text, fonts, threshold,
@@ -638,6 +671,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 if contact is not None:
                     status, style, method = contact_dialogue.replace(pixels, region, contact, text, fonts,
                                                                      custom_fonts=custom_fonts, dry_run=dry_run)
+                    if method == "rand_erzwungen":
+                        record["replacement_warning"] = "Text am Rand eingesetzt; Zeichnung lokal übermalt."
                 elif proposal.get("contact_dialogue"):
                     status, style, method = "tinte_am_rand", None, None
                 else:

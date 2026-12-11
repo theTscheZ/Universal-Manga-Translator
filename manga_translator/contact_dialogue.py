@@ -17,15 +17,45 @@ class Candidate:
     erase: np.ndarray
     safe: np.ndarray
     glyph_height: int
+    repaired_positions: bool = False
 
 
-def candidate(gray, region, reading, threshold):
+def _repair_edge_box(words, width):
+    """Align one narrow, trailing-off-canvas glyph to its intact row neighbor."""
+    if len(words) < 5:
+        return None
+    nominal = float(np.median([h for _, _, _, h in words]))
+    anomalies = [i for i, (x, _, w, h) in enumerate(words)
+                 if .25 * nominal <= w <= .75 * nominal and h >= 1.55 * nominal
+                 and (-3 <= x < 0 or width < x+w <= width+3)]
+    if len(anomalies) != 1:
+        return None
+    index = anomalies[0]
+    x, y, w, h = words[index]
+    candidates = [(yy, hh) for j, (xx, yy, ww, hh) in enumerate(words) if j != index
+                  and .75 * nominal <= hh <= 1.25 * nominal and ww >= nominal
+                  and 0 <= xx < xx+ww <= width
+                  and abs((y+h/2) - (yy+hh/2)) <= .30 * nominal
+                  and yy >= y and yy+hh <= y+h
+                  and 0 <= max(xx-(x+w), x-(xx+ww)) <= 1.25 * nominal]
+    if len(candidates) != 1:
+        return None
+    top, height = candidates[0]
+    left = max(0, x)
+    right = min(width, x+w)
+    fixed = list(words)
+    fixed[index] = (left, top, right-left, height)
+    return fixed
+
+
+def candidate(gray, region, reading, threshold, *, allow_position_repair=False):
     """Make a bounded overpaint stencil from originally located word rows."""
     _, _, w, h = region.box
     if not (region.extra_outline and not region.detected_text and not reading.vertical
             and 34 <= w <= 105 and h >= 1.45 * w):
         return None
-    rows = tuple(render.line_bounds(reading.words))
+    repaired = _repair_edge_box(reading.words, w) if allow_position_repair else None
+    rows = tuple(render.line_bounds(repaired or reading.words))
     if not 4 <= len(rows) <= 8:
         return None
     glyph_height = round(float(np.median([y2-y1 for _, y1, _, y2 in rows])))
@@ -70,7 +100,7 @@ def candidate(gray, region, reading, threshold):
     safe = ((mask & (gray >= 225)) | zone) & ~protected
     safe[:top] = safe[bottom:] = False
     safe[:, [0, -1]] = False
-    return Candidate(rows, erase, safe.astype(np.uint8), glyph_height)
+    return Candidate(rows, erase, safe.astype(np.uint8), glyph_height, bool(repaired))
 
 
 def _key(text):
@@ -122,4 +152,4 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
         visible = (alpha[...,0] > 0) & safe[y1:y2]
         piece = source[y1:y2]
         piece[visible] = np.round(piece[visible]*(1-alpha[visible]) + 25*alpha[visible]).astype(np.uint8)
-    return "übersetzt", "BoldItalic", "lokal_uebermalt"
+    return "übersetzt", "BoldItalic", "rand_erzwungen" if found.repaired_positions else "lokal_uebermalt"
