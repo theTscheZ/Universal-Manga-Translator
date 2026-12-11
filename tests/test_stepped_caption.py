@@ -26,6 +26,20 @@ class SteppedCaptionTests(TestCase):
         self.assertFalse(render._stepped_caption(oval))
         self.assertFalse(render._stepped_caption(np.fliplr(self.mask)))
 
+    def assert_two_blocks(self, placements, boxes):
+        groups = [[], []]
+        for runs, x, baseline in placements:
+            rects = [(x + offset + left, baseline + top, x + offset + right, baseline + bottom)
+                     for text, offset, font in runs
+                     for left, top, right, bottom in [font.getbbox(text, anchor="ls")]]
+            matches = [i for i, (x0, y0, x1, y1) in enumerate(boxes)
+                       if all(x0 <= left <= right < x1 and y0 <= top <= bottom < y1
+                              for left, top, right, bottom in rects)]
+            self.assertEqual(len(matches), 1, "A line spans the hidden seam or leaves its own rectangle")
+            groups[matches[0]].extend(word for text, _, _ in runs for word in text.split())
+        self.assertTrue(all(len(group) >= 2 for group in groups))
+        return groups
+
     def test_draw_starts_in_top_right_then_flows_to_lower_left_without_touching_art(self):
         gray = np.where(self.mask > 0, 255, 25).astype(np.uint8)
         gray[84:95, 31:90] = 0
@@ -42,6 +56,7 @@ class SteppedCaptionTests(TestCase):
         self.assertGreater(first_x, 82)
         self.assertLessEqual(first_y, 66)
         self.assertLess(lines[-1][1], 82)
+        self.assert_two_blocks(lines, render._stepped_caption(self.mask))
         self.assertTrue(np.array_equal(rgb[self.mask == 0], original[self.mask == 0]))
 
     def test_long_caption_without_dictionary_uses_both_lobes_not_only_join(self):
@@ -66,5 +81,14 @@ class SteppedCaptionTests(TestCase):
         self.assertIn("gutaussehend,", last_runs[0][0])
         self.assertLess(last_x, 82)
         self.assertGreater(last_y, 133)
-        self.assertEqual(" ".join("".join(run[0] for run in runs) for runs, _, _ in lines), text)
+        upper, lower = self.assert_two_blocks(lines, render._stepped_caption(self.mask))
+        self.assertEqual(" ".join(upper + lower), text)
+        self.assertEqual(len({font.size for runs, _, _ in lines for _, _, font in runs}), 1)
         self.assertTrue(np.array_equal(rgb[self.mask == 0], original[self.mask == 0]))
+
+    def test_short_caption_is_not_split_into_single_words(self):
+        boxes = render._stepped_caption(self.mask)
+        paths = tuple(FONTS / f"ComicNeue-{style}.ttf" for style in ("Regular", "Bold"))
+        layout = render._stepped_layout(render._words("Oh nein!"), self.mask, boxes, paths, 16, 11)
+        self.assertEqual(layout[0][0][0][0], "Oh nein!")
+        self.assertLess(layout[-1][2], boxes[0][3])
