@@ -8,11 +8,11 @@ import subprocess
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import chatgpt, detector, models
+from . import chatgpt, detector, formats, models, ocr_preview
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .profile_dialog import ProfileDialog
@@ -479,6 +479,40 @@ class Desktop:
         ttk.Checkbutton(frame, text="Soundeffekte übersetzen", variable=self.local_sfx).pack(anchor="w")
         ttk.Button(frame, text="Importieren und verarbeiten", style="Accent.TButton",
                    command=self._enqueue_import).pack(anchor="w", pady=12)
+
+        self.ocr_preview_button = ttk.Button(frame, text="Texterkennung prüfen", command=self._preview_ocr)
+        self.ocr_preview_button.pack(anchor="w")
+
+    def _preview_ocr(self):
+        chosen = self.import_path.get().strip()
+        if not chosen:
+            chosen = filedialog.askopenfilename(parent=self.root, title="Originalseite oder Kapitel wählen",
+                                                filetypes=[("Manga-Dateien", "*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tiff *.tif *.cbz *.zip *.pdf"),
+                                                           ("Alle Dateien", "*")])
+        if not chosen:
+            return
+        path = Path(chosen)
+        number = 1
+        if path.is_dir() or path.suffix.casefold() not in formats.IMAGE_TYPES:
+            number = simpledialog.askinteger("Texterkennung prüfen", "Welche Seite? (ab 1)",
+                                             initialvalue=1, minvalue=1, parent=self.root)
+            if number is None:
+                return
+        source = next(code for code, label in SOURCES.items() if label == self.import_source.get())
+        use_detector = self.service.settings().get("comic_detector", False)
+        self.ocr_preview_button.configure(state="disabled")
+        self.status.set("Prüfe Texterkennung lokal …")
+
+        def finished(result):
+            self.ocr_preview_button.configure(state="normal")
+            self.status.set("OCR-Vorschau fertig.")
+            ocr_preview.show(self.root, *result)
+
+        def failed(message):
+            self.ocr_preview_button.configure(state="normal")
+            self._error(message)
+
+        self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector), finished, failed)
 
     def _browse_import(self, directory):
         path = (filedialog.askdirectory(parent=self.root) if directory else

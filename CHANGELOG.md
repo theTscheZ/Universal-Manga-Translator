@@ -1,5 +1,7 @@
 # Changelog
 
+- Lokale OCR-Vorschau unter Dateiimport: Regionen auf der Originalseite anklicken und Lesung oder Grund fürs Überspringen sehen.
+
 - Sparsamer ChatGPT-Modus mit GPT-6 Luna als Standard, kleineren Kontextausschnitten und gemeinsamer Transkriptprüfung und Übersetzung.
 - Hellere Suchschwellen für fehlende Blasen, Trennung von verbundenen Blasen mit schmalem Übergang und lesbare Mindestgröße beim Satz.
 

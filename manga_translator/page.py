@@ -44,7 +44,7 @@ def _pixels(image):
 
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
-              extended=False, comic_detector=False):
+              extended=False, comic_detector=False, *, diagnostics=False):
     _, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
@@ -56,12 +56,13 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     start = perf_counter()
     candidates = [ocr.readings(gray, region, tesseract, assets / "tessdata", source, extended)
                   for region in regions]
+    raw_candidates = candidates
     candidates = [[reading for reading in options if not region.extra_outline or reading.confidence >= 64]
                   for region, options in zip(regions, candidates, strict=True)]
     language = ocr.preferred_language(candidates) if source == "auto" else source
 
     records = []
-    for (panel_number, region), options in zip(ordered, candidates, strict=True):
+    for (panel_number, region), options, raw_options in zip(ordered, candidates, raw_candidates, strict=True):
         reading = max((item for item in options if item.language == language),
                       key=lambda item: item.confidence, default=None)
         record = {"box": list(region.box), "status": "ocr_unsicher"}
@@ -69,8 +70,14 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record["panel"] = panel_number
         if region.detected_text:
             record["detector"] = "comic"
-        if region.extra_outline and reading is None:
+        if region.extra_outline and reading is None and not diagnostics:
             continue
+        if diagnostics and reading is None:
+            best = max(raw_options, key=lambda item: item.confidence, default=None)
+            if best is not None:
+                record.update(original=best.text, confidence=round(best.confidence, 1))
+            record["reason"] = ("Keine lesbaren Zeichen" if best is None else
+                                "Lesung für die gewählte Sprache nicht sicher genug")
         if reading:
             record.update(original=reading.text, confidence=round(reading.confidence, 1),
                           vertical=reading.vertical)
@@ -84,9 +91,13 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             threshold = 79 if region.detected_text else 75 if sound_effect else 54
             if (translate_sfx or not sound_effect) and reading.confidence >= threshold:
                 record.update(status="offen", reading=asdict(reading))
-                threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
-                if emphasized := render.emphasis(gray, region, reading, threshold):
-                    record["emphasis"] = emphasized
+                if not diagnostics:
+                    threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
+                    if emphasized := render.emphasis(gray, region, reading, threshold):
+                        record["emphasis"] = emphasized
+            elif diagnostics:
+                record["reason"] = ("Soundeffekt (unverändert)" if sound_effect and not translate_sfx else
+                                    f"OCR-Konfidenz unter {threshold}")
         records.append(record)
 
     return {"language": language, "regions": records, "extended": extended,

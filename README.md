@@ -93,6 +93,8 @@ Das PDF wird erst veröffentlicht, wenn alle Seiten verarbeitet wurden. Ein Auft
 
 ## Fehlende Sprechblasen
 
+Unter **Dateiimport → Texterkennung prüfen** öffnest du eine Originalseite. Bei Ordnern, Archiven und PDFs wählst du die Seitennummer (ab 1). Die Vorschau verwendet die gewählte Ausgangssprache und die Einstellung für den Comic-Textdetektor. Grüne Rahmen zeigen zuverlässig gelesene Regionen, gelbe erkannte, aber unsichere oder übersprungene Regionen. Ein Klick zeigt den Originaltext und ggf. den Grund. Die Vorschau läuft lokal, startet keinen Kapitelauftrag, ändert keine Dateien und benötigt kein ChatGPT-Kontingent. Fehlt ein Rahmen, hat die Regionensuche die Stelle nicht vorgeschlagen.
+
 Die Texterkennung läuft vor der Übersetzung. Qwen kann erkannte Dialoge flüssiger formulieren und in den Kapitelzusammenhang einordnen. Übersehene Blasen brauchen eine bessere Texterkennung.
 
 Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für zusätzliche Textbereiche aktiviere unter **Einstellungen → Comic-Textdetektor einrichten** das optionale Modell. Es lädt rund 95 MB. Der Detektor schlägt unter anderem freistehenden Text auf hellem, einheitlichem Hintergrund vor. Bereiche mit unsicherem Hintergrund bleiben geschützt. In der CLI kann das installierte Modell mit `--comic-detector` ausgewählt werden.

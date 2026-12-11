@@ -1,5 +1,7 @@
 # Architektur
 
+Die OCR-Vorschau liest eine einzelne Seite über den gemeinsamen Import und die reguläre Regionensuche. Der Diagnosemodus erhält auch verworfene Kandidaten, ohne die Kapitelwarteschlange, Übersetzer oder Renderer aufzurufen. Tkinter zeichnet die Markierungen separat auf der Vorschau.
+
 Die CLI übergibt dekodierte Seiten an Texterkennung und Satz. Eine Seite bleibt ein RGB-Bild in Originalauflösung. Jede erkannte Region hat ein Rechteck und eine lokale Maske. Tesseract liefert Text und Wortpositionen. Die Reihenfolge verwendet die vertikale Position und bei überlappenden Zeilen die eingestellte Leserichtung.
 
 Die Übersetzung erhält die erkannten Textblöcke einer Seite als Liste. Der lokale Bergamot-Prozess bleibt für mehrere Seiten geöffnet. Englisch wird direkt nach Deutsch übersetzt, die CJK-Modelle verwenden Englisch als Zwischensprache. Die Schnittstelle lässt sich später für ein Modell mit Kapitelkontext ersetzen.
