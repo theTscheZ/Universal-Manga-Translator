@@ -48,10 +48,10 @@ class BatchTests(TestCase):
         self.addCleanup(self.queue.db.close)
         self.settings = job_settings(chatgpt_model="gpt-6-luna")
         self.job = self.queue.add(self.root / "original", self.root / "output", self.settings)
-        self.queue.prepare(self.job, "test", [f"{i}.png" for i in range(1, 7)])
+        self.queue.prepare(self.job, "test", [f"{i}.png" for i in range(1, 9)])
         self.queue.move(self.job, "running", ("queued",))
-        self.descriptors = [(str(i), self.no_image) for i in range(1, 7)]
-        for number in range(1, 7):
+        self.descriptors = [(str(i), self.no_image) for i in range(1, 9)]
+        for number in range(1, 9):
             self.queue.store_analysis(self.job, number, analysis(number))
 
     @staticmethod
@@ -67,7 +67,15 @@ class BatchTests(TestCase):
         data = {n: analysis(n, 24 if n < 4 else 2, "fr" if n >= 5 else "en") for n in range(1, 8)}
         data[4]["regions"][0]["original"] = "x" * 5201
         self.assertEqual(_page_batches([{"number": n} for n in data], data, lambda _: True),
-                         {1: (1, 2), 5: (5, 6, 7)})
+                         {5: (5, 6, 7)})
+
+    def test_short_tail_is_rebalanced_without_two_page_requests(self):
+        for count, expected in ((2, {}), (5, {1: (1, 2, 3, 4, 5)}),
+                                (6, {1: (1, 2, 3), 4: (4, 5, 6)})):
+            with self.subTest(count=count):
+                data = {n: analysis(n) for n in range(1, count + 1)}
+                self.assertEqual(_page_batches([{"number": n} for n in data], data, lambda _: True),
+                                 expected)
 
     def test_single_and_sparse_replay_scope_excludes_other_pages(self):
         engine = Engine()
@@ -75,20 +83,20 @@ class BatchTests(TestCase):
         self.assertEqual([x["current_page"] for x in engine.calls], [2])
         self.assertEqual(self.queue.draft_numbers(self.job), {2})
         engine = Engine()
-        self.translate(engine, {1, 2, 4, 5})
+        self.translate(engine, {1, 2, 4, 5, 6})
         self.assertEqual(engine.calls[0]["current_page"], 1)
-        self.assertEqual([page["page"] for page in engine.calls[1]["pages"]], [4, 5])
-        self.assertEqual(self.queue.draft_numbers(self.job), {1, 2, 4, 5})
+        self.assertEqual([page["page"] for page in engine.calls[1]["pages"]], [4, 5, 6])
+        self.assertEqual(self.queue.draft_numbers(self.job), {1, 2, 4, 5, 6})
         for n, draft in self.queue.drafts(self.job).items():
             self.assertEqual(draft["translations"], [f"Seite {n} Blase 1", f"Seite {n} Blase 2"])
 
     def test_duplicate_ids_fall_back_to_individual_original_pages(self):
         engine = Engine(bad_ids=True)
         with redirect_stderr(StringIO()) as log:
-            self.translate(engine, {2, 3})
+            self.translate(engine, {2, 3, 4})
         self.assertIn("Übersetze einzeln", log.getvalue())
-        self.assertEqual([page["page"] for page in engine.calls[0]["pages"]], [2, 3])
-        self.assertEqual([data["current_page"] for data in engine.calls[1:]], [2, 3])
+        self.assertEqual([page["page"] for page in engine.calls[0]["pages"]], [2, 3, 4])
+        self.assertEqual([data["current_page"] for data in engine.calls[1:]], [2, 3, 4])
         self.assertEqual(self.queue.drafts(self.job)[3]["translations"][0], "Seite 3 Blase 1")
 
     def test_foreign_page_and_missing_last_bubble_are_rejected(self):
@@ -119,5 +127,5 @@ class BatchTests(TestCase):
         engine = Engine()
         self.translate(engine)
         self.assertEqual(len(engine.calls), 1)
-        self.assertEqual([page["page"] for page in engine.calls[0]["pages"]], [5, 6])
+        self.assertEqual([page["page"] for page in engine.calls[0]["pages"]], [5, 6, 7, 8])
         self.assertEqual({n: d for n, d in self.queue.drafts(self.job).items() if n <= 4}, first)

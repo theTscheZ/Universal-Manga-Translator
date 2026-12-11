@@ -16,7 +16,7 @@ from .providers import PROVIDERS
 from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage, replay_next_stage, replay_scope
 
 
-MAX_BATCH_PAGES = 4
+BATCH_SIZES = (4, 5, 3)  # Prefer four when equally efficient.
 MAX_BATCH_BUBBLES = 48
 MAX_BATCH_SOURCE_CHARS = 5200
 
@@ -85,33 +85,56 @@ def _analyses(queue, identifier, settings, numbers=None):
 def _page_batches(items, analyses, pending):
     """Plan small, consecutive groups without crossing cached or unselected pages."""
     batches = {}
-    group = []
-    count = chars = 0
-    language = None
+    run = []
+
+    def finish_run():
+        # Plan from the end so six pages become 3+3, not 4 plus two single requests.
+        length = len(run)
+        scores = [(0, 0)] * (length + 1)
+        widths = [1] * length
+        for start in range(length - 1, -1, -1):
+            singles, requests = scores[start + 1]
+            best = (singles + 1, requests + 1)
+            for width in BATCH_SIZES:
+                stop = start + width
+                if stop > length:
+                    continue
+                group = run[start:stop]
+                if (sum(entry[2] for entry in group) > MAX_BATCH_BUBBLES
+                        or sum(entry[3] for entry in group) > MAX_BATCH_SOURCE_CHARS):
+                    continue
+                singles, requests = scores[stop]
+                candidate = (singles, requests + 1)
+                if candidate < best:
+                    best, widths[start] = candidate, width
+            scores[start] = best
+        start = 0
+        while start < length:
+            width = widths[start]
+            if width > 1:
+                numbers = tuple(entry[0] for entry in run[start:start + width])
+                batches[numbers[0]] = numbers
+            start += width
+        run.clear()
+
     for item in items:
         number = item["number"]
         analysis = analyses.get(number) if pending(item) else None
         records = [r for r in analysis["regions"] if r["status"] == "offen"] if analysis else []
         size = sum(len(r["original"]) for r in records)
         eligible = 0 < len(records) <= 24 and size <= MAX_BATCH_SOURCE_CHARS
-        if group and (not eligible or number != group[-1] + 1 or analysis["language"] != language
-                      or len(group) == MAX_BATCH_PAGES or count + len(records) > MAX_BATCH_BUBBLES
-                      or chars + size > MAX_BATCH_SOURCE_CHARS):
-            if len(group) > 1:
-                batches[group[0]] = tuple(group)
-            group, count, chars = [], 0, 0
+        if run and (not eligible or (number - 1, analysis["language"]) != run[-1][:2]):
+            finish_run()
         if eligible:
-            group.append(number)
-            count += len(records)
-            chars += size
-            language = analysis["language"]
-    if len(group) > 1:
-        batches[group[0]] = tuple(group)
+            run.append((number, analysis["language"], len(records), size))
+    if run:
+        finish_run()
     return batches
 
 
 def _request_batch(context, translator, numbers):
     started = perf_counter()
+
     def request():
         try:
             return context.translate_pages(translator, numbers)
