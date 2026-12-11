@@ -79,9 +79,11 @@ class QueueSelection:
         self.initial_focus = tree.focus()
         self.pressed_row = self._row_at(event.x, event.y)
         self.origin_content_y = None
+        self.viewport_top = 0
         if geometry := self._row_geometry(tree.get_children()):
             first, (_, top, _, height) = geometry
             self.origin_content_y = first * height + event.y - top
+            self.viewport_top = max(0, top)
         return "break"
 
     def motion(self, event):
@@ -98,7 +100,7 @@ class QueueSelection:
 
     def scroll_direction(self):
         y = self.pointer[1]
-        if y < 0:
+        if y < self.viewport_top:
             return -1
         if y >= self.tree.winfo_height():
             return 1
@@ -119,8 +121,8 @@ class QueueSelection:
         width, height = self.tree.winfo_width(), self.tree.winfo_height()
         x0, x1 = sorted((self.origin[0], x))
         y0, y1 = sorted((origin_y, y))
-        return (max(0, min(width - 1, x0)), max(0, min(height - 1, y0)),
-                max(0, min(width - 1, x1)), max(0, min(height - 1, y1)))
+        return (max(0, min(width - 1, x0)), max(self.viewport_top, min(height - 1, y0)),
+                max(0, min(width - 1, x1)), max(self.viewport_top, min(height - 1, y1)))
 
     def _draw(self, bounds):
         if not self.edges:
@@ -146,13 +148,14 @@ class QueueSelection:
         if geometry:
             first, (row_left, row_top, row_width, height) = geometry
             offset = first * height - row_top
+            self.viewport_top = max(0, row_top)
             if self.origin_content_y is None:
                 self.origin_content_y = origin_y + offset
             origin_y = self.origin_content_y - offset
         bounds = self._rectangle(origin_y)
         self._draw(bounds)
         if geometry and bounds[0] < row_left + row_width and bounds[2] >= row_left:
-            endpoint = max(0, min(tree.winfo_height() - 1, self.pointer[1])) + offset
+            endpoint = max(self.viewport_top, min(tree.winfo_height() - 1, self.pointer[1])) + offset
             low, high = sorted((self.origin_content_y, endpoint))
             first_row = max(0, low // height)
             last_row = min(len(rows) - 1, high // height)

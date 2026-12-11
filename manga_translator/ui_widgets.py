@@ -43,6 +43,81 @@ def post_popup(menu, x, y):
         queue_dispose()
 
 
+class Choice(ttk.Button):
+    """A compact, left-aligned menu button with no editable/selectable caption."""
+
+    def __init__(self, parent, *, variable=None, values=(), on_select=None, placeholder="Auswählen",
+                 max_chars=34, extra=()):
+        self.variable = variable if variable is not None else tk.StringVar(master=parent)
+        self.on_select = on_select
+        self.placeholder = placeholder
+        self.max_chars = max_chars
+        self.extra = extra
+        self.choices = {}
+        self.caption = tk.StringVar(master=parent)
+        super().__init__(parent, textvariable=self.caption, style="Choice.TButton", command=self._open)
+        self._trace = self.variable.trace_add("write", self._show_value)
+        self.bind("<Destroy>", self._forget_trace, add="+")
+        for key in ("<Return>", "<Alt-Down>", "<F4>"):
+            self.bind(key, self._open_key)
+        self.set_values(values)
+
+    def set_values(self, values):
+        choices = {}
+        for item in values:
+            key, label = item if isinstance(item, (tuple, list)) else (item, item)
+            choices.setdefault(str(key), str(label))
+        self.choices = choices
+        self._show_value()
+
+    def set(self, value):
+        self.variable.set(str(value))
+
+    def _show_value(self, *_):
+        value = self.variable.get()
+        label = self.choices.get(value, value) or self.placeholder
+        if len(label) > self.max_chars:
+            label = label[:self.max_chars - 1].rstrip() + "…"
+        self.caption.set(f"{label}  ▾")
+
+    def _forget_trace(self, _event):
+        self.variable.trace_remove("write", self._trace)
+
+    def _select(self, value):
+        if value in self.choices:
+            self.set(value)
+            if self.on_select:
+                self.on_select(value)
+
+    def _open_key(self, _event):
+        self.invoke()  # Respects the native disabled state.
+        return "break"
+
+    def _open(self):
+        if not (self.choices or self.extra):
+            return
+        menu = popup_menu(self)
+        entries = tuple(self.choices.items())
+
+        def fill(widget, batch):
+            for value, label in batch:
+                widget.add_command(label=label, command=lambda value=value: self._select(value))
+
+        if len(entries) > 32:
+            # Long chapter/page lists stay navigable without a popup taller than the display.
+            for start in range(0, len(entries), 24):
+                submenu = popup_menu(menu)
+                fill(submenu, entries[start:start + 24])
+                menu.add_cascade(label=f"{start + 1}–{min(start + 24, len(entries))}", menu=submenu)
+        else:
+            fill(menu, entries)
+        if self.extra and entries:
+            menu.add_separator()
+        for label, action in self.extra:
+            menu.add_command(label=label, command=action)
+        post_popup(menu, self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
+
+
 class AutoScrollbar(ttk.Scrollbar):
     """Keep scrollbar space only while the widget can actually scroll."""
 

@@ -16,7 +16,6 @@ class SettingsFeedbackTests(TestCase):
         view.library_path.get.return_value = "Mangas"
         view.text_detector.get.return_value = koharu.LABEL
         view.chatgpt_model.get.return_value = "GPT-6 Luna"
-        view.chatgpt_model_ids = {}
         view.ocr_reader = Mock()
         view.ocr_reader.get.return_value = "Baberu wenn eingerichtet"
         view.ocr_use_gpu = Mock()
@@ -37,7 +36,7 @@ class SettingsFeedbackTests(TestCase):
         view.events.put.assert_called_once_with((view.detector_hint.set, "50 MB"))
         success(None)
         self.assertFalse(view.detector_installing)
-        view.detector_picker.configure.assert_called_with(state="readonly")
+        view.detector_picker.configure.assert_called_with(state="normal")
         self.assertEqual(view.save_hint.set.call_args.args[0], "Gespeichert ✓")
         self.assertIn("Auswahl gespeichert", view.detector_hint.set.call_args.args[0])
         self.assertTrue(view.service.save.call_args.args[0]["koharu_detector"])

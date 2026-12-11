@@ -1,5 +1,8 @@
 # Changelog
 
+- Warteschlange, Bibliothek und Verlauf zeigen freie, verstellbare Spalten statt zusammengesetzter Zeilentitel; Datum basiert auf dem gespeicherten letzten Start.
+- Dropdowns sind kompakt und nicht als Textfelder markierbar. Der ChatGPT-Picker zeigt Modellnamen ohne wiederholte IDs.
+
 - Warteschlange: sichtbarer Auswahlrahmen mit fester Auftragsvorschau. Markierungszahl und letzte Rückmeldung stehen getrennt unten.
 
 - Kontextmenüs werden vor dem Öffnen vollständig aufgebaut; Windows zeichnet sie mit seinem Systemstil.

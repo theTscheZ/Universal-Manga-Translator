@@ -194,9 +194,11 @@ class Queue:
 
     def list(self):
         return self.db.execute("""
-            SELECT jobs.*, archived_history.job IS NOT NULL AS archived, workflow.stage, workflow.mode
+            SELECT jobs.*, archived_history.job IS NOT NULL AS archived, workflow.stage, workflow.mode,
+                   job_runs.started_ns
             FROM jobs LEFT JOIN archived_history ON archived_history.job=jobs.id
-            LEFT JOIN workflow ON workflow.job=jobs.id ORDER BY jobs.id
+            LEFT JOIN workflow ON workflow.job=jobs.id
+            LEFT JOIN job_runs ON job_runs.job=jobs.id ORDER BY jobs.id
         """).fetchall()
 
     def workflow(self, job):

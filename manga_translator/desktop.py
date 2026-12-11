@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import threading
 import tkinter as tk
+from datetime import datetime
 from importlib.util import find_spec
 from pathlib import Path
 from time import monotonic
@@ -28,13 +29,35 @@ from .staged_chapter import original_location
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
-from .ui_widgets import (AutoScrollbar, Scrollable, SelectableLabel, copyable_tree,
+from .ui_widgets import (AutoScrollbar, Choice, Scrollable, SelectableLabel, copyable_tree,
                          popup_menu, post_popup, show_message)
 
 
 
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 SOURCES = {"auto": "Automatisch", **{code: LANGUAGES[code] for code in ("en", "ja", "zh")}}
+LOCAL_MODEL_CHOICES = tuple(name for name in models.MODEL_SIZES if not name.casefold().startswith("qwen"))
+
+
+def _model_key(name):
+    return "".join(char for char in name.casefold() if char.isalnum())
+
+
+def _chatgpt_menu_choices(options):
+    """Show the friendly name only; disambiguate genuinely different colliding names."""
+    unique = {}
+    seen = set()
+    for model_id, name in options:
+        if model_id.casefold() not in seen:
+            seen.add(model_id.casefold())
+            unique[model_id] = name.strip() or model_id
+    primary = {}
+    for model_id, label in unique.items():
+        key = _model_key(label)
+        if key not in primary or key == _model_key(model_id):
+            primary[key] = model_id
+    return tuple((model_id, label if primary[_model_key(label)] == model_id
+                  else f"{label} ({model_id})") for model_id, label in unique.items())
 
 
 def _tree(parent, columns, select="browse", *, horizontal=True):
@@ -56,6 +79,16 @@ def _tree(parent, columns, select="browse", *, horizontal=True):
         tree.configure(xscrollcommand=across.set)
     copyable_tree(tree)
     return frame, tree
+
+
+def _local_table_scroll(frame, tree, *, rows=6):
+    """Keep long headers inside a scrollable table, not a wider app pane."""
+    tree.configure(height=rows)
+    root = tree.winfo_toplevel()
+    style = ttk.Style(root)
+    row_height = int(style.lookup("Treeview", "rowheight"))
+    frame.configure(width=1, height=rows * row_height + root._manga_theme.px(56))
+    frame.grid_propagate(False)
 
 
 def _set_rows(tree, rows):
@@ -120,6 +153,36 @@ def _queue_status(job):
         return STAGE_LABELS.get(activity["phase"], _queue_next(job)) if activity else _queue_next(job)
     return STATUSES[job["status"]]
 
+
+
+def _queue_row(job):
+    """Keep title, series, chapter and status in independent cells."""
+    options = job["options"]
+    catalog = options.get("catalog") or {}
+    series = catalog.get("manga") or ""
+    label = catalog.get("chapter") or ""
+    number = catalog.get("chapter_number")
+    title = catalog.get("chapter_title") or ""
+    prefix, separator, suffix = label.partition(" · ")
+    is_chapter_label = prefix.startswith("Kapitel ") or prefix == "Sonderkapitel"
+    if not title and separator and is_chapter_label:
+        title = suffix  # Older records may only have the combined label.
+    if not title:
+        if label and not is_chapter_label and label != series:
+            title = label
+        elif not series and not options.get("remote"):
+            title = Path(job["source"]).stem
+    chapter = str(number) if number not in ("", None) else ""
+    if not chapter and is_chapter_label:
+        chapter = prefix.removeprefix("Kapitel ")
+    state = _queue_status(job)
+    if options.get("replay_step"):
+        state = "Test: " + state
+    # job_runs exists in old databases too; missing simply means no known start,
+    # never substitute the host clock or a source file timestamp.
+    started_ns = job.get("started_ns")
+    started = datetime.fromtimestamp(started_ns // 1_000_000_000).strftime("%d.%m.%Y %H:%M") if started_ns else ""
+    return title or "—", series or "—", chapter or "—", state, started or "—"
 
 def _queue_next(job):
     return STAGE_LABELS.get(job["next_stage"], "Verarbeiten")
@@ -332,10 +395,9 @@ class Desktop:
         controls = ttk.Frame(detail, style="Panel.TFrame")
         controls.pack(fill="x", pady=(0, 7))
         self.lang_filter = tk.StringVar(value="Alle Sprachen")
-        self.languages = ttk.Combobox(controls, textvariable=self.lang_filter, state="readonly", width=15,
-                                      values=("Alle Sprachen",))
+        self.languages = Choice(controls, variable=self.lang_filter, values=("Alle Sprachen",),
+                                on_select=lambda _: self._show_chapters())
         self.languages.pack(side="left")
-        self.languages.bind("<<ComboboxSelected>>", lambda _: self._show_chapters())
         ttk.Button(controls, text="Kapitel laden", command=self._load_feed).pack(side="left", padx=(6, 0))
         ttk.Button(controls, text="Manga-Kontext", command=self._online_context).pack(side="left", padx=(6, 0))
 
@@ -508,7 +570,7 @@ class Desktop:
     def _accept_feed(self, chapters):
         self.chapters = chapters
         languages = sorted({LANGUAGES.get(chapter.language, chapter.language) for chapter in chapters})
-        self.languages.configure(values=("Alle Sprachen", *languages))
+        self.languages.set_values(("Alle Sprachen", *languages))
         self.lang_filter.set("Alle Sprachen")
         self._show_chapters()
         self.status.set(f"{len(chapters)} Kapitelausgaben")
@@ -624,8 +686,7 @@ class Desktop:
 
         processing = section_card(frame, "03 · Verarbeitung", "Vorschau prüft die Texterkennung, ohne ein Kapitel zu starten.")
         SelectableLabel(processing, text="Ausgangssprache", style="Panel.TLabel").pack(anchor="w", pady=(0, 4))
-        ttk.Combobox(processing, textvariable=self.import_source, values=tuple(SOURCES.values()),
-                     state="readonly", width=24).pack(anchor="w", pady=(0, 4))
+        Choice(processing, variable=self.import_source, values=SOURCES.values()).pack(anchor="w", pady=(0, 4))
         ttk.Checkbutton(processing, text="Soundeffekte übersetzen", variable=self.local_sfx,
                         style="Switch.TCheckbutton").pack(anchor="w")
         preview_actions = ttk.Frame(processing, style="Panel.TFrame")
@@ -718,12 +779,14 @@ class Desktop:
         frame = self._tab("Bibliothek", "Bibliothek", "Deine fertigen Kapitel und PDFs.")
         library = section_card(frame, "Fertige Kapitel", "Wähle ein Kapitel, um das PDF oder die Originalseiten zu öffnen.",
                                expand=True)
-        wrapped, self.library_tree = _tree(library, (("title", "Manga", 150, True),
-                                                       ("chapter", "Kapitel", 110, True),
-                                                       ("src", "Quelle", 68, False),
-                                                       ("status", "Status", 85, False)))
+        wrapped, self.library_tree = _tree(library, (("series", "Serie", 150, False),
+                                                       ("chapter", "Kapitel", 65, False),
+                                                       ("title", "Titel", 173, False),
+                                                       ("src", "Quelle", 72, False),
+                                                       ("status", "Status", 105, False),
+                                                       ("started", "Letzter Start", 134, False)))
+        _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
-        self.library_tree.configure(height=6)
         self.library_tree.bind("<Double-1>", lambda _: self._open_library(None))
         actions = section_card(frame, "Ausgewähltes Kapitel")
         primary = ttk.Frame(actions, style="Panel.TFrame")
@@ -789,19 +852,35 @@ class Desktop:
         toolbar = ttk.Frame(self.queue_list)
         toolbar.pack(fill="x", pady=(12, 14))
         self.queue_filter = tk.StringVar(value="Alle Aufträge")
-        filters = ttk.Combobox(toolbar, textvariable=self.queue_filter, state="readonly", width=16,
-                               values=("Alle Aufträge", "Offene Aufträge", "Pausiert", "Fehlgeschlagen", "Fertig"))
+        filters = Choice(toolbar, variable=self.queue_filter,
+                         values=("Alle Aufträge", "Offene Aufträge", "Pausiert", "Fehlgeschlagen", "Fertig"),
+                         on_select=self._queue_filter_changed)
         filters.pack(side="left")
-        filters.bind("<<ComboboxSelected>>", self._queue_filter_changed)
         ttk.Button(toolbar, text="+  Neuer Auftrag", style="Accent.TButton",
                    command=lambda: self.show("Dateiimport")).pack(side="left", padx=(9, 0))
         ttk.Separator(self.queue_list).pack(fill="x", pady=(0, 4))
-        wrapped, self.queue_tree = _tree(self.queue_list, (("work", "Auftrag", 205, True),
-                                                           ("status", "Status", 135, True)), select="extended",
-                                          horizontal=False)
-        self.queue_tree.configure(show="tree", height=5, style="Queue.Treeview")
-        self.queue_tree.column("#0", width=92, minwidth=86, stretch=False)
-        wrapped.pack(fill="both", expand=True)
+        px = self.root._manga_theme.px
+        columns = (
+            ("title", "Titel", px(185), False),
+            ("series", "Serie", px(124), False),
+            ("chapter", "Kapitel", px(67), False),
+            ("status", "Status", px(122), False),
+            ("started", "Letzter Start", px(139), False),
+        )
+        self.queue_table, self.queue_tree = _tree(self.queue_list, columns, select="extended")
+        self.queue_tree.configure(show="tree headings", height=5, style="Queue.Treeview")
+        self.queue_tree.heading("#0", text="Bild", anchor="w")
+        self.queue_tree.column("#0", width=px(91), minwidth=px(70), stretch=False)
+        for column, minwidth in (("title", 68), ("series", 62), ("chapter", 55), ("status", 58), ("started", 86)):
+            self.queue_tree.column(column, minwidth=px(minwidth))
+        # Scroll widened columns inside the table instead of letting their requested
+        # widths widen the whole Scrollable page and shove the preview aside.
+        self.queue_table.configure(width=1)
+        self.queue_table.grid_propagate(False)
+        self.queue_table.pack(fill="both", expand=True)
+        self.queue_tree.bind("<Shift-MouseWheel>", self._queue_scroll_columns)
+        self.queue_tree.bind("<Shift-Button-4>", self._queue_scroll_columns)
+        self.queue_tree.bind("<Shift-Button-5>", self._queue_scroll_columns)
         self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
         self.queue_tree.bind("<Escape>", self._queue_escape)
         self.queue_tree.bind("<Delete>", self._remove_selected_queue_jobs)
@@ -886,16 +965,24 @@ class Desktop:
         self.queue_columns.rowconfigure(0, weight=int(wide))
         self.queue_columns.rowconfigure(1, weight=int(not wide))
         self.queue_list.grid(row=0, column=0, sticky="nsew", padx=(0, 16 if wide else 0))
-        for column, width in (("work", 205 if wide else 180), ("status", 135 if wide else 118)):
-            self.queue_tree.column(column, width=width)
         if wide:
             self.queue_columns.columnconfigure(2, weight=1, uniform="queue-panes")
             self.queue_divider.grid(row=0, column=1, sticky="ns")
             self.queue_card.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
-            self.queue_tree.configure(height=5)
+            rows = 5
         else:
             self.queue_card.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
-            self.queue_tree.configure(height=3)
+            rows = 3
+        self.queue_tree.configure(height=rows)
+        row_height = int(ttk.Style(self.root).lookup("Queue.Treeview", "rowheight"))
+        self.queue_table.configure(height=rows * row_height + self.root._manga_theme.px(48))
+
+    def _queue_scroll_columns(self, event):
+        if event.num == 4 or event.delta > 0:
+            self.queue_tree.xview_scroll(-2, "units")
+        elif event.num == 5 or event.delta < 0:
+            self.queue_tree.xview_scroll(2, "units")
+        return "break"
 
     def _queue_filter_changed(self, _event=None):
         self._queue_selection_revision += 1
@@ -1170,7 +1257,7 @@ class Desktop:
         if model == chatgpt.LABEL:
             model = f"ChatGPT · {options['chatgpt_model']}"
         SelectableLabel(form, text="Schritt").pack(anchor="w")
-        ttk.OptionMenu(form, selected, selected.get(), *labels).pack(anchor="w", pady=(3, 10))
+        Choice(form, variable=selected, values=labels).pack(anchor="w", pady=(3, 10))
         SelectableLabel(form, text="Seiten, z. B. 2, 4–6 oder 8– (leer = alle)").pack(anchor="w")
         ttk.Entry(form, textvariable=pages, width=25).pack(anchor="w", pady=(3, 10))
         SelectableLabel(form, text=f"Übersetzung verwendet das gespeicherte Modell: {model}. "
@@ -1413,12 +1500,7 @@ class Desktop:
             if not accepted and not (is_test and identifier in keep_visible and mode == "Alle Aufträge"):
                 if identifier != self._queue_follow_replay:
                     continue
-            catalog = job["options"].get("catalog") or {}
-            chapter, manga = catalog.get("chapter"), catalog.get("manga")
-            title = f"{chapter} · {manga}" if chapter and manga else _queue_title(job)
-            title += " · Test" if is_test else ""
-            view_state = _queue_status(job)
-            entry = (identifier, (title, view_state))
+            entry = (identifier, _queue_row(job))
             (finished if status in FINISHED else active).append(entry)
         rows = active + finished
         _set_rows(self.queue_tree, rows)
@@ -1490,13 +1572,11 @@ class Desktop:
             books = []
             for identifier, job in self.jobs.items():
                 if job["status"] in FINISHED and published_pdf(Path(job["output"])):
-                    catalog = job["options"].get("catalog") or {}
-                    manga = catalog.get("manga") or Path(job["source"]).stem
-                    chapter = catalog.get("chapter") or "Lokal"
-                    provider = catalog.get("provider")
-                    books.append((str(identifier), (manga, chapter,
+                    title, series, chapter, state, started = _queue_row(job)
+                    provider = (job["options"].get("catalog") or {}).get("provider")
+                    books.append((str(identifier), (series, chapter, title,
                                                      "MangaDex" if provider == "mangadex" else "Lokal",
-                                                     STATUSES[job["status"]])))
+                                                     state, started)))
             _set_rows(self.library_tree, books)
             self._queue_detail()
             if self.current_tab == "Verlauf":
@@ -1516,9 +1596,13 @@ class Desktop:
         ttk.Entry(controls, textvariable=self.history_search, width=22).pack(side="left", fill="x", expand=True)
         ttk.Checkbutton(controls, text="Ausgeblendete Einträge", variable=self.history_archived,
                         command=self._refresh_history, style="Switch.TCheckbutton").pack(side="left", padx=(12, 0))
-        wrapped, self.history_tree = _tree(history, (("manga", "Manga / Kapitel", 174, True),
-                                                   ("status", "Status", 109, False),
-                                                   ("detail", "Hinweis", 120, True)), select="extended")
+        wrapped, self.history_tree = _tree(history, (("series", "Serie", 150, False),
+                                                       ("chapter", "Kapitel", 65, False),
+                                                       ("title", "Titel", 173, False),
+                                                       ("status", "Status", 105, False),
+                                                       ("started", "Letzter Start", 134, False),
+                                                       ("detail", "Hinweis", 180, False)), select="extended")
+        _local_table_scroll(wrapped, self.history_tree)
         wrapped.pack(fill="both", expand=True)
         self.history_tree.bind("<Double-1>", lambda _: self._open_history_pdf())
         actions = ttk.Frame(history, style="Panel.TFrame")
@@ -1543,12 +1627,12 @@ class Desktop:
             if bool(job["archived"]) != archived or (not archived and job["status"] in
                                                       {"queued", "running", "paused", "waiting"}):
                 continue
-            catalog = job["options"].get("catalog") or {}
-            manga = catalog.get("manga") or Path(job["source"]).stem
-            title = " · ".join(filter(None, (manga, catalog.get("chapter"))))
-            status = STATUSES[job["status"]]
-            if needle in f"{title} {status}".casefold():
-                rows.append((str(identifier), (title, status, job["error"] or "")))
+            title, series, chapter, _, started = _queue_row(job)
+            status = f"Test: {STATUSES[job['status']]}" if job["options"].get("replay_step") else STATUSES[job["status"]]
+            note = job["error"] or ""
+            cells = (series, chapter, title, status, started, note)
+            if needle in " ".join(cells).casefold():
+                rows.append((str(identifier), cells))
         _set_rows(self.history_tree, rows)
         # New entries are inserted in chronological order by the DB, newest first here.
         for index, (identifier, _) in enumerate(rows):
@@ -1696,8 +1780,7 @@ class Desktop:
         ttk.Button(location, text="Ordner ändern", command=self._browse_library).pack(side="right")
         SelectableLabel(library, text="Bevorzugte MangaDex-Sprache", style="Panel.TLabel").pack(
             anchor="w", pady=(0, 4))
-        ttk.Combobox(library, textvariable=self.preferred_lang, state="readonly", values=tuple(langs.values()),
-                     width=24).pack(anchor="w", pady=(0, 4))
+        Choice(library, variable=self.preferred_lang, values=langs.values()).pack(anchor="w", pady=(0, 4))
         ttk.Checkbutton(library, text="Vorhandene deutsche Kapitel direkt übernehmen", variable=self.german,
                         style="Switch.TCheckbutton").pack(anchor="w")
         ttk.Checkbutton(library, text="Einzelne Seitenbilder zusätzlich zum PDF behalten",
@@ -1707,8 +1790,10 @@ class Desktop:
         self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
         line = ttk.Frame(translation, style="Panel.TFrame")
         line.pack(fill="x", pady=(0, 6))
-        ttk.Combobox(line, textvariable=self.model, values=(chatgpt.LABEL, "Bergamot", *models.MODEL_SIZES),
-                     width=18).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.model_picker = Choice(line, variable=self.model,
+                                   values=(chatgpt.LABEL, "Bergamot", *LOCAL_MODEL_CHOICES),
+                                   extra=(("Anderes lokales Modell …", self._choose_other_local_model),))
+        self.model_picker.pack(side="left", padx=(0, 8))
         self.model_install = ttk.Button(line, text="Modell einrichten", command=self._install_model)
         self.model_install.pack(side="left", padx=(0, 6))
         ttk.Button(line, text="Modell testen", command=self._test_model).pack(side="left")
@@ -1726,16 +1811,13 @@ class Desktop:
         cloud.pack(fill="x", pady=(0, 5))
         saved_model = self.preferences["chatgpt_model"]
         self.chatgpt_model = tk.StringVar(value=saved_model)
-        self.chatgpt_model_ids = {}
         self.chatgpt_catalog_loaded = False
         self.chatgpt_catalog_loading = False
-        self.chatgpt_model_picker = ttk.OptionMenu(cloud, self.chatgpt_model, saved_model, saved_model,
-                                                   command=self._chatgpt_model_selected,
-                                                   style="Model.TMenubutton")
-        self.chatgpt_model_picker.configure(width=22, takefocus=True)
-        self.chatgpt_model_picker.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.chatgpt_model_picker = Choice(cloud, variable=self.chatgpt_model, values=(saved_model,),
+                                           on_select=self._chatgpt_model_selected)
+        self.chatgpt_model_picker.pack(side="left", padx=(0, 8))
         self.chatgpt_catalog_button = ttk.Button(cloud, text="Liste laden", command=self._load_chatgpt_models)
-        self.chatgpt_catalog_button.pack(side="right")
+        self.chatgpt_catalog_button.pack(side="left")
         self.chatgpt_catalog_hint = tk.StringVar()
         SelectableLabel(translation, textvariable=self.chatgpt_catalog_hint, style="PanelMuted.TLabel",
                         wraplength=480).pack(fill="x")
@@ -1766,9 +1848,9 @@ class Desktop:
         SelectableLabel(ocr, text="Zusatzdetektor", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 5))
         detector_row = ttk.Frame(ocr, style="Panel.TFrame")
         detector_row.pack(fill="x", pady=(0, 5))
-        self.detector_picker = ttk.Combobox(detector_row, textvariable=self.text_detector, state="readonly",
-                                            values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23)
-        self.detector_picker.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.detector_picker = Choice(detector_row, variable=self.text_detector,
+                                      values=("Aus", "Comic-Textdetektor", koharu.LABEL))
+        self.detector_picker.pack(side="left", padx=(0, 8))
         self.install_detector = ttk.Button(detector_row, text="Detektor einrichten",
                                            command=self._install_comic_detector)
         self.install_detector.pack(side="left")
@@ -1844,10 +1926,12 @@ class Desktop:
                 def finish(installed):
                     if generation != self.model_check_generation:
                         return
+                    self._update_local_model_choices(installed)
                     normalized = model if ":" in model.rsplit("/", 1)[-1] else f"{model}:latest"
                     found = model in installed or normalized in installed
                     self.model_availability.set(f"{model}: " +
-                                                ("lokal installiert." if found else "noch nicht installiert."))
+                                                ("lokal installiert." if found else
+                                                 "ausgewählt, noch nicht installiert. „Modell einrichten“ lädt es herunter."))
 
                 def unavailable(_):
                     if generation == self.model_check_generation:
@@ -1884,13 +1968,38 @@ class Desktop:
         if path:
             self.library_path.set(path)
 
+    def _update_local_model_choices(self, installed=()):
+        choices = [chatgpt.LABEL, "Bergamot", *LOCAL_MODEL_CHOICES]
+        for name in (*installed, self.model.get()):
+            try:
+                local = models.validate_model(name)
+            except ValueError:
+                continue
+            if local and local not in choices:
+                choices.append(local)
+        self.model_picker.set_values(choices)
+
+    def _choose_other_local_model(self):
+        name = simpledialog.askstring("Lokales Modell auswählen",
+                                      "Ollama-Modellname eingeben (z. B. gemma3:4b):", parent=self.root)
+        if name is None:
+            return
+        try:
+            model = models.validate_model(name)
+            if not model:
+                return
+        except ValueError as error:
+            self._error(str(error))
+            return
+        self.model.set(model)
+        self._update_local_model_choices(self.model_picker.choices)
+
     def _selected_model(self):
         value = self.model.get().strip()
         return "" if value == "Bergamot" else value
 
     def _selected_chatgpt_model(self):
-        selection = self.chatgpt_model.get().strip()
-        return self.chatgpt_model_ids.get(selection, selection) or chatgpt.DEFAULT_MODEL
+        return self.chatgpt_model.get().strip() or chatgpt.DEFAULT_MODEL
 
     def _load_chatgpt_models(self):
         if self.chatgpt_catalog_loading:
@@ -1907,23 +2016,22 @@ class Desktop:
             unlock()
             self.chatgpt_catalog_loaded = True
             current = self._selected_chatgpt_model()
-            label_by_id = {model_id: f"{name} · {model_id}" for model_id, name in options}
-            self.chatgpt_model_ids = {label: model_id for model_id, label in label_by_id.items()}
-            key = "-".join(current.lower().replace("-", " ").split())
+            choices = _chatgpt_menu_choices(options)
+            key = _model_key(current)
             matching = next((model_id for model_id, name in options
-                             if key in (model_id.lower(), "-".join(name.lower().replace("-", " ").split()))), None)
-            old_choices = tuple(label_by_id.values())
+                             if key in (_model_key(model_id), _model_key(name))), None)
             if matching:
-                self.chatgpt_model.set(label_by_id[matching])
-                self.chatgpt_model_picker.set_menu(None, *old_choices)
+                # The menu displays names; the setting always keeps the backend ID.
+                model_id = next((value for value, _ in choices if value.casefold() == matching.casefold()), matching)
+                self.chatgpt_model_picker.set_values(choices)
+                self.chatgpt_model.set(model_id)
             else:
-                self.chatgpt_model.set(current)
-                self.chatgpt_model_picker.set_menu(None, current, *old_choices)
+                self.chatgpt_model_picker.set_values(((current, current), *choices))
             self.chatgpt_catalog_hint.set(
-                f"{len(options)} Modelle mit Denkstufe Gering verfügbar."
+                f"{len(choices)} Modelle mit Denkstufe Gering verfügbar."
                 if matching else
-                (f"{len(options)} Modelle verfügbar. Die bisherige Auswahl wurde nicht bestätigt."
-                 if options else "Keine auswählbaren Modelle mit Denkstufe Gering gefunden."))
+                (f"{len(choices)} Modelle verfügbar. Die bisherige Auswahl wurde nicht bestätigt."
+                 if choices else "Keine auswählbaren Modelle mit Denkstufe Gering gefunden."))
 
         def failed(message):
             unlock()
@@ -1993,7 +2101,10 @@ class Desktop:
 
         def finished(_):
             self.model_install.configure(state="normal")
-            self.model.set(model)
+            if self._selected_model() != model:
+                self.model_hint.set(f"{model} ist installiert. Deine aktuelle Auswahl bleibt unverändert.")
+                return
+            self._queue_model_availability()
             saved = self._save_settings()
             self.model_hint.set(f"{model} ist installiert." +
                                 (" Auswahl gespeichert." if saved else " Auswahl nicht gespeichert."))
@@ -2048,6 +2159,7 @@ class Desktop:
         def finish(installed):
             if self._ocr_check_installing:
                 return
+            self._update_local_model_choices(installed)
             model = ocr_language.installed_checker(installed)
             self.ocr_check_hint.set(f"OCR-Sprachprüfung: {model} lokal verfügbar." if model else
                                     "OCR-Sprachprüfung noch nicht eingerichtet (Gemma 3, ca. 806 MB).")
@@ -2105,7 +2217,7 @@ class Desktop:
 
         def unlock():
             self.detector_installing = False
-            self.detector_picker.configure(state="readonly")
+            self.detector_picker.configure(state="normal")
             self.install_detector.configure(state="normal")
 
         def success(_):

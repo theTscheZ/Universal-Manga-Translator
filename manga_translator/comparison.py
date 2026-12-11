@@ -15,7 +15,7 @@ from .jobs import Queue
 from .render import plain_text
 from .replay import rendered_directory
 from .staged_chapter import original_location
-from .ui_widgets import AutoScrollbar, Scrollable, SelectableLabel
+from .ui_widgets import AutoScrollbar, Choice, Scrollable, SelectableLabel
 from .workflow import replay_scope, work_directory
 
 
@@ -194,9 +194,8 @@ class ComparisonView(ttk.Frame):
         toolbar.bind("<Configure>", layout_tools)
         self.prev = ttk.Button(browse, text="‹", width=2, command=lambda: self._step(-1))
         self.prev.pack(side="left")
-        self.picker = ttk.Combobox(browse, state="readonly", textvariable=self.page_pick, width=5)
+        self.picker = Choice(browse, variable=self.page_pick, on_select=lambda _: self._pick(), placeholder="Seite")
         self.picker.pack(side="left", padx=4)
-        self.picker.bind("<<ComboboxSelected>>", lambda _: self._pick())
         self.next = ttk.Button(browse, text="›", width=2, command=lambda: self._step(1))
         self.next.pack(side="left")
         ttk.Checkbutton(browse, text="OCR-Rahmen", variable=self.ocr_frames, command=self._draw_frames).pack(
@@ -235,9 +234,9 @@ class ComparisonView(ttk.Frame):
         SelectableLabel(sidebar, textvariable=self.chapter, style="Muted.TLabel", wraplength=225).pack(anchor="w")
         self.spot_heading = tk.StringVar(value="Textstelle")
         SelectableLabel(sidebar, textvariable=self.spot_heading, style="Section.TLabel").pack(anchor="w", pady=(5, 6))
-        self.spot_picker = ttk.Combobox(sidebar, state="readonly", width=19)
-        self.spot_picker.pack(fill="x", pady=(0, 10))
-        self.spot_picker.bind("<<ComboboxSelected>>", lambda _: self._select(self.spot_picker.current()))
+        self.spot_picker = Choice(sidebar, placeholder="Textstelle wählen", max_chars=20,
+                                  on_select=lambda index: self._select(int(index)))
+        self.spot_picker.pack(anchor="w", pady=(0, 10))
         self.source_text = self._text(sidebar, "Originaltext")
         self.target_text = self._text(sidebar, "Übersetzung")
         self.spot_status = tk.StringVar()
@@ -281,7 +280,7 @@ class ComparisonView(ttk.Frame):
         self.chapter.set(caption)
         self.heading.set("Seitenvergleich")
         self.page_pick.set("")
-        self.picker.configure(values=())
+        self.picker.set_values(())
         self.notice.set("Suche Originalseiten …")
         self.busy = True
         self._selected_text(None)
@@ -292,7 +291,7 @@ class ComparisonView(ttk.Frame):
             if revision != self.generation:
                 return
             self.numbers, page = result
-            self.picker.configure(values=self.numbers)
+            self.picker.set_values(self.numbers)
             self._show_page(page)
 
         self.task(lambda: first_page(self.database, identifier), ready,
@@ -330,8 +329,8 @@ class ComparisonView(ttk.Frame):
         self.page_pick.set(str(page.number))
         self.heading.set(f"Seite {page.number:02d} / {self.numbers[-1]}")
         self.notice.set("" if page.german is not None else "Für diese Seite ist noch kein deutscher Satz gespeichert.")
-        self.spot_picker.configure(values=[f"#{spot.number}  {(spot.original or 'Ohne Text')[:25]}"
-                                           for spot in page.spots])
+        self.spot_picker.set_values((str(index), f"#{spot.number}  {(spot.original or 'Ohne Text')[:25]}")
+                                    for index, spot in enumerate(page.spots))
         self.spot_picker.set("")
         self._selected_text(None)
         self.canvas.xview_moveto(0)
@@ -497,7 +496,7 @@ class ComparisonView(ttk.Frame):
     def _select(self, index):
         if self.page and 0 <= index < len(self.page.spots):
             self.highlight = index
-            self.spot_picker.current(index)
+            self.spot_picker.set(index)
             self._selected_text(self.page.spots[index])
             self._draw_frames()
 

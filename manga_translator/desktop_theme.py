@@ -162,6 +162,7 @@ class DesktopTheme:
 
         for style_name, normal, hover, pressed, foreground, anchored in (
                 ("TButton", (FIELD, EDGE), (HOVER, FOCUS), (PRESS, FOCUS), TEXT, False),
+                ("Choice.TButton", (FIELD, EDGE), (HOVER, FOCUS), (PRESS, FOCUS), TEXT, True),
                 ("Accent.TButton", (ACCENT, ACCENT), (ACCENT_HOVER, ACCENT_HOVER), (ACCENT_PRESS, ACCENT_PRESS), ON_ACCENT, False),
                 ("Nav.TButton", (PANEL, PANEL), (HOVER, HOVER), (PRESS, PRESS), TEXT, True),
                 ("Selected.Nav.TButton", (ACCENT, ACCENT), (ACCENT_HOVER, ACCENT_HOVER),
@@ -233,7 +234,10 @@ class DesktopTheme:
         theme.map("Treeview", background=[("selected", ACTIVE)], foreground=[("selected", TEXT)])
         theme.configure("Queue.Treeview", background=BG, fieldbackground=BG,
                         font=(font, 11), rowheight=self.px(58))
-        theme.configure("Queue.Treeview.Heading", background=BG, borderwidth=0)
+        theme.configure("Queue.Treeview.Heading", background=FIELD, foreground=MUTED,
+                        borderwidth=1, bordercolor=EDGE, lightcolor=FIELD, darkcolor=EDGE,
+                        padding=(self.px(7), self.px(6)))
+        theme.map("Queue.Treeview.Heading", background=[("active", ACTIVE)])
         for orientation in ("Horizontal", "Vertical"):
             style_name = f"{orientation}.TScrollbar"
             theme.configure(style_name, background=FIELD, troughcolor=BG, arrowcolor=MUTED, borderwidth=0)
