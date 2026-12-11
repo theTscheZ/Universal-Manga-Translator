@@ -15,6 +15,7 @@ CPU = "CPUExecutionProvider"
 CUDA = "CUDAExecutionProvider"
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 _RUNTIME_LOCK = RLock()
+_CUDA_DLL_HANDLES = []
 PACKAGES = (
     "onnxruntime-gpu==1.24.4",
     "nvidia-cuda-runtime-cu12==12.9.79", "nvidia-cuda-nvrtc-cu12==12.9.86",
@@ -53,15 +54,44 @@ def runtime():
         return importlib.import_module("onnxruntime")
 
 
+def _register_bundle_dlls():
+    """Expose CUDA's lazily loaded cuDNN engines to this Windows process."""
+    with _RUNTIME_LOCK:
+        if _CUDA_DLL_HANDLES:
+            return
+        directories = sorted(str(path.resolve()) for path in (bundle() / "nvidia").glob("*/bin")
+                             if path.is_dir())
+        handles = []
+        try:
+            for directory in directories:
+                handles.append(os.add_dll_directory(directory))
+        except OSError:
+            for handle in handles:
+                handle.close()
+            raise
+        if not handles:
+            return
+        _CUDA_DLL_HANDLES.extend(handles)
+        # cuDNN loads some plugins by filename during the first convolution,
+        # not when ORT preloads the top-level libraries. Its native search
+        # also needs these wheel directories on this process's PATH.
+        entries = directories + os.environ.get("PATH", "").split(os.pathsep)
+        os.environ["PATH"] = os.pathsep.join(dict.fromkeys(entry for entry in entries if entry))
+
+
 @lru_cache(maxsize=1)
 def _prepare_cuda():
     active = runtime()
     if CUDA not in active.get_available_providers():
         return False
-    if hasattr(active, "preload_dlls") and os.name == "nt":
+    if os.name == "nt":
         try:
-            # Empty string selects NVIDIA runtime wheels; driver stays system-provided.
-            active.preload_dlls(directory="" if installed() else None)
+            use_bundle = installed()
+            if use_bundle:
+                _register_bundle_dlls()
+            if hasattr(active, "preload_dlls"):
+                # Empty string selects NVIDIA runtime wheels; driver stays system-provided.
+                active.preload_dlls(directory="" if use_bundle else None)
         except (ImportError, OSError, RuntimeError, ValueError):
             return False
     return True

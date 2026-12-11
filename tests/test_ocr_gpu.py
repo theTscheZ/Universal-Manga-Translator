@@ -1,5 +1,6 @@
 """CUDA selection, bounded fallback and desktop defaults."""
 
+import os
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -57,6 +58,24 @@ class RuntimeTests(TestCase):
                 model = ocr_runtime.session("weights", 4, True)
             self.assertEqual(model.backend, "cpu")
             self.assertEqual(ort.InferenceSession.call_args.kwargs["providers"], [ocr_runtime.CPU])
+
+    def test_registers_lazy_cudnn_plugin_paths_for_this_process_once(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            paths = [directory / "nvidia" / name / "bin" for name in ("cublas", "cudnn")]
+            for path in paths:
+                path.mkdir(parents=True)
+            handles = []
+            with (patch.object(ocr_runtime, "bundle", return_value=directory),
+                  patch.object(ocr_runtime, "_CUDA_DLL_HANDLES", handles),
+                  patch.object(ocr_runtime.os, "add_dll_directory", side_effect=[Mock(), Mock()], create=True) as add,
+                  patch.dict(os.environ, {"PATH": "original-search"})):
+                ocr_runtime._register_bundle_dlls()
+                ocr_runtime._register_bundle_dlls()
+                self.assertEqual(os.environ["PATH"].split(os.pathsep),
+                                 [*(str(path.resolve()) for path in paths), "original-search"])
+                self.assertEqual(len(handles), 2)
+                self.assertEqual(add.call_count, 2)
 
     def test_runtime_install_is_isolated_and_not_repeated(self):
         with tempfile.TemporaryDirectory() as temporary:
