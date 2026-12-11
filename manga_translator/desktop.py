@@ -26,6 +26,7 @@ from .queue_panel import (ACCENT, ACTIVE, BG, EDGE, FIELD, GREEN, MUTED, PANEL, 
                           StageRail, active_ocr_backend, icon, read_thumbnail, thumbnail_placeholder)
 from .queue_selection import QueueSelection
 from .staged_chapter import original_location
+from .table_order import TableOrder
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
@@ -788,6 +789,7 @@ class Desktop:
                                                        ("status", "Status"),
                                                        ("started", "Letzter Start"),
                                                        ("src", "Quelle")), select="extended", action_menu=True)
+        self._library_order = TableOrder(self.library_tree)
         _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
         self.library_entries = {}
@@ -885,6 +887,7 @@ class Desktop:
             rows.append((str(identifier), (series, chapter, title, " + ".join(kinds), state, started,
                                            "MangaDex" if provider == "mangadex" else "Lokal")))
         _set_rows(self.library_tree, rows)
+        self._library_order.apply(rows, self.library_entries)
         self.library_inventory_hint.set(f"{len(rows)} Kapitel mit lokalen Dateien." if rows else
                                         "Keine heruntergeladenen Bilder oder PDFs vorhanden.")
         self._library_selection_changed()
@@ -1122,6 +1125,7 @@ class Desktop:
         self.queue_tree.heading("#0", text="Bild", anchor="w")
         self.queue_tree.column("#0", width=px(91), minwidth=px(70), stretch=False)
         self.queue_tree.column_widths.image_column = (self._queue_art_default.width() + px(15), "#0")
+        self._queue_order = TableOrder(self.queue_tree, on_change=self._queue_refresh_thumbnails)
         # Scroll widened columns inside the table instead of letting their requested
         # widths widen the whole Scrollable page and shove the preview aside.
         self.queue_table.configure(width=1)
@@ -1764,10 +1768,8 @@ class Desktop:
             (finished if status in FINISHED else active).append(entry)
         rows = active + finished
         _set_rows(self.queue_tree, rows)
-        # Keep active rows above finished rows without reordering an unchanged list.
-        order = tuple(identifier for identifier, _ in rows)
-        if self.queue_tree.get_children() != order:
-            self.queue_tree.set_children("", *order)
+        # Until the user clicks a header, keep active rows above finished rows.
+        self._queue_order.apply(rows, self.jobs)
         self.queue_list_empty.set("" if rows else "Keine Aufträge in dieser Ansicht.")
         follow = self._queue_follow_replay
         if follow and self.queue_tree.exists(follow):

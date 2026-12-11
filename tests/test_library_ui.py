@@ -75,6 +75,21 @@ class LibraryManagementUITests(TestCase):
             self.assertEqual(tree.set(ids[0], "files"), "Originalbilder")
             self.assertEqual(tree.set(ids[1], "files"), "PDF")
 
+            def order_by_chapter(time):
+                x, y, width, _ = tree.bbox(tree.get_children()[0], "chapter")
+                tree.event_generate("<ButtonPress-1>", x=x + width // 2, y=y // 2, time=time)
+                tree.event_generate("<ButtonRelease-1>", x=x + width // 2, y=y // 2, time=time+10)
+                root.update()
+
+            order_by_chapter(100)
+            self.assertEqual(tree.get_children(), ids)
+            order_by_chapter(1100)
+            self.assertEqual(tree.get_children(), ids[::-1])
+            app._apply_library_inventory(service.library_inventory())
+            self.assertEqual(tree.get_children(), ids[::-1])
+            order_by_chapter(2100)
+            self.assertEqual(tree.get_children(), ids)
+
             def point(row):
                 return tree.bbox(row)[1] + 8
 

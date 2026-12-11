@@ -1,5 +1,7 @@
 # Changelog
 
+- Bibliothek und Warteschlange: Klick auf einen Spaltenkopf sortiert auf- oder absteigend. Kapitelnummern und Startzeiten werden numerisch bzw. chronologisch sortiert; die Ausführungsreihenfolge bleibt unverändert.
+
 - Optionaler Textersatz am Rand: bestätigte Buchstaben dürfen angrenzende Zeichnung lokal übermalen. Nur bei aktivierter Einstellung; im Bericht gekennzeichnet.
 
 - Identische Übersetzungen lassen die Originalschrift stehen. Auffällige Baberu-Lesungen werden gezielt lokal erneut gelesen; schmale rot-weiß umrandete Texte auf Cyan erhalten einen eigenen OCR-Durchlauf.

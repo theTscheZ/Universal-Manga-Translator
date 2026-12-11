@@ -89,6 +89,7 @@ class QueuePresentationTests(TestCase):
     def test_new_test_row_is_selected_when_a_refresh_first_sees_it(self):
         base = job(1, "waiting")
         app = self.app([base], ("1",))
+        app._queue_order = Mock()
         app.library_tree = Mock()
         app.service = Mock()
         app.service.jobs.return_value = [base]

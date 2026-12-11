@@ -378,6 +378,7 @@ class ColumnWidths:
     def __init__(self, tree):
         self.tree = tree
         self.image_column = None
+        self.heading_samples = {}
         self.manual = set()
         self.natural = {}
         self.rows = None
@@ -409,7 +410,8 @@ class ColumnWidths:
         head_font = style.lookup(f"{name}.Heading", "font") or "TkHeadingFont"
         pad = tree.winfo_toplevel()._manga_theme.px(22)
         columns = tuple(tree["columns"])
-        widths = [int(tree.tk.call("font", "measure", head_font, tree.heading(column, "text")))
+        widths = [int(tree.tk.call("font", "measure", head_font,
+                                   self.heading_samples.get(column) or tree.heading(column, "text")))
                   for column in columns]
         measured = {}
         for _, values in self.rows:
