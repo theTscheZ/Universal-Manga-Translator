@@ -98,7 +98,7 @@ def _load(path, use_gpu):
     if path.stat().st_size != SIZE or _digest(path) != SHA256:
         raise ValueError("Koharu-Modell beschädigt. Bitte erneut einrichten.")
     _runtime()
-    return ocr_runtime.session(path, 4, use_gpu)
+    return ocr_runtime.session(path, 4, use_gpu, release_gpu_memory=os.name == "nt")
 
 
 def _input(rgb):

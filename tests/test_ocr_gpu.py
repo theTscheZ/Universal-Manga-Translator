@@ -46,6 +46,24 @@ class RuntimeTests(TestCase):
         self.assertEqual(ort.InferenceSession.call_args_list[0].kwargs["providers"], [ocr_runtime.CUDA, ocr_runtime.CPU])
         self.assertEqual(ort.InferenceSession.call_args_list[1].kwargs["providers"], [ocr_runtime.CPU])
 
+    def test_cuda_can_release_unused_workspace_between_successful_pages(self):
+        ort = self.make_runtime()
+        gpu = Mock()
+        gpu.get_providers.return_value = [ocr_runtime.CUDA, ocr_runtime.CPU]
+        ort.InferenceSession.return_value = gpu
+        with (patch.object(ocr_runtime, "runtime", return_value=ort),
+              patch.object(ocr_runtime, "_prepare_cuda", return_value=True)):
+            model = ocr_runtime.session("weights", 4, True, release_gpu_memory=True)
+            model.run(["boxes"], {"input": 1})
+            model.run(["boxes"], {"input": 2})
+            self.assertEqual(model.backend, "cuda")
+        self.assertEqual(ort.InferenceSession.call_count, 1)
+        self.assertEqual(ort.RunOptions.call_count, 2)
+        self.assertEqual(ort.RunOptions.return_value.add_run_config_entry.call_count, 2)
+        ort.RunOptions.return_value.add_run_config_entry.assert_called_with(
+            "memory.enable_memory_arena_shrinkage", "gpu:0")
+        self.assertEqual(gpu.run.call_args.args[2], ort.RunOptions.return_value)
+
     def test_cuda_setup_failure_or_silent_fallback_is_not_reported_as_gpu(self):
         for initial in (OSError("missing CUDA DLL"), Mock()):
             initial_is_error = isinstance(initial, Exception)

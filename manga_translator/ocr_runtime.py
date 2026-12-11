@@ -97,16 +97,17 @@ def _prepare_cuda():
     return True
 
 
-def session(path, threads, use_gpu):
-    return ModelSession(path, threads, use_gpu)
+def session(path, threads, use_gpu, *, release_gpu_memory=False):
+    return ModelSession(path, threads, use_gpu, release_gpu_memory=release_gpu_memory)
 
 
 class ModelSession:
     """Retry once on CPU if CUDA fails to initialize or process a page."""
 
-    def __init__(self, path, threads, use_gpu):
+    def __init__(self, path, threads, use_gpu, *, release_gpu_memory=False):
         self._runtime = runtime()
         self._path, self._threads = path, threads
+        self._release_gpu_memory = release_gpu_memory
         self._lock = RLock()
         self._gpu = False
         self._engine = None
@@ -137,6 +138,12 @@ class ModelSession:
     def run(self, names, feed):
         with self._lock:
             try:
+                if self._gpu and self._release_gpu_memory:
+                    # High-res Koharu's transient tensors can fill an 8 GB
+                    # Windows card when ORT keeps the arena across pages.
+                    options = self._runtime.RunOptions()
+                    options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "gpu:0")
+                    return self._engine.run(names, feed, options)
                 return self._engine.run(names, feed)
             except Exception:
                 if not self._gpu:
