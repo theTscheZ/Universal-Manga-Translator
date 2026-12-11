@@ -21,7 +21,6 @@ class SettingsFeedbackTests(TestCase):
         view.ocr_reader.get.return_value = "Baberu wenn eingerichtet"
         view.ocr_exhaustive = Mock()
         view.ocr_exhaustive.get.return_value = False
-        view.last_local_model = "Bergamot"
         view.detector_installing = False
         return view
 

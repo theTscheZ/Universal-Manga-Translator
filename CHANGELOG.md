@@ -1,7 +1,7 @@
 # Changelog
 
 - Klare englische Baberu-Lesungen nur einmal prüfen; schwierige Blasen behalten die bisherigen Kontrollläufe.
-- ChatGPT-Modellfeld nur beim ChatGPT-Anbieter aktiv; explizit zum lokalen Modell zurückschalten.
+- ChatGPT-Modellmenü zeigt die Auswahl ohne dauerhaft markierten Text.
 
 - Kapiteldownload, OCR, Übersetzung, Textersatz und PDF-Export separat oder automatisch starten. OCR und Übersetzungen bleiben beim Zwischenstopp gespeichert.
 
