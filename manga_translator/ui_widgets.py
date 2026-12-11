@@ -13,6 +13,18 @@ def _contains(parent, widget):
     return False
 
 
+class AutoScrollbar(ttk.Scrollbar):
+    """Keep scrollbar space only while the widget can actually scroll."""
+
+    def set(self, first, last):
+        needed = float(first) > 1e-6 or float(last) < 1 - 1e-6
+        if needed and not self.winfo_manager():
+            self.grid()
+        elif not needed and self.winfo_manager():
+            self.grid_remove()
+        super().set(first, last)
+
+
 class Scrollable(ttk.Frame):
     """Canvas viewport with scrollbars; the body still expands when space is available."""
 
@@ -24,15 +36,16 @@ class Scrollable(ttk.Frame):
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0,
                                 background=style.lookup("TFrame", "background"),
                                 yscrollincrement=18, xscrollincrement=18)
-        vertical = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        horizontal = ttk.Scrollbar(self, orient="horizontal", command=self.canvas.xview)
-        self.canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        vertical = AutoScrollbar(self, orient="vertical", command=self.canvas.yview)
+        horizontal = AutoScrollbar(self, orient="horizontal", command=self.canvas.xview)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         vertical.grid(row=0, column=1, sticky="ns")
         horizontal.grid(row=1, column=0, sticky="ew")
+        self.canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
         self.content = ttk.Frame(self.canvas, padding=padding)
         self._window = self.canvas.create_window(0, 0, window=self.content, anchor="nw")
         self._pending = False
+        self._extent = None
         self.canvas.bind("<Configure>", self.refresh)
         self.content.bind("<Configure>", self.refresh)
         # Descendant layout may change even if the embedded frame already fills the viewport.
@@ -59,7 +72,10 @@ class Scrollable(ttk.Frame):
         if (width, height) != tuple(int(float(self.canvas.itemcget(self._window, option)))
                                     for option in ("width", "height")):
             self.canvas.itemconfigure(self._window, width=width, height=height)
-        self.canvas.configure(scrollregion=(0, 0, width, height))
+        extent = (width, height)
+        if extent != self._extent:
+            self._extent = extent
+            self.canvas.configure(scrollregion=(0, 0, width, height))
 
     def _wheel(self, event):
         if not _contains(self, event.widget):

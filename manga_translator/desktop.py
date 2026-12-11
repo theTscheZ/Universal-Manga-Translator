@@ -22,7 +22,7 @@ from .staged_chapter import original_location
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
-from .ui_widgets import Scrollable, SelectableLabel, copyable_tree, show_message
+from .ui_widgets import AutoScrollbar, Scrollable, SelectableLabel, copyable_tree, show_message
 
 
 BG = "#111723"
@@ -74,29 +74,32 @@ def _styles(root):
     style.configure("Treeview.Heading", background=FIELD, foreground=MUTED, padding=7,
                     font=(UI_FONT, 9, "bold"))
     style.map("Treeview", background=[("selected", ACTIVE)], foreground=[("selected", TEXT)])
-    style.configure("Vertical.TScrollbar", background=FIELD, troughcolor=PANEL, arrowcolor=MUTED,
-                    borderwidth=0)
-    style.map("Vertical.TScrollbar", background=[("active", ACTIVE)])
+    for orientation in ("Horizontal", "Vertical"):
+        style_name = f"{orientation}.TScrollbar"
+        style.configure(style_name, background=FIELD, troughcolor=PANEL, arrowcolor=MUTED, borderwidth=0)
+        style.map(style_name, background=[("active", ACTIVE)])
     style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
     root.option_add("*TCombobox*Listbox.background", FIELD)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
 
 
-def _tree(parent, columns, select="browse"):
+def _tree(parent, columns, select="browse", *, horizontal=True):
     frame = ttk.Frame(parent)
     tree = ttk.Treeview(frame, columns=tuple(column[0] for column in columns),
                         show="headings", selectmode=select)
     for name, label, width, stretch in columns:
         tree.heading(name, text=label, anchor="w")
         tree.column(name, width=width, minwidth=min(width, 70), stretch=stretch)
-    scroll = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
-    across = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
-    tree.configure(yscrollcommand=scroll.set, xscrollcommand=across.set)
+    scroll = AutoScrollbar(frame, orient="vertical", command=tree.yview)
     frame.columnconfigure(0, weight=1)
     frame.rowconfigure(0, weight=1)
     tree.grid(row=0, column=0, sticky="nsew")
     scroll.grid(row=0, column=1, sticky="ns")
-    across.grid(row=1, column=0, sticky="ew")
+    tree.configure(yscrollcommand=scroll.set)
+    if horizontal:
+        across = AutoScrollbar(frame, orient="horizontal", command=tree.xview)
+        across.grid(row=1, column=0, sticky="ew")
+        tree.configure(xscrollcommand=across.set)
     copyable_tree(tree)
     return frame, tree
 
@@ -715,15 +718,17 @@ class Desktop:
         self.queue_pause = ttk.Button(self.queue_actions, text="Pause", command=lambda: self._change("pause"))
         self._queue_menu()
         wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
-                                                 ("status", "Status", 125, False),
-                                                 ("step", "Schritt", 155, True)), select="extended")
+                                                 ("status", "Status", 125, True),
+                                                 ("step", "Schritt", 155, True)), select="extended",
+                                          horizontal=False)
         self.queue_tree.configure(height=4)
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
         self.queue_tree.bind("<Escape>", lambda _: self._clear_queue_selection())
 
     def _queue_menu(self):
-        self.queue_menu = tk.Menu(self.queue_details, tearoff=False)
+        # Updating a posted native Windows menu tears down its hover/selection.
+        self.queue_menu = tk.Menu(self.queue_details, tearoff=False, postcommand=self._prepare_queue_menu)
         self.queue_details.configure(menu=self.queue_menu)
         self.queue_menu.add_command(label="Testkopie anlegen …", command=self._open_replay)
         self.queue_menu.add_separator()
@@ -911,12 +916,12 @@ class Desktop:
         selected = self._selected_queue_jobs()
         available = self._visible_queue_jobs()
         label, action = _queue_primary_action(selected, available)
-        self.queue_primary.configure(text=label, state="normal" if action else "disabled")
+        self._queue_control(self.queue_primary, text=label, state="normal" if action else "disabled")
         scope = selected or available
         statuses = {job["status"] for job in scope}
 
         if statuses & QUEUE_PAUSABLE:
-            self.queue_pause.configure(text="Alle pausieren" if not selected else "Pausieren")
+            self._queue_control(self.queue_pause, text="Alle pausieren" if not selected else "Pausieren")
             if not self.queue_pause.winfo_manager():
                 self.queue_pause.pack(side="left", before=self.queue_details, padx=(6, 0))
         elif self.queue_pause.winfo_manager():
@@ -952,11 +957,25 @@ class Desktop:
 
         step = active_job.get("activity") if active_job and active_job["status"] == "running" else None
         if step and step["total"]:
-            self.bar.configure(value=100 * step["done"] / step["total"])
+            self._queue_control(self.bar, value=100 * step["done"] / step["total"])
             if not self.bar.winfo_manager():
                 self.bar.pack(fill="x", before=self.queue_actions, pady=(6, 0))
         elif self.bar.winfo_manager():
             self.bar.pack_forget()
+
+    @staticmethod
+    def _queue_control(widget, **options):
+        changed = {key: value for key, value in options.items()
+                   if str(widget.cget(key)) != str(value)}
+        if changed:
+            widget.configure(**changed)
+
+    def _prepare_queue_menu(self):
+        # Read current selection at open time, never from the periodic refresh.
+        selected = self._selected_queue_jobs()
+        available = self._visible_queue_jobs()
+        statuses = {job["status"] for job in selected or available}
+        one = selected[0] if len(selected) == 1 else None
 
         def menu_state(name, enabled):
             self.queue_menu.entryconfigure(name, state="normal" if enabled else "disabled")

@@ -1,5 +1,7 @@
 # Changelog
 
+- Überflüssige Scrollbalken ausgeblendet und Warteschlangenmenü nur noch beim Öffnen aktualisiert.
+
 - „Weiter“ und PDF-Export bleiben auf den ausgewählten Testseiten, auch bei älteren Testkopien. Die Warteschlange zeigt die nächste Aktion und Seitenauswahl deutlicher.
 
 - Sicher lokalisierte Zeilen an problematischen Blasenrändern sowie helle freistehende Umrisstexte verarbeiten; stufenförmig verbundene Kästen von rechts oben beginnen.

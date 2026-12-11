@@ -95,3 +95,29 @@ class QueuePresentationTests(TestCase):
         app.queue_tree.selection_set.assert_called_once_with("8")
         app.queue_tree.see.assert_called_once_with("8")
         self.assertIsNone(app._queue_follow_replay)
+
+
+class QueueMenuTests(TestCase):
+    def test_periodic_detail_update_does_not_reconfigure_a_posted_menu(self):
+        app = QueuePresentationTests.app([job(1, "waiting", scope=[8])], ("1",))
+        del app._queue_detail
+        for key in ("queue_title", "queue_scope", "queue_scope_label", "queue_detail", "queue_primary",
+                    "queue_pause", "queue_details", "bar", "queue_menu", "queue_steps_menu"):
+            setattr(app, key, Mock())
+        app._queue_cancel_menu_index = 9
+        for _ in range(3):
+            app._queue_detail()
+        app.queue_menu.entryconfigure.assert_not_called()
+        app.queue_steps_menu.entryconfigure.assert_not_called()
+        app._prepare_queue_menu()
+        app.queue_menu.entryconfigure.assert_any_call("Einzelschritte", state="normal")
+        app.queue_steps_menu.entryconfigure.assert_any_call("Übersetzen", state="normal")
+        app.queue_steps_menu.entryconfigure.assert_any_call("Texterkennung", state="disabled")
+
+    def test_unchanged_control_does_not_redraw(self):
+        widget = Mock()
+        widget.cget.side_effect = {"state": "normal", "text": "Weiter"}.__getitem__
+        Desktop._queue_control(widget, state="normal", text="Weiter")
+        widget.configure.assert_not_called()
+        Desktop._queue_control(widget, state="disabled", text="Weiter")
+        widget.configure.assert_called_once_with(state="disabled")
