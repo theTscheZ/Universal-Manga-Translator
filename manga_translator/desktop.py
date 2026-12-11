@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import threading
 import tkinter as tk
+from importlib.util import find_spec
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
@@ -722,19 +723,99 @@ class Desktop:
             if recommended else "Empfehlung für diesen PC · Bergamot"
         ))
         ttk.Label(frame, textvariable=self.model_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        self.model_availability = tk.StringVar()
+        ttk.Label(frame, textvariable=self.model_availability, style="Muted.TLabel",
+                  wraplength=790).pack(anchor="w")
+        self.model_check_pending = None
+        self.model_check_generation = 0
         if recommended:
             ttk.Button(frame, text="Empfehlung auswählen", command=lambda: self.model.set(recommended)).pack(
                 anchor="w", pady=(9, 4))
         ocr_options = ttk.Frame(frame)
         ocr_options.pack(fill="x", pady=(10, 4))
         ttk.Label(ocr_options, text="Zusatzdetektor").pack(side="left", padx=(0, 8))
-        ttk.Combobox(ocr_options, textvariable=self.text_detector, state="readonly",
-                     values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23).pack(side="left")
+        self.detector_picker = ttk.Combobox(ocr_options, textvariable=self.text_detector, state="readonly",
+                                            values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23)
+        self.detector_picker.pack(side="left")
         self.install_detector = ttk.Button(ocr_options, text="Detektor einrichten",
                                            command=self._install_comic_detector)
         self.install_detector.pack(side="left", padx=12)
-        ttk.Button(frame, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(
-            anchor="w", pady=(13, 0))
+        self.detector_hint = tk.StringVar()
+        ttk.Label(frame, textvariable=self.detector_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        save_row = ttk.Frame(frame)
+        save_row.pack(fill="x", pady=(13, 0))
+        ttk.Button(save_row, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(side="left")
+        self.save_hint = tk.StringVar(value="Keine ungespeicherten Änderungen.")
+        ttk.Label(save_row, textvariable=self.save_hint).pack(side="left", padx=(12, 0))
+        self.detector_installing = False
+        for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
+                         self.model, self.chatgpt_model, self.text_detector):
+            variable.trace_add("write", self._settings_edited)
+        self.text_detector.trace_add("write", lambda *_: self._update_detector_hint())
+        self._update_detector_hint()
+        self.model.trace_add("write", self._queue_model_availability)
+        self._queue_model_availability()
+
+    def _settings_edited(self, *_):
+        self.save_hint.set("Änderungen noch nicht gespeichert.")
+
+    def _queue_model_availability(self, *_):
+        self.model_check_generation += 1
+        generation = self.model_check_generation
+        if self.model_check_pending is not None:
+            self.root.after_cancel(self.model_check_pending)
+            self.model_check_pending = None
+        model = self._selected_model()
+        if not model:
+            paths = [ASSETS / "bergamot" / item for item in ("runtime.js", "runtime.wasm")]
+            paths.append(ASSETS.parent / "node_modules" / "@langle" / "mt-en-de" / "manifest.json")
+            message = "Basisdateien vorhanden." if all(path.is_file() for path in paths) else "Basisdateien fehlen. Setup ausführen."
+            self.model_availability.set(f"Bergamot: {message}")
+        elif model == chatgpt.LABEL:
+            self.model_availability.set("ChatGPT: Zugang und Kontingent über „Modell testen“ prüfen.")
+        else:
+            self.model_availability.set(f"{model}: prüfe lokale Installation …")
+
+            def check():
+                self.model_check_pending = None
+
+                def finish(installed):
+                    if generation != self.model_check_generation:
+                        return
+                    normalized = model if ":" in model.rsplit("/", 1)[-1] else f"{model}:latest"
+                    found = model in installed or normalized in installed
+                    self.model_availability.set(f"{model}: " +
+                                                ("lokal installiert." if found else "noch nicht installiert."))
+
+                def unavailable(_):
+                    if generation == self.model_check_generation:
+                        self.model_availability.set("Ollama antwortet nicht. Modellstatus nicht geprüft.")
+
+                self._task(models.installed_models, finish, unavailable)
+
+            self.model_check_pending = self.root.after(350, check)
+
+    def _update_detector_hint(self):
+        if self.detector_installing:
+            return
+        model = self.text_detector.get()
+        if model == "Aus":
+            self.detector_hint.set("Kein Zusatzdetektor ausgewählt.")
+        elif model == koharu.LABEL:
+            path = koharu.model_path(ASSETS)
+            try:
+                has_model = path.stat().st_size == koharu.SIZE
+            except OSError:
+                has_model = False
+            if not has_model:
+                self.detector_hint.set(f"{model}: Modell fehlt oder ist unvollständig.")
+            elif find_spec("onnxruntime") is None:
+                self.detector_hint.set(f"{model}: Modell vorhanden, ONNX Runtime fehlt.")
+            else:
+                self.detector_hint.set(f"{model}: Modell und Laufzeit vorhanden.")
+        else:
+            state = "Modelldatei vorhanden." if detector.model_path(ASSETS).is_file() else "Modell noch nicht eingerichtet."
+            self.detector_hint.set(f"{model}: {state}")
 
     def _browse_library(self):
         path = filedialog.askdirectory(parent=self.root)
@@ -757,9 +838,13 @@ class Desktop:
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
                                                  "koharu_detector": self.text_detector.get() == koharu.LABEL})
+            self.save_hint.set("Gespeichert ✓")
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
+            return True
         except (OSError, ValueError) as error:
+            self.save_hint.set("Nicht gespeichert.")
             self._error(str(error))
+            return False
 
     def _sign_in_chatgpt(self):
         self.chatgpt_login.configure(state="disabled")
@@ -794,8 +879,9 @@ class Desktop:
         def finished(_):
             self.model_install.configure(state="normal")
             self.model.set(model)
-            self._save_settings()
-            self.model_hint.set(f"{model} ist installiert und für neue Aufträge ausgewählt.")
+            saved = self._save_settings()
+            self.model_hint.set(f"{model} ist installiert." +
+                                (" Auswahl gespeichert." if saved else " Auswahl nicht gespeichert."))
 
         def failed(error):
             self.model_install.configure(state="normal")
@@ -812,19 +898,30 @@ class Desktop:
             self.status.set("Wähle zuerst einen Zusatzdetektor.")
             return
         installer = koharu.install if name == koharu.LABEL else detector.install
+        self.detector_installing = True
+        self.detector_picker.configure(state="disabled")
         self.install_detector.configure(state="disabled")
+        self.detector_hint.set(f"Richte {name} ein …")
         self.status.set(f"Richte {name} ein …")
 
         def progress(message):
-            self.events.put((self.status.set, message))
+            self.events.put((self.detector_hint.set, message))
+
+        def unlock():
+            self.detector_installing = False
+            self.detector_picker.configure(state="readonly")
+            self.install_detector.configure(state="normal")
 
         def success(_):
-            self.install_detector.configure(state="normal")
+            unlock()
             self.text_detector.set(name)
-            self._save_settings()
+            saved = self._save_settings()
+            self.detector_hint.set(f"{name}: eingerichtet." +
+                                   (" Auswahl gespeichert." if saved else " Auswahl nicht gespeichert."))
 
         def failed(message):
-            self.install_detector.configure(state="normal")
+            unlock()
+            self.detector_hint.set(f"{name}: Einrichtung fehlgeschlagen.")
             self._error(message)
 
         self._task(lambda: installer(ASSETS, progress), success, failed)
