@@ -154,19 +154,36 @@ class ComparisonView(ttk.Frame):
         SelectableLabel(header, textvariable=self.heading, style="Title.TLabel").pack(side="left")
         toolbar = ttk.Frame(self)
         toolbar.grid(row=1, column=0, sticky="ew", pady=(0, 10))
-        self.prev = ttk.Button(toolbar, text="<", width=3, command=lambda: self._step(-1))
+        toolbar.columnconfigure(1, weight=1)
+        browse = ttk.Frame(toolbar)
+        browse.grid(row=0, column=0, sticky="w")
+        view = ttk.Frame(toolbar)
+        view.grid(row=0, column=1, sticky="e")
+        tools_below = False
+
+        def layout_tools(event):
+            nonlocal tools_below
+            compact = event.width < browse.winfo_reqwidth() + view.winfo_reqwidth() + 14
+            if compact != tools_below:
+                tools_below = compact
+                view.grid_configure(row=int(compact), column=0 if compact else 1,
+                                    columnspan=2 if compact else 1,
+                                    sticky="w" if compact else "e", pady=(5, 0) if compact else 0)
+
+        toolbar.bind("<Configure>", layout_tools)
+        self.prev = ttk.Button(browse, text="‹", width=2, command=lambda: self._step(-1))
         self.prev.pack(side="left")
-        self.picker = ttk.Combobox(toolbar, state="readonly", textvariable=self.page_pick, width=6)
-        self.picker.pack(side="left", padx=3)
+        self.picker = ttk.Combobox(browse, state="readonly", textvariable=self.page_pick, width=5)
+        self.picker.pack(side="left", padx=4)
         self.picker.bind("<<ComboboxSelected>>", lambda _: self._pick())
-        self.next = ttk.Button(toolbar, text=">", width=3, command=lambda: self._step(1))
+        self.next = ttk.Button(browse, text="›", width=2, command=lambda: self._step(1))
         self.next.pack(side="left")
-        ttk.Checkbutton(toolbar, text="OCR-Rahmen", variable=self.ocr_frames, command=self._draw_frames).pack(
-            side="left", padx=(10, 4))
-        for label, fn in (("-", lambda: self._zoom(.8)), ("+", lambda: self._zoom(1.25)), ("Einpassen", self._fit)):
-            ttk.Button(toolbar, text=label, width=9 if label == "Einpassen" else 3, command=fn).pack(side="left", padx=2)
-        ttk.Button(toolbar, text="Neu laden", command=self._reload).pack(side="right")
-        SelectableLabel(toolbar, textvariable=self.scale_text, style="Muted.TLabel").pack(side="right", padx=6)
+        ttk.Checkbutton(browse, text="OCR-Rahmen", variable=self.ocr_frames, command=self._draw_frames).pack(
+            side="left", padx=(11, 0))
+        for label, fn in (("−", lambda: self._zoom(.8)), ("+", lambda: self._zoom(1.25)), ("Einpassen", self._fit)):
+            ttk.Button(view, text=label, width=8 if label == "Einpassen" else 2, command=fn).pack(side="left", padx=(0, 4))
+        SelectableLabel(view, textvariable=self.scale_text, style="Muted.TLabel").pack(side="left", padx=6)
+        ttk.Button(view, text="Neu laden", command=self._reload).pack(side="left")
 
         content = ttk.Panedwindow(self, orient="horizontal")
         content.grid(row=2, column=0, sticky="nsew")
@@ -183,6 +200,9 @@ class ComparisonView(ttk.Frame):
         xbar.grid(row=1, column=0, sticky="ew")
         self.canvas.bind("<Configure>", lambda _: self._queue_draw())
         self.canvas.bind("<Button-1>", self._choose)
+        self.canvas.bind("<ButtonPress-2>", self._pan_start)
+        self.canvas.bind("<B2-Motion>", self._pan_move)
+        self.canvas.bind("<ButtonRelease-2>", self._pan_end)
         self.canvas.bind("<MouseWheel>", self._wheel)
         self.canvas.bind("<Button-4>", self._wheel)
         self.canvas.bind("<Button-5>", self._wheel)
@@ -337,6 +357,19 @@ class ComparisonView(ttk.Frame):
             fit = self.layout.get("scale", 1)
             self.zoom = max(.15, min(2.5, (self.zoom or fit) * factor))
             self._draw()
+
+    def _pan_start(self, event):
+        self.canvas.configure(cursor="fleur")
+        self.canvas.scan_mark(event.x, event.y)
+        return "break"
+
+    def _pan_move(self, event):
+        self.canvas.scan_dragto(event.x, event.y, gain=1)
+        return "break"
+
+    def _pan_end(self, _event):
+        self.canvas.configure(cursor="")
+        return "break"
 
     def _wheel(self, event):
         upward = event.num == 4 or event.delta > 0

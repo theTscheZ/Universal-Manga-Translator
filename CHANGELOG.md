@@ -1,5 +1,9 @@
 # Changelog
 
+- Einheitliches Desktop-Design mit gerundeten Bedienelementen, neu gegliederten Ansichten, übersichtlichem Modellstatus und fest erreichbarem Speichern in den Einstellungen.
+
+- Warteschlange: Kapitelauswahl per Ziehen, Shift und Strg, Abwahl auf freien Flächen und direktes Rechtsklickmenü mit passenden Kapitelaktionen.
+
 - Überflüssige Scrollbalken ausgeblendet und Warteschlangenmenü nur noch beim Öffnen aktualisiert.
 
 - „Weiter“ und PDF-Export bleiben auf den ausgewählten Testseiten, auch bei älteren Testkopien. Die Warteschlange zeigt die nächste Aktion und Seitenauswahl deutlicher.

@@ -16,12 +16,14 @@ from PIL import Image, ImageTk
 
 from . import baberu, chatgpt, detector, formats, koharu, model_inventory, models, ocr_language, ocr_preview, ocr_runtime
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
+from .desktop_theme import UI_FONT, apply_theme as _styles, enable_system_dpi_awareness, section_card, section_heading
 from .comparison import ComparisonView
 from .exports import local_metadata, published_pdf
 from .jobs import worker_lock
 from .profile_dialog import ProfileDialog
 from .queue_panel import (ACCENT, ACTIVE, BG, EDGE, FIELD, GREEN, MUTED, PANEL, TEXT,
                           StageRail, active_ocr_backend, icon, read_thumbnail, thumbnail_placeholder)
+from .queue_selection import QueueSelection
 from .staged_chapter import original_location
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
@@ -29,61 +31,9 @@ from .providers import LANGUAGES
 from .ui_widgets import AutoScrollbar, Scrollable, SelectableLabel, copyable_tree, show_message
 
 
-UI_FONT = "Segoe UI" if os.name == "nt" else "Helvetica"
 
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 SOURCES = {"auto": "Automatisch", **{code: LANGUAGES[code] for code in ("en", "ja", "zh")}}
-
-
-def _styles(root):
-    root.configure(background=BG)
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    style.configure(".", font=(UI_FONT, 10), background=BG, foreground=TEXT,
-                    troughcolor=FIELD, bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD)
-    style.configure("Panel.TFrame", background=PANEL)
-    style.configure("Sidebar.TFrame", background=PANEL)
-    style.configure("TLabel", background=BG, foreground=TEXT)
-    style.configure("Panel.TLabel", background=PANEL, foreground=TEXT)
-    style.configure("Muted.TLabel", foreground=MUTED)
-    style.configure("PanelMuted.TLabel", background=PANEL, foreground=MUTED)
-    style.configure("Title.TLabel", font=(UI_FONT, 25, "bold"))
-    style.configure("Brand.TLabel", background=PANEL, foreground=ACCENT, font=(UI_FONT, 16, "bold"))
-    style.configure("Section.TLabel", font=(UI_FONT, 13, "bold"))
-    style.configure("TButton", background=FIELD, foreground=TEXT, padding=(12, 8), borderwidth=0)
-    style.map("TButton", background=[("active", ACTIVE), ("disabled", PANEL)],
-              foreground=[("disabled", MUTED)])
-    style.configure("Accent.TButton", background=ACCENT, foreground=BG, font=(UI_FONT, 10, "bold"))
-    style.map("Accent.TButton", background=[("active", "#d7bdf9"), ("disabled", FIELD)],
-              foreground=[("disabled", MUTED)])
-    style.configure("Nav.TButton", background=PANEL, anchor="w", padding=(15, 8))
-    style.configure("Selected.Nav.TButton", background=ACCENT, foreground=BG)
-    style.map("Selected.Nav.TButton", foreground=[("active", BG)], background=[("active", "#d7bdf9")])
-    style.configure("Queue.Treeview", background=BG, fieldbackground=BG,
-                    font=(UI_FONT, 11), rowheight=58)
-    style.configure("Queue.Treeview.Heading", background=BG, borderwidth=0)
-    style.configure("Gpu.TLabel", background=PANEL, foreground=GREEN, font=(UI_FONT, 10, "bold"))
-    style.configure("Chip.TLabel", background=PANEL, foreground=ACCENT, font=(UI_FONT, 10, "bold"))
-    style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=8)
-    style.configure("TCombobox", fieldbackground=FIELD, foreground=TEXT, arrowcolor=TEXT, padding=6)
-    style.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", TEXT)])
-    style.configure("Model.TMenubutton", background=FIELD, foreground=TEXT, arrowcolor=TEXT,
-                    padding=6, anchor="w")
-    style.map("Model.TMenubutton", background=[("active", ACTIVE)])
-    style.configure("TCheckbutton", background=BG, foreground=TEXT, indicatorcolor=FIELD, padding=(0, 7))
-    style.map("TCheckbutton", background=[("active", BG)], indicatorcolor=[("selected", ACCENT)])
-    style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT,
-                    borderwidth=0, rowheight=32)
-    style.configure("Treeview.Heading", background=FIELD, foreground=MUTED, padding=7,
-                    font=(UI_FONT, 9, "bold"))
-    style.map("Treeview", background=[("selected", ACTIVE)], foreground=[("selected", TEXT)])
-    for orientation in ("Horizontal", "Vertical"):
-        style_name = f"{orientation}.TScrollbar"
-        style.configure(style_name, background=FIELD, troughcolor=PANEL, arrowcolor=MUTED, borderwidth=0)
-        style.map(style_name, background=[("active", ACTIVE)])
-    style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD)
-    root.option_add("*TCombobox*Listbox.background", FIELD)
-    root.option_add("*TCombobox*Listbox.foreground", TEXT)
 
 
 def _tree(parent, columns, select="browse", *, horizontal=True):
@@ -239,7 +189,8 @@ class Desktop:
         SelectableLabel(header, text="Manga Translator", style="Panel.TLabel",
                         font=(UI_FONT, 15, "bold")).pack(side="left", padx=(11, 0))
         tk.Frame(layout, background=EDGE, height=1).grid(row=1, column=0, columnspan=3, sticky="ew")
-        sidebar = ttk.Frame(layout, style="Sidebar.TFrame", width=183, padding=(9, 14))
+        sidebar_width = min(233, self.root._manga_theme.px(183))
+        sidebar = ttk.Frame(layout, style="Sidebar.TFrame", width=sidebar_width, padding=(9, 14))
         sidebar.grid(row=2, column=0, sticky="ns")
         sidebar.grid_propagate(False)
         sidebar.columnconfigure(0, weight=1)
@@ -260,6 +211,20 @@ class Desktop:
         self.body.rowconfigure(0, weight=1)
         SelectableLabel(self.body, textvariable=self.status, style="Muted.TLabel").grid(row=1, column=0,
                                                                                       sticky="ew", pady=(9, 0))
+        compact = False
+
+        def fit_shell(event):
+            nonlocal compact
+            if event.widget is not self.root:
+                return
+            narrow = event.width < 900
+            if narrow == compact:
+                return
+            compact = narrow
+            sidebar.configure(width=sidebar_width - (13 if narrow else 0))
+            self.body.configure(padding=(15, 14, 11, 8) if narrow else (22, 18, 19, 8))
+
+        self.root.bind("<Configure>", fit_shell, add="+")
 
     def _tab(self, key, title, caption=None):
         viewport = Scrollable(self.body, padding=(0, 0, 8, 8))
@@ -313,8 +278,9 @@ class Desktop:
 
     def _search_tab(self):
         frame = self._tab("Entdecken", "Manga entdecken", "Suche nach einem Titel oder füge einen MangaDex-Link ein.")
-        query = ttk.Frame(frame)
-        query.pack(fill="x", pady=(0, 16))
+        search = section_card(frame, "Auf MangaDex suchen")
+        query = ttk.Frame(search, style="Panel.TFrame")
+        query.pack(fill="x")
         self.query = tk.StringVar()
         entry = ttk.Entry(query, textvariable=self.query)
         entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
@@ -326,22 +292,21 @@ class Desktop:
         body.columnconfigure(1, weight=3)
         body.rowconfigure(0, weight=1)
 
-        results = ttk.Frame(body)
-        results.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
-        SelectableLabel(results, text="Suchergebnisse", style="Section.TLabel").pack(anchor="w", pady=(0, 8))
+        results = ttk.Frame(body, style="Card.TFrame", padding=(12, 10))
+        section_heading(results, "Suchergebnisse")
         wrapped, self.title_tree = _tree(results, (("title", "Titel", 180, True),))
         wrapped.pack(fill="both", expand=True)
         self.title_tree.bind("<<TreeviewSelect>>", self._manga_selected)
 
-        detail = ttk.Frame(body)
-        detail.grid(row=0, column=1, sticky="nsew")
-        info = ttk.Frame(detail, style="Panel.TFrame", padding=(10, 9))
+        detail = ttk.Frame(body, style="Card.TFrame", padding=(13, 10))
+        section_heading(detail, "Manga & Kapitel")
+        info = ttk.Frame(detail, style="Panel.TFrame")
         info.pack(fill="x", pady=(0, 10))
         self.cover = ttk.Label(info, style="PanelMuted.TLabel")
         self.cover.pack(side="left", padx=(0, 8))
         words = ttk.Frame(info, style="Panel.TFrame")
         words.pack(side="left", fill="both", expand=True)
-        self.series_title = tk.StringVar(value="MangaDex")
+        self.series_title = tk.StringVar(value="Noch kein Titel ausgewählt")
         SelectableLabel(words, textvariable=self.series_title, style="Panel.TLabel",
                   font=(UI_FONT, 13, "bold"), wraplength=480).pack(anchor="w", pady=(0, 3))
         self.description = tk.Text(words, height=4, width=28, wrap="word", borderwidth=0, highlightthickness=0,
@@ -349,44 +314,77 @@ class Desktop:
         self.description.pack(fill="x")
         self._describe("Wähle einen Titel, um die verfügbaren Kapitel zu sehen.")
 
-        controls = ttk.Frame(detail)
-        controls.pack(fill="x", pady=(0, 8))
+        ttk.Separator(detail).pack(fill="x", pady=(0, 8))
+        controls = ttk.Frame(detail, style="Panel.TFrame")
+        controls.pack(fill="x", pady=(0, 7))
         self.lang_filter = tk.StringVar(value="Alle Sprachen")
-        self.languages = ttk.Combobox(controls, textvariable=self.lang_filter, state="readonly", width=19,
+        self.languages = ttk.Combobox(controls, textvariable=self.lang_filter, state="readonly", width=15,
                                       values=("Alle Sprachen",))
         self.languages.pack(side="left")
         self.languages.bind("<<ComboboxSelected>>", lambda _: self._show_chapters())
-        ttk.Button(controls, text="Alle Kapitel laden", command=self._load_feed).pack(side="right")
-        ttk.Button(controls, text="Manga-Kontext", command=self._online_context).pack(side="right", padx=6)
+        ttk.Button(controls, text="Kapitel laden", command=self._load_feed).pack(side="left", padx=(6, 0))
+        ttk.Button(controls, text="Manga-Kontext", command=self._online_context).pack(side="left", padx=(6, 0))
 
-        wrapped, self.chapter_tree = _tree(detail, (("chapter", "Kapitel", 155, True),
-                                                       ("vol", "Band", 50, False),
-                                                       ("lang", "Sprache", 85, False),
-                                                       ("pages", "Seiten", 55, False),
-                                                       ("state", "Status", 76, False)), "extended")
-        actions = ttk.Frame(detail)
+        chapter_columns = (("chapter", "Kapitel", 155, True),
+                           ("vol", "Band", 50, False),
+                           ("lang", "Sprache", 85, False),
+                           ("pages", "Seiten", 55, False),
+                           ("state", "Status", 76, False))
+        wrapped, self.chapter_tree = _tree(detail, chapter_columns, "extended")
+        actions = ttk.Frame(detail, style="Panel.TFrame")
         actions.pack(side="bottom", fill="x", pady=(8, 0))
-        pick = ttk.Frame(detail)
+        extras = ttk.Frame(detail, style="Panel.TFrame")
+        extras.pack(side="bottom", fill="x", pady=(7, 0))
+        pick = ttk.Frame(detail, style="Panel.TFrame")
         pick.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(pick, text="Alle", command=lambda: self._select("all")).pack(side="left")
         ttk.Button(pick, text="Offene", command=lambda: self._select("missing")).pack(side="left", padx=(6, 8))
         self.from_chapter = tk.StringVar()
         self.to_chapter = tk.StringVar()
         ttk.Entry(pick, textvariable=self.from_chapter, width=5).pack(side="left")
-        SelectableLabel(pick, text="bis").pack(side="left", padx=4)
+        SelectableLabel(pick, text="bis", style="Panel.TLabel").pack(side="left", padx=4)
         ttk.Entry(pick, textvariable=self.to_chapter, width=5).pack(side="left")
         ttk.Button(pick, text="Bereich", command=lambda: self._select("range")).pack(side="left", padx=6)
 
         self.remote_sfx = tk.BooleanVar()
-        ttk.Checkbutton(actions, text="Soundeffekte übersetzen", variable=self.remote_sfx).pack(side="left")
+        ttk.Checkbutton(actions, text="Soundeffekte übersetzen", variable=self.remote_sfx,
+                        style="Switch.TCheckbutton").pack(side="left")
         self.process_selection = ttk.Button(actions, text="Auswahl verarbeiten", style="Accent.TButton",
                                             command=self._enqueue_online)
         self.process_selection.pack(side="right")
-        ttk.Button(actions, text="Neu verarbeiten", command=lambda: self._enqueue_online(fresh=True)).pack(
-            side="right", padx=(0, 6))
-        ttk.Button(actions, text="Nur herunterladen", command=lambda: self._enqueue_online(True)).pack(
-            side="right", padx=(0, 6))
+        ttk.Button(extras, text="Neu verarbeiten", command=lambda: self._enqueue_online(fresh=True)).pack(
+            side="left", padx=(0, 6))
+        ttk.Button(extras, text="Nur herunterladen", command=lambda: self._enqueue_online(True)).pack(side="left")
         wrapped.pack(fill="both", expand=True)
+
+        canvas = self.tabs["Entdecken"].canvas
+        wide = None
+
+        def reflow(_event=None):
+            nonlocal wide
+            current = canvas.winfo_width() >= 710
+            if wide == current:
+                return
+            wide = current
+            results.grid_forget()
+            detail.grid_forget()
+            body.columnconfigure(1, weight=int(wide) * 3)
+            body.rowconfigure(0, weight=int(wide))
+            body.rowconfigure(1, weight=int(not wide))
+            results.grid(row=0, column=0, sticky="nsew", padx=(0, 12 if wide else 0))
+            detail.grid(row=0 if wide else 1, column=1 if wide else 0, sticky="nsew",
+                        pady=(0, 0) if wide else (12, 0))
+            # Updating a tree's height also recalculates its requested width from
+            # current columns. Reset the stretched columns before stacking.
+            self.title_tree.column("title", width=180)
+            self.title_tree.configure(height=6 if wide else 3)
+            for column, _label, width, _stretch in chapter_columns:
+                self.chapter_tree.column(column, width=width)
+            if int(self.chapter_tree.cget("height")) != 6:
+                self.chapter_tree.configure(height=6)
+
+        canvas.bind("<Configure>", reflow, add="+")
+        reflow()
 
     def _online_context(self):
         if self.manga is None:
@@ -589,35 +587,41 @@ class Desktop:
         self.import_source = tk.StringVar(value="Automatisch")
         self.local_sfx = tk.BooleanVar()
 
-        SelectableLabel(frame, text="Datei oder Ordner").pack(anchor="w", pady=(5, 6))
-        path = ttk.Frame(frame)
-        path.pack(fill="x", pady=(0, 18))
-        ttk.Entry(path, textvariable=self.import_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ttk.Button(path, text="Datei wählen", command=lambda: self._browse_import(False)).pack(side="left", padx=(0, 6))
-        ttk.Button(path, text="Ordner wählen", command=lambda: self._browse_import(True)).pack(side="left")
-        SelectableLabel(frame, text="Manga-Titel").pack(anchor="w", pady=(0, 6))
-        title_line = ttk.Frame(frame)
-        title_line.pack(anchor="w", pady=(0, 12))
-        ttk.Entry(title_line, textvariable=self.import_title, width=40).pack(side="left")
-        ttk.Button(title_line, text="Manga-Kontext", command=self._local_context).pack(side="left", padx=8)
-        SelectableLabel(frame, text="Kapitelnummer und Kapiteltitel").pack(anchor="w", pady=(0, 6))
-        chapter_line = ttk.Frame(frame)
-        chapter_line.pack(anchor="w", pady=(0, 12))
+        source = section_card(frame, "01 · Quelle", "Importiere eine lokale Datei oder einen Ordner mit Seitenbildern.")
+        field = ttk.Frame(source, style="Panel.TFrame")
+        field.pack(fill="x")
+        ttk.Entry(field, textvariable=self.import_path, width=16).pack(
+            side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(field, text="Datei wählen", command=lambda: self._browse_import(False)).pack(
+            side="left", padx=(0, 6))
+        ttk.Button(field, text="Ordner wählen", command=lambda: self._browse_import(True)).pack(side="left")
+        chapter = section_card(frame, "02 · Kapitel", "Titel und Kapitelnummer können beim Import angepasst werden.")
+        SelectableLabel(chapter, text="Manga-Titel", style="Panel.TLabel").pack(anchor="w", pady=(0, 4))
+        title_line = ttk.Frame(chapter, style="Panel.TFrame")
+        title_line.pack(fill="x", pady=(0, 9))
+        ttk.Entry(title_line, textvariable=self.import_title, width=18).pack(side="left", fill="x", expand=True)
+        ttk.Button(title_line, text="Manga-Kontext", command=self._local_context).pack(side="left", padx=(8, 0))
+        SelectableLabel(chapter, text="Kapitelnummer und Kapiteltitel", style="Panel.TLabel").pack(anchor="w", pady=(0, 4))
+        chapter_line = ttk.Frame(chapter, style="Panel.TFrame")
+        chapter_line.pack(fill="x")
         ttk.Entry(chapter_line, textvariable=self.import_number, width=8).pack(side="left")
-        ttk.Entry(chapter_line, textvariable=self.import_chapter_title, width=36).pack(side="left", padx=(8, 0))
-        SelectableLabel(frame, text="Ausgangssprache").pack(anchor="w", pady=(0, 6))
-        ttk.Combobox(frame, textvariable=self.import_source, values=tuple(SOURCES.values()),
-                     state="readonly", width=26).pack(anchor="w", pady=(0, 10))
-        ttk.Checkbutton(frame, text="Soundeffekte übersetzen", variable=self.local_sfx).pack(anchor="w")
-        ttk.Button(frame, text="Importieren und verarbeiten", style="Accent.TButton",
-                   command=self._enqueue_import).pack(anchor="w", pady=12)
+        ttk.Entry(chapter_line, textvariable=self.import_chapter_title, width=18).pack(
+            side="left", fill="x", expand=True, padx=(8, 0))
 
-        preview_actions = ttk.Frame(frame)
-        preview_actions.pack(anchor="w")
+        processing = section_card(frame, "03 · Verarbeitung", "Vorschau prüft die Texterkennung, ohne ein Kapitel zu starten.")
+        SelectableLabel(processing, text="Ausgangssprache", style="Panel.TLabel").pack(anchor="w", pady=(0, 4))
+        ttk.Combobox(processing, textvariable=self.import_source, values=tuple(SOURCES.values()),
+                     state="readonly", width=24).pack(anchor="w", pady=(0, 4))
+        ttk.Checkbutton(processing, text="Soundeffekte übersetzen", variable=self.local_sfx,
+                        style="Switch.TCheckbutton").pack(anchor="w")
+        preview_actions = ttk.Frame(processing, style="Panel.TFrame")
+        preview_actions.pack(fill="x", pady=(8, 0))
+        ttk.Button(preview_actions, text="Importieren und verarbeiten", style="Accent.TButton",
+                   command=self._enqueue_import).pack(side="left", padx=(0, 7))
         self.ocr_preview_button = ttk.Button(preview_actions, text="Texterkennung prüfen",
                                              command=self._preview_ocr)
         self.ocr_preview_button.pack(side="left")
-        self.ocr_preview_progress = ttk.Progressbar(preview_actions, mode="indeterminate", length=90)
+        self.ocr_preview_progress = ttk.Progressbar(preview_actions, mode="indeterminate", length=70)
         self.ocr_preview_busy = False
 
     def _set_ocr_preview_busy(self, busy):
@@ -698,29 +702,34 @@ class Desktop:
 
     def _library_tab(self):
         frame = self._tab("Bibliothek", "Bibliothek", "Deine fertigen Kapitel und PDFs.")
-        wrapped, self.library_tree = _tree(frame, (("title", "Manga", 230, True),
-                                                      ("chapter", "Kapitel", 230, True),
-                                                      ("src", "Quelle", 90, False),
-                                                      ("status", "Status", 140, False)))
+        library = section_card(frame, "Fertige Kapitel", "Wähle ein Kapitel, um das PDF oder die Originalseiten zu öffnen.",
+                               expand=True)
+        wrapped, self.library_tree = _tree(library, (("title", "Manga", 150, True),
+                                                       ("chapter", "Kapitel", 110, True),
+                                                       ("src", "Quelle", 68, False),
+                                                       ("status", "Status", 85, False)))
         wrapped.pack(fill="both", expand=True)
+        self.library_tree.configure(height=6)
         self.library_tree.bind("<Double-1>", lambda _: self._open_library(None))
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", pady=(9, 0))
-        ttk.Button(actions, text="Seitenvergleich", style="Accent.TButton",
+        actions = section_card(frame, "Ausgewähltes Kapitel")
+        primary = ttk.Frame(actions, style="Panel.TFrame")
+        primary.pack(fill="x", pady=(1, 5))
+        ttk.Button(primary, text="Seitenvergleich", style="Accent.TButton",
                    command=lambda: self._open_compare(self.library_tree)).pack(side="left")
-        ttk.Button(actions, text="PDF öffnen", command=lambda: self._open_library(None)).pack(side="left", padx=6)
-        ttk.Button(actions, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left", padx=6)
-        ttk.Button(actions, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
-        ttk.Button(actions, text="Original öffnen", command=lambda: self._open_stage_original(self.library_tree)).pack(
-            side="left", padx=6)
-        ttk.Button(actions, text="OCR / Übersetzung ansehen",
-                   command=lambda: self._view_stage_text(self.library_tree)).pack(side="left")
-        tests = ttk.Frame(frame)
-        tests.pack(fill="x", pady=(6, 0))
-        ttk.Button(tests, text="Schritt testen / wiederholen…",
-                   command=lambda: self._open_replay(self.library_tree)).pack(side="left")
-        ttk.Button(tests, text="Gerenderte Seiten", command=lambda: self._open_rendered(self.library_tree)).pack(
-            side="left", padx=6)
+        ttk.Button(primary, text="PDF öffnen", command=lambda: self._open_library(None)).pack(side="left", padx=6)
+        ttk.Button(primary, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left")
+        sources = ttk.Frame(actions, style="Panel.TFrame")
+        sources.pack(fill="x", pady=(0, 5))
+        ttk.Button(sources, text="Original öffnen", command=lambda: self._open_stage_original(self.library_tree)).pack(
+            side="left", padx=(0, 6))
+        ttk.Button(sources, text="Textstatus ansehen", command=lambda: self._view_stage_text(self.library_tree)).pack(
+            side="left", padx=(0, 6))
+        ttk.Button(sources, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
+        replay = ttk.Frame(actions, style="Panel.TFrame")
+        replay.pack(fill="x")
+        ttk.Button(replay, text="Testkopie anlegen", command=lambda: self._open_replay(self.library_tree)).pack(
+            side="left", padx=(0, 6))
+        ttk.Button(replay, text="Gerenderte Seiten", command=lambda: self._open_rendered(self.library_tree)).pack(side="left")
 
     def _open_library(self, item):
         selection = self.library_tree.selection()
@@ -756,7 +765,7 @@ class Desktop:
         self.queue_columns = ttk.Frame(frame)
         self.queue_columns.pack(fill="both", expand=True)
         self.queue_list = ttk.Frame(self.queue_columns)
-        self.queue_card = ttk.Frame(self.queue_columns, style="Panel.TFrame", padding=(18, 16))
+        self.queue_card = ttk.Frame(self.queue_columns, style="Card.TFrame", padding=(18, 16))
         self.queue_divider = tk.Frame(self.queue_columns, background=EDGE, width=1)
         self._queue_wide = None
 
@@ -775,13 +784,14 @@ class Desktop:
                                                            ("status", "Status", 135, True)), select="extended",
                                           horizontal=False)
         self.queue_tree.configure(show="tree", height=5, style="Queue.Treeview")
-        self.queue_tree.column("#0", width=98, minwidth=86, stretch=False)
+        self.queue_tree.column("#0", width=92, minwidth=86, stretch=False)
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
         self.queue_tree.bind("<Escape>", lambda _: self._clear_queue_selection())
         self.queue_tree.bind("<Configure>", lambda _: self.root.after_idle(self._queue_refresh_thumbnails), add="+")
-        self.queue_tree.bind("<Double-1>", lambda event: self._open_compare()
-                             if self.queue_tree.identify_row(event.y) else None)
+        self._queue_gesture = QueueSelection(self.queue_tree, self._open_compare,
+                                             self._show_queue_context, self._clear_queue_selection)
+        self.root.bind("<ButtonPress-1>", self._queue_background_click, add="+")
         self.queue_list_empty = tk.StringVar(value="")
         SelectableLabel(self.queue_list, textvariable=self.queue_list_empty,
                         style="Muted.TLabel").pack(anchor="w", pady=(6, 0))
@@ -856,6 +866,8 @@ class Desktop:
         self.queue_columns.rowconfigure(0, weight=int(wide))
         self.queue_columns.rowconfigure(1, weight=int(not wide))
         self.queue_list.grid(row=0, column=0, sticky="nsew", padx=(0, 16 if wide else 0))
+        for column, width in (("work", 205 if wide else 180), ("status", 135 if wide else 118)):
+            self.queue_tree.column(column, width=width)
         if wide:
             self.queue_columns.columnconfigure(2, weight=1)
             self.queue_divider.grid(row=0, column=1, sticky="ns")
@@ -873,31 +885,76 @@ class Desktop:
 
     def _queue_menu(self):
         # Updating a posted native Windows menu tears down its hover/selection.
-        self.queue_menu = tk.Menu(self.queue_details, tearoff=False, postcommand=self._prepare_queue_menu)
+        colors = dict(tearoff=False, background=PANEL, foreground=TEXT,
+                      activebackground=ACTIVE, activeforeground=TEXT, disabledforeground=MUTED,
+                      borderwidth=0, activeborderwidth=0, font=(UI_FONT, 10))
+        self.queue_menu = tk.Menu(self.queue_details, postcommand=self._prepare_queue_menu, **colors)
         self.queue_details.configure(menu=self.queue_menu)
-        self.queue_menu.add_command(label="Testkopie anlegen …", command=self._open_replay)
+        self.queue_menu.add_command(label="Weiter: Nächster Schritt", command=self._queue_command(self._activate_queue_primary))
+        self.queue_menu.add_command(label="Seiten nebeneinander prüfen", command=self._queue_command(self._open_compare))
+        self.queue_menu.add_command(label="Schritt wiederholen …",
+                                    command=self._queue_command(
+                                        lambda: self._open_replay(pages_spec=self.queue_pages.get())))
         self.queue_menu.add_separator()
-        self.queue_steps_menu = tk.Menu(self.queue_menu, tearoff=False)
+        self.queue_steps_menu = tk.Menu(self.queue_menu, **colors)
         self.queue_menu.add_cascade(label="Einzelschritte", menu=self.queue_steps_menu)
-        self.queue_menu.add_command(label="Nach Einstellungen weiter", command=lambda: self._run_selected_stage("continue"))
-        self.queue_menu.add_command(label="Alles bis zum PDF", command=lambda: self._run_selected_stage("full"))
+        self.queue_menu.add_command(label="Nach Einstellungen weiter", command=self._queue_command(lambda: self._run_selected_stage("continue")))
+        self.queue_menu.add_command(label="Alles bis zum PDF", command=self._queue_command(lambda: self._run_selected_stage("full")))
         for step, label in STAGE_LABELS.items():
-            self.queue_steps_menu.add_command(label=label, command=lambda step=step: self._run_selected_stage(step))
+            self.queue_steps_menu.add_command(label=label, command=self._queue_command(lambda step=step: self._run_selected_stage(step)))
         self.queue_menu.add_separator()
-        self.queue_menu.add_command(label="Original öffnen", command=self._open_stage_original)
-        self.queue_menu.add_command(label="OCR / Übersetzung ansehen", command=self._view_stage_text)
-        self.queue_menu.add_command(label="Gerenderte Seiten", command=self._open_rendered)
+        self.queue_menu.add_command(label="Original öffnen", command=self._queue_command(self._open_stage_original))
+        self.queue_menu.add_command(label="OCR / Übersetzung ansehen", command=self._queue_command(self._view_stage_text))
+        self.queue_menu.add_command(label="Gerenderte Seiten", command=self._queue_command(self._open_rendered))
+        self.queue_menu.add_command(label="Fertiges PDF öffnen", command=self._queue_command(self._open_queue_pdf))
+        self.queue_menu.add_command(label="Kapitelnamen kopieren", command=self._queue_command(self._copy_queue_titles))
         self.queue_menu.add_command(label="Protokoll öffnen", command=lambda: self._open(self.service.log))
         self.queue_menu.add_separator()
 
-        self.queue_menu.add_command(label="Pausieren", command=lambda: self._change("pause"))
-        self.queue_menu.add_command(label="Fortsetzen", command=lambda: self._change("resume"))
-        self.queue_menu.add_command(label="Abbrechen", command=lambda: self._change("cancel"))
+        self.queue_menu.add_command(label="Pausieren", command=self._queue_command(lambda: self._change("pause")))
+        self.queue_menu.add_command(label="Fortsetzen", command=self._queue_command(lambda: self._change("resume")))
+        self.queue_menu.add_command(label="Abbrechen", command=self._queue_command(lambda: self._change("cancel")))
         self._queue_cancel_menu_index = self.queue_menu.index("end")
         self.queue_menu.add_command(label="Auswahl aufheben", command=self._clear_queue_selection)
 
+    def _queue_command(self, command):
+        def run():
+            if self.queue_tree.selection() == self._queue_menu_selection:
+                command()
+            else:
+                self.status.set("Die Auswahl hat sich geändert. Öffne das Menü erneut.")
+        return run
+
+    def _show_queue_context(self, x, y):
+        self._queue_selection_changed()
+        try:
+            self.queue_menu.tk_popup(x, y)
+        finally:
+            self.queue_menu.grab_release()
+
+    def _queue_background_click(self, event):
+        # Leave focus/selection intact when using controls or copying a text field.
+        if self.current_tab == "Warteschlange" and isinstance(
+                event.widget, (ttk.Frame, ttk.Separator, ttk.Label, tk.Frame, tk.Canvas)):
+            self._clear_queue_selection()
+
     def _clear_queue_selection(self):
-        self.queue_tree.selection_remove(*self.queue_tree.selection())
+        self._queue_follow_replay = None
+        if selection := self.queue_tree.selection():
+            self.queue_tree.selection_remove(*selection)
+            self._queue_selection_changed()
+
+    def _copy_queue_titles(self):
+        if names := [_queue_title(job) for job in self._selected_queue_jobs()]:
+            self.root.clipboard_clear()
+            self.root.clipboard_append("\n".join(names))
+            self.status.set("Kapitelnamen kopiert.")
+
+    def _open_queue_pdf(self):
+        if (job := self._selected_stage_job()) and (path := published_pdf(Path(job["output"]))):
+            self._open(path)
+        else:
+            self.status.set("Für dieses Kapitel gibt es noch kein fertiges PDF.")
 
     def _queue_selection_changed(self, _event=None):
         selection = self.queue_tree.selection()
@@ -1163,7 +1220,8 @@ class Desktop:
             widget.configure(**changed)
 
     def _prepare_queue_menu(self):
-        # Read current selection at open time, never from the periodic refresh.
+        # Never turn an action on selected rows into a queue-wide action after a refresh.
+        self._queue_menu_selection = self.queue_tree.selection()
         selected = self._selected_queue_jobs()
         available = self._visible_queue_jobs()
         statuses = {job["status"] for job in selected or available}
@@ -1172,7 +1230,14 @@ class Desktop:
         def menu_state(name, enabled):
             self.queue_menu.entryconfigure(name, state="normal" if enabled else "disabled")
 
-        menu_state("Testkopie anlegen …", one and one["status"] not in QUEUE_PAUSABLE)
+        label, action = _queue_primary_action(selected, available)
+        # Keep a stable slot; pause/resume are already exposed separately below.
+        self.queue_menu.entryconfigure(0, label=label if action in {"next", "start"} else "Weiter: Nächster Schritt",
+                                       state="normal" if action in {"next", "start"} and selected else "disabled")
+        menu_state("Seiten nebeneinander prüfen", one is not None)
+        menu_state("Schritt wiederholen …", one and one["status"] not in QUEUE_PAUSABLE)
+        menu_state("Fertiges PDF öffnen", one and one["status"] in FINISHED and published_pdf(Path(one["output"])))
+        menu_state("Kapitelnamen kopieren", bool(selected))
         schedulable = [job for job in selected if job["status"] in {"waiting", "queued", "paused", "failed"}]
         for title in ("Einzelschritte", "Nach Einstellungen weiter", "Alles bis zum PDF"):
             menu_state(title, schedulable)
@@ -1365,30 +1430,32 @@ class Desktop:
 
     def _history_tab(self):
         frame = self._tab("Verlauf", "Verlauf", "Abgeschlossene, fehlgeschlagene und abgebrochene Aufträge.")
-        controls = ttk.Frame(frame)
-        controls.pack(fill="x", pady=(0, 7))
+        history = section_card(frame, "Auftragsverlauf", expand=True)
+        controls = ttk.Frame(history, style="Panel.TFrame")
+        controls.pack(fill="x", pady=(0, 9))
         self.history_search = tk.StringVar()
         self.history_archived = tk.BooleanVar()
-        SelectableLabel(controls, text="Suchen").pack(side="left", padx=(0, 8))
+        SelectableLabel(controls, text="Suchen", style="Panel.TLabel").pack(side="left", padx=(0, 8))
         ttk.Entry(controls, textvariable=self.history_search, width=22).pack(side="left", fill="x", expand=True)
         ttk.Checkbutton(controls, text="Ausgeblendete Einträge", variable=self.history_archived,
-                        command=self._refresh_history).pack(side="left", padx=(12, 0))
-        wrapped, self.history_tree = _tree(frame, (("manga", "Manga / Kapitel", 260, True),
-                                                   ("status", "Status", 150, False),
-                                                   ("detail", "Hinweis", 180, True)), select="extended")
+                        command=self._refresh_history, style="Switch.TCheckbutton").pack(side="left", padx=(12, 0))
+        wrapped, self.history_tree = _tree(history, (("manga", "Manga / Kapitel", 174, True),
+                                                   ("status", "Status", 109, False),
+                                                   ("detail", "Hinweis", 120, True)), select="extended")
         wrapped.pack(fill="both", expand=True)
         self.history_tree.bind("<Double-1>", lambda _: self._open_history_pdf())
-        actions = ttk.Frame(frame)
+        actions = ttk.Frame(history, style="Panel.TFrame")
         actions.pack(fill="x", pady=(9, 0))
-        ttk.Button(actions, text="PDF öffnen", command=self._open_history_pdf).pack(side="left")
+        ttk.Button(actions, text="PDF öffnen", command=self._open_history_pdf,
+                   style="Accent.TButton").pack(side="left")
         self.history_action = ttk.Button(actions, command=lambda: self._change_history(False))
         self.history_action.pack(side="left", padx=6)
-        self.history_clear = ttk.Button(actions, text="Angezeigten Verlauf bereinigen",
+        self.history_clear = ttk.Button(actions, text="Verlauf bereinigen …",
                                         command=lambda: self._change_history(True))
         self.history_clear.pack(side="left")
         self.history_hint = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.history_hint, wraplength=680,
-                        style="Muted.TLabel").pack(anchor="w", pady=6)
+        SelectableLabel(history, textvariable=self.history_hint, wraplength=480,
+                        style="PanelMuted.TLabel").pack(anchor="w", pady=6)
         self.history_search.trace_add("write", lambda *_: self._refresh_history())
 
     def _refresh_history(self):
@@ -1409,7 +1476,7 @@ class Desktop:
         for index, (identifier, _) in enumerate(rows):
             if self.history_tree.index(identifier) != index:
                 self.history_tree.move(identifier, "", index)
-        self.history_action.configure(text="Auswahl wiederherstellen" if archived else "Auswahl ausblenden")
+        self.history_action.configure(text="Wiederherstellen" if archived else "Auswahl ausblenden")
         self.history_clear.configure(state="normal" if rows and not archived else "disabled")
         self.history_hint.set(f"{len(rows)} Einträge · PDFs und Originale bleiben beim Bereinigen erhalten.")
 
@@ -1446,20 +1513,22 @@ class Desktop:
 
     def _models_tab(self):
         frame = self._tab("Modelle", "Heruntergeladene Modelle", "Lokale OCR-, Detektor- und Übersetzungsmodelle.")
-        wrapped, self.models_tree = _tree(frame, (("model", "Modell", 200, True), ("kind", "Verwendung", 192, True),
-                                                 ("size", "Größe", 95, False)))
+        model_card = section_card(frame, "Modelle auf diesem PC", expand=True)
+        wrapped, self.models_tree = _tree(model_card, (("model", "Modell", 150, True), ("kind", "Verwendung", 150, True),
+                                                 ("size", "Größe", 80, False)))
         wrapped.pack(fill="both", expand=True)
-        actions = ttk.Frame(frame)
+        actions = ttk.Frame(model_card, style="Panel.TFrame")
         actions.pack(fill="x", pady=(9, 0))
-        self.models_refresh_button = ttk.Button(actions, text="Aktualisieren", command=self._refresh_models)
+        self.models_refresh_button = ttk.Button(actions, text="Aktualisieren", command=self._refresh_models,
+                                                  style="Accent.TButton")
         self.models_refresh_button.pack(side="left")
-        self.models_delete_button = ttk.Button(actions, text="Modell löschen", state="disabled",
+        self.models_delete_button = ttk.Button(actions, text="Modell löschen", state="disabled", style="Danger.TButton",
                                                command=self._delete_model)
         self.models_delete_button.pack(side="left", padx=6)
         ttk.Button(actions, text="Zu Einstellungen", command=lambda: self.show("Einstellungen")).pack(side="left")
         self.models_hint = tk.StringVar(value="Öffne diese Ansicht, um vorhandene Modelle zu prüfen.")
-        SelectableLabel(frame, textvariable=self.models_hint, wraplength=680,
-                        style="Muted.TLabel").pack(anchor="w", pady=6)
+        SelectableLabel(model_card, textvariable=self.models_hint, wraplength=480,
+                        style="PanelMuted.TLabel").pack(anchor="w", pady=6)
         self.downloads = {}
         self.models_scanning = self.model_removal_busy = False
         self.models_tree.bind("<<TreeviewSelect>>", lambda _: self._model_buttons())
@@ -1528,7 +1597,7 @@ class Desktop:
         self._task(remove, lambda _: finish(""), finish)
 
     def _settings_tab(self):
-        frame = self._tab("Einstellungen", "Einstellungen", "Bibliothek, Ausgangssprache und lokales Übersetzungsmodell.")
+        frame = self._tab("Einstellungen", "Einstellungen", "Passe Speicherort, Modelle und Verarbeitung an.")
         self.library_path = tk.StringVar(value=self.preferences["library"])
         self.german = tk.BooleanVar(value=self.preferences["keep_german"])
         self.keep_pages = tk.BooleanVar(value=self.preferences["keep_pages"])
@@ -1539,120 +1608,124 @@ class Desktop:
                                               else "Aus")
         langs = {code: LANGUAGES[code] for code in ("en", "ja", "zh")}
         self.preferred_lang = tk.StringVar(value=langs.get(self.preferences["preferred_language"], "Englisch"))
-        SelectableLabel(frame, text="Bibliotheksordner", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
-        location = ttk.Frame(frame)
-        location.pack(fill="x", pady=(0, 17))
-        ttk.Entry(location, textvariable=self.library_path).pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ttk.Button(location, text="Ändern", command=self._browse_library).pack(side="right")
-        SelectableLabel(frame, text="Bevorzugte MangaDex-Sprache").pack(anchor="w", pady=(0, 6))
-        ttk.Combobox(frame, textvariable=self.preferred_lang, state="readonly", values=tuple(langs.values()),
-                     width=24).pack(anchor="w")
-        ttk.Checkbutton(frame, text="Vorhandene deutsche Kapitel direkt übernehmen", variable=self.german).pack(
-            anchor="w", pady=(3, 0))
-        ttk.Checkbutton(frame, text="Einzelne Seitenbilder zusätzlich zum PDF behalten",
-                        variable=self.keep_pages).pack(anchor="w", pady=(0, 12))
 
-        SelectableLabel(frame, text="Übersetzungsmodell", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
+        library = section_card(frame, "Bibliothek", "Speicherort und Sprache für neue Kapitel.")
+        SelectableLabel(library, text="Bibliotheksordner", style="Panel.TLabel").pack(anchor="w", pady=(1, 4))
+        location = ttk.Frame(library, style="Panel.TFrame")
+        location.pack(fill="x", pady=(0, 11))
+        ttk.Entry(location, textvariable=self.library_path, width=20).pack(
+            side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(location, text="Ordner ändern", command=self._browse_library).pack(side="right")
+        SelectableLabel(library, text="Bevorzugte MangaDex-Sprache", style="Panel.TLabel").pack(
+            anchor="w", pady=(0, 4))
+        ttk.Combobox(library, textvariable=self.preferred_lang, state="readonly", values=tuple(langs.values()),
+                     width=24).pack(anchor="w", pady=(0, 4))
+        ttk.Checkbutton(library, text="Vorhandene deutsche Kapitel direkt übernehmen", variable=self.german,
+                        style="Switch.TCheckbutton").pack(anchor="w")
+        ttk.Checkbutton(library, text="Einzelne Seitenbilder zusätzlich zum PDF behalten",
+                        variable=self.keep_pages, style="Switch.TCheckbutton").pack(anchor="w")
+
+        translation = section_card(frame, "Übersetzung", "Wähle die Übersetzung für neue Aufträge.")
         self.model = tk.StringVar(value=self.preferences["model"] or "Bergamot")
-        line = ttk.Frame(frame)
-        line.pack(fill="x", pady=(0, 8))
+        line = ttk.Frame(translation, style="Panel.TFrame")
+        line.pack(fill="x", pady=(0, 6))
         ttk.Combobox(line, textvariable=self.model, values=(chatgpt.LABEL, "Bergamot", *models.MODEL_SIZES),
-                     width=25).pack(side="left", padx=(0, 10))
+                     width=18).pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.model_install = ttk.Button(line, text="Modell einrichten", command=self._install_model)
         self.model_install.pack(side="left", padx=(0, 6))
         ttk.Button(line, text="Modell testen", command=self._test_model).pack(side="left")
-        cloud = ttk.Frame(frame)
-        cloud.pack(fill="x", pady=(0, 8))
-        SelectableLabel(cloud, text="ChatGPT-Modell").pack(side="left")
+        self.model_hint = tk.StringVar()
+        self.model_availability = tk.StringVar()
+        for value in (self.model_availability, self.model_hint):
+            SelectableLabel(translation, textvariable=value, style="PanelMuted.TLabel",
+                            wraplength=480).pack(fill="x")
+        self.model_check_pending = None
+        self.model_check_generation = 0
+
+        ttk.Separator(translation).pack(fill="x", pady=11)
+        SelectableLabel(translation, text="ChatGPT-Modell", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 6))
+        cloud = ttk.Frame(translation, style="Panel.TFrame")
+        cloud.pack(fill="x", pady=(0, 5))
         saved_model = self.preferences["chatgpt_model"]
         self.chatgpt_model = tk.StringVar(value=saved_model)
         self.chatgpt_model_ids = {}
         self.chatgpt_catalog_loaded = False
         self.chatgpt_catalog_loading = False
-        # A menu displays the chosen model without any editable/selectable entry text.
         self.chatgpt_model_picker = ttk.OptionMenu(cloud, self.chatgpt_model, saved_model, saved_model,
                                                    command=self._chatgpt_model_selected,
                                                    style="Model.TMenubutton")
-        self.chatgpt_model_picker.configure(width=31, takefocus=True)
-        self.chatgpt_model_picker.pack(side="left", padx=8)
+        self.chatgpt_model_picker.configure(width=22, takefocus=True)
+        self.chatgpt_model_picker.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.chatgpt_catalog_button = ttk.Button(cloud, text="Liste laden", command=self._load_chatgpt_models)
-        self.chatgpt_catalog_button.pack(side="left", padx=(0, 6))
-        self.chatgpt_login = ttk.Button(cloud, text="Mit ChatGPT anmelden", command=self._sign_in_chatgpt)
-        self.chatgpt_login.pack(side="left")
+        self.chatgpt_catalog_button.pack(side="right")
         self.chatgpt_catalog_hint = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.chatgpt_catalog_hint, style="Muted.TLabel",
-                  wraplength=790).pack(anchor="w")
-        recommended = models.recommend(models.memory_gib())
-        self.model_hint = tk.StringVar(value=(
-            f"Empfehlung für diesen PC · {recommended} · {models.MODEL_SIZES[recommended]} Download"
-            if recommended else "Empfehlung für diesen PC · Bergamot"
-        ))
-        SelectableLabel(frame, textvariable=self.model_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
-        self.model_availability = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.model_availability, style="Muted.TLabel",
-                  wraplength=790).pack(anchor="w")
-        self.model_check_pending = None
-        self.model_check_generation = 0
-        if recommended:
-            ttk.Button(frame, text="Empfehlung auswählen", command=lambda: self.model.set(recommended)).pack(
-                anchor="w", pady=(9, 4))
-        ocr_options = ttk.Frame(frame)
-        ocr_options.pack(fill="x", pady=(10, 4))
-        SelectableLabel(ocr_options, text="Zusatzdetektor").pack(side="left", padx=(0, 8))
-        self.detector_picker = ttk.Combobox(ocr_options, textvariable=self.text_detector, state="readonly",
-                                            values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23)
-        self.detector_picker.pack(side="left")
-        self.install_detector = ttk.Button(ocr_options, text="Detektor einrichten",
-                                           command=self._install_comic_detector)
-        self.install_detector.pack(side="left", padx=12)
-        reader_row = ttk.Frame(frame)
-        reader_row.pack(anchor="w", fill="x", pady=(3, 0))
-        SelectableLabel(reader_row, text="OCR-Lesemodell").pack(side="left", padx=(0, 8))
-        SelectableLabel(reader_row, text="Baberu").pack(side="left", padx=(0, 8))
+        SelectableLabel(translation, textvariable=self.chatgpt_catalog_hint, style="PanelMuted.TLabel",
+                        wraplength=480).pack(fill="x")
+        self.chatgpt_login = ttk.Button(translation, text="Mit ChatGPT anmelden", command=self._sign_in_chatgpt)
+        self.chatgpt_login.pack(anchor="w", pady=(5, 0))
+
+        ocr = section_card(frame, "Texterkennung", "Text lesen, zusätzliche Bereiche finden und optional die GPU nutzen.")
+        SelectableLabel(ocr, text="Lesemodell · Baberu", style="PanelTitle.TLabel").pack(anchor="w", pady=(1, 5))
+        reader_row = ttk.Frame(ocr, style="Panel.TFrame")
+        reader_row.pack(fill="x", pady=(0, 5))
         self.ocr_baberu_install = ttk.Button(reader_row, text="Baberu einrichten", command=self._install_baberu)
-        self.ocr_baberu_install.pack(side="left")
+        self.ocr_baberu_install.pack(side="left", padx=(0, 7))
         self.ocr_baberu_hint = tk.StringVar(value="Baberu lokal verfügbar." if baberu.ready(ASSETS) else
                                             "Baberu fehlt (ca. 122 MB).")
-        self.ocr_check_install = ttk.Button(reader_row, text="Lokalen OCR-Check einrichten",
+        self.ocr_check_install = ttk.Button(reader_row, text="OCR-Check einrichten",
                                             command=self._install_ocr_check)
-        self.ocr_check_install.pack(side="left", padx=12)
-        SelectableLabel(frame, textvariable=self.ocr_baberu_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        self.ocr_check_install.pack(side="left")
+        self.ocr_check_hint = tk.StringVar()
+        for value in (self.ocr_baberu_hint, self.ocr_check_hint):
+            SelectableLabel(ocr, textvariable=value, style="PanelMuted.TLabel", wraplength=480).pack(fill="x")
+        self._ocr_check_installing = False
+        self._update_ocr_check_hint()
         self.ocr_exhaustive = tk.BooleanVar(value=self.preferences.get("ocr_exhaustive", False))
-        ttk.Checkbutton(frame, text="Baberu: immer nachprüfen (langsamer)", variable=self.ocr_exhaustive).pack(
-            anchor="w", pady=(3, 0))
-        gpu_row = ttk.Frame(frame)
-        gpu_row.pack(anchor="w", fill="x", pady=(5, 0))
+        ttk.Checkbutton(ocr, text="Baberu: immer nachprüfen (langsamer)", variable=self.ocr_exhaustive,
+                        style="Switch.TCheckbutton").pack(anchor="w")
+
+        ttk.Separator(ocr).pack(fill="x", pady=9)
+        SelectableLabel(ocr, text="Zusatzdetektor", style="PanelTitle.TLabel").pack(anchor="w", pady=(0, 5))
+        detector_row = ttk.Frame(ocr, style="Panel.TFrame")
+        detector_row.pack(fill="x", pady=(0, 5))
+        self.detector_picker = ttk.Combobox(detector_row, textvariable=self.text_detector, state="readonly",
+                                            values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23)
+        self.detector_picker.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.install_detector = ttk.Button(detector_row, text="Detektor einrichten",
+                                           command=self._install_comic_detector)
+        self.install_detector.pack(side="left")
+        self.detector_hint = tk.StringVar()
+        SelectableLabel(ocr, textvariable=self.detector_hint, style="PanelMuted.TLabel",
+                        wraplength=480).pack(fill="x")
+
         self.ocr_use_gpu = tk.BooleanVar(value=self.preferences.get("ocr_use_gpu", True))
-        ttk.Checkbutton(gpu_row, text="NVIDIA-GPU für Koharu verwenden", variable=self.ocr_use_gpu).pack(side="left")
+        ttk.Checkbutton(ocr, text="NVIDIA-GPU für Koharu verwenden", variable=self.ocr_use_gpu,
+                        style="Switch.TCheckbutton").pack(anchor="w", pady=(6, 0))
         self.ocr_gpu_hint = tk.StringVar()
-        if ocr_runtime.supported():
-            self.ocr_gpu_install = ttk.Button(gpu_row, text="NVIDIA-GPU einrichten", command=self._install_ocr_gpu)
-            self.ocr_gpu_install.pack(side="left", padx=12)
-            if ocr_runtime.installed():
-                self.ocr_gpu_install.configure(state="disabled")
-        SelectableLabel(frame, textvariable=self.ocr_gpu_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        SelectableLabel(ocr, textvariable=self.ocr_gpu_hint, style="PanelMuted.TLabel",
+                        wraplength=480).pack(fill="x")
         self.ocr_gpu_hint.set("NVIDIA-Laufzeit eingerichtet · CPU-Rückfall bleibt verfügbar."
                               if ocr_runtime.installed() else
                               "Ohne passende NVIDIA-Laufzeit läuft Koharu auf der CPU.")
-        self.ocr_check_hint = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.ocr_check_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
-        self._ocr_check_installing = False
-        self._update_ocr_check_hint()
-        self.detector_hint = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.detector_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
-        SelectableLabel(frame, text="Automatische Schritte für neue Aufträge", style="Section.TLabel").pack(
-            anchor="w", pady=(18, 5))
-        SelectableLabel(frame, text="Stoppt vor dem ersten nicht angehakten Schritt. "
-                        "Einzelne Schritte startest du in der Warteschlange.", wraplength=680,
-                        style="Muted.TLabel").pack(anchor="w")
+        if ocr_runtime.supported():
+            self.ocr_gpu_install = ttk.Button(ocr, text="NVIDIA-GPU einrichten", command=self._install_ocr_gpu)
+            self.ocr_gpu_install.pack(anchor="w", pady=(5, 0))
+            if ocr_runtime.installed():
+                self.ocr_gpu_install.configure(state="disabled")
+
+        workflow = section_card(frame, "Automatische Schritte",
+                                "Neue Aufträge stoppen vor dem ersten ausgeschalteten Schritt.")
         for stage, variable in self.auto_steps.items():
-            ttk.Checkbutton(frame, text=STAGE_LABELS[stage], variable=variable).pack(anchor="w")
+            ttk.Checkbutton(workflow, text=STAGE_LABELS[stage], variable=variable,
+                            style="Switch.TCheckbutton").pack(anchor="w")
             variable.trace_add("write", self._settings_edited)
-        save_row = ttk.Frame(frame)
-        save_row.pack(fill="x", pady=(13, 0))
-        ttk.Button(save_row, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(side="left")
+
+        footer = ttk.Frame(self.tabs["Einstellungen"], style="Card.TFrame", padding=(12, 8))
+        footer.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(5, 0))
+        ttk.Button(footer, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(side="right")
         self.save_hint = tk.StringVar(value="Keine ungespeicherten Änderungen.")
-        SelectableLabel(save_row, textvariable=self.save_hint).pack(side="left", padx=(12, 0))
+        SelectableLabel(footer, textvariable=self.save_hint, style="PanelMuted.TLabel",
+                        wraplength=355).pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.detector_installing = False
         for variable in (self.library_path, self.german, self.keep_pages, self.preferred_lang,
                          self.model, self.text_detector, self.ocr_exhaustive, self.ocr_use_gpu):
@@ -1996,6 +2069,7 @@ class Desktop:
 
 
 def main():
+    enable_system_dpi_awareness()
     root = tk.Tk()
     Desktop(root)
     root.mainloop()

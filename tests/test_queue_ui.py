@@ -169,3 +169,124 @@ class QueueRailTests(TestCase):
             record["activity"] = queue.activity(identifier)
             self.assertIsNone(record["activity"]["backend"])
             self.assertIsNone(active_ocr_backend(record))
+
+
+class PointerSelectionTests(TestCase):
+    def setUp(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from manga_translator.queue_selection import QueueSelection
+
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(self.root.destroy)
+        self.root.geometry("420x280+30+30")
+        self.tree = ttk.Treeview(self.root, show="tree", height=7, selectmode="extended")
+        self.tree.pack(fill="x")
+        for identifier in ("a", "b", "c", "d", "e"):
+            self.tree.insert("", "end", iid=identifier, text=identifier)
+        self.context = Mock()
+        self.activate = Mock()
+        self.gesture = QueueSelection(self.tree, self.activate, self.context,
+                                      lambda: self.tree.selection_remove(*self.tree.selection()))
+        self.root.update()
+
+    def event(self, sequence, row=None, *, state=0, y=None):
+        top = self.tree.bbox(row)[1] + 5 if row else y
+        self.tree.event_generate(sequence, x=28, y=top, state=state)
+        self.root.update()
+
+    def test_drag_selects_contiguous_rows_in_both_directions(self):
+        self.event("<ButtonPress-1>", "d")
+        self.event("<Motion>", "b", state=0x100)
+        self.assertEqual(self.tree.selection(), ("b", "c", "d"))
+        self.event("<Motion>", "e", state=0x100)
+        self.event("<ButtonRelease-1>", "e")
+        self.assertEqual(self.tree.selection(), ("d", "e"))
+
+    def test_ctrl_and_shift_click_and_blank_deselect(self):
+        self.event("<ButtonPress-1>", "b")
+        self.event("<ButtonRelease-1>", "b")
+        self.event("<ButtonPress-1>", "d", state=1)
+        self.event("<ButtonRelease-1>", "d", state=1)
+        self.assertEqual(self.tree.selection(), ("b", "c", "d"))
+        self.event("<ButtonPress-1>", "c", state=4)
+        self.event("<ButtonRelease-1>", "c", state=4)
+        self.assertEqual(self.tree.selection(), ("b", "d"))
+        self.event("<ButtonPress-1>", y=self.tree.winfo_height() - 6)
+        self.assertEqual(self.tree.selection(), ())
+
+    def test_right_click_preserves_selected_group_and_targets_unselected_row(self):
+        self.tree.selection_set("a", "b")
+        self.event("<ButtonPress-3>", "b")
+        self.assertEqual(self.tree.selection(), ("a", "b"))
+        self.event("<ButtonPress-3>", "e")
+        self.assertEqual(self.tree.selection(), ("e",))
+        self.assertEqual(self.context.call_count, 2)
+
+    def test_drag_scrolls_when_pointer_leaves_viewport(self):
+        for index in range(10):
+            self.tree.insert("", "end", iid=str(index), text=str(index))
+        self.root.update()
+        self.event("<ButtonPress-1>", "a")
+        self.event("<Motion>", y=self.tree.winfo_height() + 8, state=0x100)
+        self.tree.after_cancel(self.gesture.timer)
+        self.gesture.scroll()
+        self.assertGreater(self.tree.yview()[0], 0)
+        self.assertIn("0", self.tree.selection())
+        self.event("<ButtonRelease-1>", y=self.tree.winfo_height() + 8)
+        self.assertIsNone(self.gesture.timer)
+
+
+class DesktopQueueGestureTests(TestCase):
+    def test_context_is_live_without_command_side_effect_and_panel_deselects(self):
+        import tkinter as tk
+        from manga_translator.desktop_service import DesktopService
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        with TemporaryDirectory() as tmp:
+            service = DesktopService(Path(tmp) / "queue.sqlite3")
+            with Queue(service.queue) as queue:
+                title1 = queue.add("first.cbz", Path(tmp) / "first", job_settings())
+                title2 = queue.add("second.cbz", Path(tmp) / "second", job_settings())
+            app = Desktop(root, service)
+            app.show("Warteschlange")
+            root.update()
+            tree = app.queue_tree
+            for key in map(str, (title1, title2)):
+                self.assertTrue(tree.exists(key))
+            with patch.object(app.queue_menu, "tk_popup",
+                              side_effect=lambda *args: app._prepare_queue_menu()) as popup:
+                _, y, _, _ = tree.bbox(str(title2))
+                tree.event_generate("<ButtonPress-3>", x=40, y=y + 10)
+                root.update()
+                popup.assert_called_once()
+            self.assertEqual(tree.selection(), (str(title2),))
+            self.assertEqual(app.queue_menu.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
+            self.assertEqual(app.queue_menu.entrycget("Pausieren", "state"), "normal")
+            self.assertEqual(app.queue_menu.entrycget("Fortsetzen", "state"), "disabled")
+            with patch.object(service, "change", return_value=[title2]) as changed:
+                app.queue_menu.invoke("Pausieren")
+                changed.assert_called_once_with(title2, "pause")
+            tree.selection_set(str(title1), str(title2))
+            app._prepare_queue_menu()
+            with patch.object(service, "change", return_value=[title1, title2]) as changed:
+                app.queue_menu.invoke("Pausieren")
+                changed.assert_called_once_with(tuple(map(int, tree.selection())), "pause")
+            app.queue_card.event_generate("<ButtonPress-1>", x=1, y=1)
+            root.update()
+            self.assertEqual(tree.selection(), ())
+            with patch.object(service, "change") as changed:
+                app.queue_menu.invoke("Pausieren")
+                changed.assert_not_called()
+            self.assertIn("Auswahl hat sich geändert", app.status.get())
+            self.assertEqual([row["status"] for row in service.jobs()], ["queued", "queued"])
+            # Cancel idle work without deleting callbacks owned by child widgets.
+            for callback in root.tk.call("after", "info"):
+                root.tk.call("after", "cancel", callback)

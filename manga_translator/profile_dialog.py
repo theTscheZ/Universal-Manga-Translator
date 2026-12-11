@@ -4,9 +4,11 @@ import sqlite3
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+from .desktop_theme import UI_FONT, section_card
 from .providers import chapter_number
+from .queue_panel import ACCENT, BG, FIELD, TEXT
 from .render import font_directory
-from .ui_widgets import Scrollable, SelectableLabel, copyable_tree
+from .ui_widgets import AutoScrollbar, Scrollable, SelectableLabel, copyable_tree
 from .wiki import wiki_note
 
 
@@ -18,6 +20,7 @@ class ProfileDialog:
         self.notes = profile["context"]
         self.window = tk.Toplevel(desktop.root)
         self.window.title(f"Manga-Kontext · {title}")
+        self.window.configure(background=BG)
         self.window.transient(desktop.root)
         self.window.geometry("650x620")
         self.window.minsize(420, 350)
@@ -28,41 +31,54 @@ class ProfileDialog:
         SelectableLabel(frame, text="Das Kontextmodell nutzt diese Notizen ab der angegebenen Kapitelnummer. "
                                "Das Glossar gilt auch für Bergamot.", wraplength=590).pack(anchor="w", pady=(2, 12))
 
-        SelectableLabel(frame, text="Glossar · ein Begriff pro Zeile, Original = Deutsch").pack(anchor="w")
-        self.glossary = tk.Text(frame, height=4, wrap="word")
-        self.glossary.pack(fill="x", pady=(4, 12))
+        glossary = section_card(frame, "Glossar", "Ein Begriff pro Zeile: Original = Deutsch")
+        self.glossary = tk.Text(glossary, height=4, width=20, wrap="word", highlightthickness=1,
+                                borderwidth=0, padx=8, pady=7, background=FIELD, foreground=TEXT,
+                                insertbackground=TEXT, highlightbackground=FIELD, highlightcolor=ACCENT,
+                                font=(UI_FONT, 10))
+        self.glossary.pack(fill="x")
         self.typed_terms = {item["source"]: item for item in profile["glossary"]}
         self.glossary.insert("1.0", "\n".join(f"{item['source']} = {item['target']}" for item in profile["glossary"]))
 
-        SelectableLabel(frame, text="Ordner mit Originalschrift · optional").pack(anchor="w")
+        typography = section_card(frame, "Originalschrift", "Optional: Ordner mit eigener Schrift für dieses Manga.")
         self.font_folder = tk.StringVar(value=profile.get("font_directory") or "")
-        fonts = ttk.Frame(frame)
-        fonts.pack(fill="x", pady=(4, 12))
-        ttk.Entry(fonts, textvariable=self.font_folder).pack(side="left", fill="x", expand=True)
-        ttk.Button(fonts, text="Auswählen", command=self._browse_fonts).pack(side="left", padx=(8, 0))
+        fonts = ttk.Frame(typography, style="Panel.TFrame")
+        fonts.pack(fill="x")
+        ttk.Entry(fonts, textvariable=self.font_folder, width=16).pack(side="left", fill="x", expand=True)
+        ttk.Button(fonts, text="Ordner wählen", command=self._browse_fonts).pack(side="left", padx=(8, 0))
 
-        SelectableLabel(frame, text="Wiki-Link oder eigene Notiz").pack(anchor="w")
-        self.note = ttk.Entry(frame)
-        self.note.pack(fill="x", pady=(4, 4))
-        actions = ttk.Frame(frame)
+        notes = section_card(frame, "Kontextnotizen", "Füge einen Wiki-Link oder eine eigene Notiz hinzu.")
+        self.note = ttk.Entry(notes, width=20)
+        self.note.pack(fill="x", pady=(1, 6))
+        actions = ttk.Frame(notes, style="Panel.TFrame")
         actions.pack(fill="x")
-        SelectableLabel(actions, text="Spoilerfrei ab Kapitel").pack(side="left")
-        self.bound = ttk.Entry(actions, width=8)
+        SelectableLabel(actions, text="Spoilerfrei ab Kapitel", style="Panel.TLabel").pack(side="left")
+        self.bound = ttk.Entry(actions, width=6)
         self.bound.pack(side="left", padx=8)
         self.add = ttk.Button(actions, text="Hinzufügen", command=self._add)
         self.add.pack(side="left")
-        ttk.Button(actions, text="Ausgewählte Notiz entfernen", command=self._remove).pack(side="right")
 
-        self.status = tk.StringVar()
-        SelectableLabel(frame, textvariable=self.status, wraplength=590).pack(side="bottom", anchor="w", pady=(4, 0))
-        ttk.Button(frame, text="Speichern", style="Accent.TButton", command=self._save).pack(
-            side="bottom", anchor="e", pady=(8, 0))
-        self.list = ttk.Treeview(frame, columns=("chapter", "source"), show="headings", selectmode="browse", height=4)
+        note_grid = ttk.Frame(notes, style="Panel.TFrame")
+        note_grid.pack(fill="both", expand=True, pady=(8, 0))
+        note_grid.columnconfigure(0, weight=1)
+        note_grid.rowconfigure(0, weight=1)
+        self.list = ttk.Treeview(note_grid, columns=("chapter", "source"), show="headings", selectmode="browse", height=3)
         self.list.heading("chapter", text="Ab Kapitel", anchor="w")
         self.list.heading("source", text="Quelle oder Notiz", anchor="w")
-        self.list.column("chapter", width=90, stretch=False)
-        self.list.column("source", width=480, stretch=True)
-        self.list.pack(fill="both", expand=True, pady=(8, 0))
+        self.list.column("chapter", width=90, minwidth=74, stretch=False)
+        self.list.column("source", width=220, minwidth=140, stretch=True)
+        self.list.grid(row=0, column=0, sticky="nsew")
+        scroll = AutoScrollbar(note_grid, orient="vertical", command=self.list.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.list.configure(yscrollcommand=scroll.set)
+        ttk.Button(notes, text="Ausgewählte Notiz entfernen", command=self._remove).pack(anchor="w", pady=(8, 0))
+
+        footer = ttk.Frame(viewport, style="Card.TFrame", padding=(12, 8))
+        footer.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(5, 0))
+        self.status = tk.StringVar()
+        ttk.Button(footer, text="Speichern", style="Accent.TButton", command=self._save).pack(side="right")
+        SelectableLabel(footer, textvariable=self.status, wraplength=355,
+                        style="PanelMuted.TLabel").pack(side="left", fill="x", expand=True, padx=(0, 9))
         copyable_tree(self.list)
         self._refresh()
 
