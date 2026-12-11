@@ -1,5 +1,7 @@
 # Changelog
 
+- Bibliothek: Beim bestätigten Löschen werden auch leere Kapitelordner und eindeutig zugehörige Begleitdateien entfernt. Ordner mit fremdem Inhalt und übergeordnete Serienordner bleiben erhalten.
+
 - Bibliothek und Warteschlange: Klick auf einen Spaltenkopf sortiert auf- oder absteigend. Kapitelnummern und Startzeiten werden numerisch bzw. chronologisch sortiert; die Ausführungsreihenfolge bleibt unverändert.
 
 - Optionaler Textersatz am Rand: bestätigte Buchstaben dürfen angrenzende Zeichnung lokal übermalen. Nur bei aktivierter Einstellung; im Bericht gekennzeichnet.

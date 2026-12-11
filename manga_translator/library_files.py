@@ -1,5 +1,6 @@
 """Read-only inventory and guarded removal of exact application-owned chapter files."""
 
+import errno
 import json
 import re
 import sqlite3
@@ -10,7 +11,8 @@ from pathlib import Path
 from .exports import LEGACY_PDF, chapter_filename
 from .jobs import Queue, media_lock, worker_lock
 from .providers import MangaDex
-from .safe_unlink import UnsafePath, file_stamp, safe_directory, unlink_verified
+from .safe_unlink import (UnsafePath, directory_stamp, file_stamp, rmdir_verified,
+                          safe_directory, unlink_verified)
 from .workflow import work_directory
 
 
@@ -54,6 +56,14 @@ class MediaIssue:
 
 
 @dataclass(frozen=True)
+class FolderCleanup:
+    job_id: int
+    path: Path
+    stamp: tuple
+    files: tuple
+
+
+@dataclass(frozen=True)
 class DeletionPlan:
     queue: Path
     identifiers: tuple
@@ -61,6 +71,7 @@ class DeletionPlan:
     kinds: tuple
     files: tuple
     skipped: tuple
+    folders: tuple = ()
 
     @property
     def file_count(self):
@@ -76,6 +87,7 @@ class DeletionResult:
     deleted: tuple
     skipped: tuple
     failed: tuple
+    folders: tuple = ()
 
 
 def _app_paths(job, options):
@@ -241,6 +253,53 @@ def _protected(rows, selected):
     return paths
 
 
+def _folder_metadata(job, directory, original_dirs, report_dirs):
+    """Recognize only generated metadata, never arbitrary files in a chapter folder."""
+    if directory in original_dirs and _manifest_names(directory):
+        yield directory / ".mangadex-pages.json"
+    if directory in report_dirs:
+        report = directory / "report.json"
+        value = _json_file(report)
+        if isinstance(value, dict) and value.get("job_token") == job["token"]:
+            yield report
+
+
+def _folder_cleanup(jobs, files, protected):
+    # Enumerate just the chapter roots and the app's fixed child paths. Never
+    # walk unknown directories or prune the surrounding series/band/library.
+    by_job = {}
+    for item in files:
+        by_job.setdefault(item.job_id, set()).add(item.path)
+    planned = []
+    for job, options in jobs:
+        media = by_job.get(job["id"])
+        if not media:
+            continue
+        output, work, originals, rendered = _app_paths(job, options)
+        report_dirs = {output, work, work / "result"}
+        directories = report_dirs | set(originals) | set(rendered)
+        for directory in sorted(directories, key=lambda path: (-len(path.parts), str(path))):
+            if any(path.is_relative_to(directory) or directory.is_relative_to(path) for path in protected):
+                continue
+            root = output if directory.is_relative_to(output) else work
+            try:
+                # An empty output location alone is not ownership evidence.
+                if (root == output and not any(path.is_relative_to(root) for path in media)
+                        and not any(_folder_metadata(job, output, (), report_dirs))):
+                    continue
+                stamp = directory_stamp(directory)
+                files_here = tuple(MediaFile(job["id"], "metadata", path, file_stamp(path))
+                                   for path in _folder_metadata(job, directory, originals, report_dirs))
+                covered = media | {item.path for item in files_here}
+                if any(path not in covered for path in directory.iterdir()):
+                    continue
+            except (OSError, UnsafePath):
+                continue
+            planned.append(FolderCleanup(job["id"], directory, stamp, files_here))
+            media.add(directory)
+    return tuple(planned)
+
+
 def _make_plan(queue, identifiers, kinds, expected_tokens):
     rows = [(job, json.loads(job["settings"])) for job in queue.list()]
     available = {job["id"]: (job, options) for job, options in rows}
@@ -272,7 +331,8 @@ def _make_plan(queue, identifiers, kinds, expected_tokens):
                 continue
             except (UnsafePath, OSError) as error:
                 skipped.append(MediaIssue(job["id"], kind, path, str(error)))
-    return DeletionPlan(queue.path, identifiers, tuple(tokens), kinds, tuple(files), tuple(skipped))
+    folders = _folder_cleanup(jobs, files, protected) if set(kinds) == set(KINDS) else ()
+    return DeletionPlan(queue.path, identifiers, tuple(tokens), kinds, tuple(files), tuple(skipped), folders)
 
 
 def plan_library_deletion(queue_path, identifiers, *, kinds=KINDS, expected_tokens=None):
@@ -289,7 +349,7 @@ def delete_library_files(queue_path, plan):
         raise ValueError("Dieser Löschplan gehört nicht zu dieser Bibliothek.")
     if not plan.files:
         return DeletionResult((), plan.skipped, ())
-    deleted, skipped, failed = [], list(plan.skipped), []
+    deleted, skipped, failed, folders = [], list(plan.skipped), [], []
     try:
         with ExitStack() as stack:
             try:
@@ -320,6 +380,30 @@ def delete_library_files(queue_path, plan):
                     failed.append(MediaIssue(*key, str(error)))
                 else:
                     deleted.append(item)
+            # Compare the approved directories and metadata *before* removing
+            # any sidecars. Process deepest first, and let the OS reject a
+            # directory if a new entry appeared after that last check.
+            fresh_folders = set(fresh.folders)
+            affected_jobs = {item.job_id for item in deleted}
+            for folder in plan.folders:
+                if folder not in fresh_folders or folder.job_id not in affected_jobs:
+                    continue
+                try:
+                    if directory_stamp(folder.path) != folder.stamp or set(folder.path.iterdir()) != {
+                            item.path for item in folder.files}:
+                        continue
+                    if any(file_stamp(item.path) != item.stamp for item in folder.files):
+                        continue
+                    for item in folder.files:
+                        unlink_verified(item.path, item.stamp)
+                    rmdir_verified(folder.path, folder.stamp)
+                except (UnsafePath, FileNotFoundError):
+                    continue
+                except OSError as error:
+                    if error.errno not in {errno.ENOTEMPTY, errno.EEXIST} and getattr(error, "winerror", None) != 145:
+                        failed.append(MediaIssue(folder.job_id, "folder", folder.path, str(error)))
+                else:
+                    folders.append(folder.path)
             # Do not silently resume an unfinished task with missing inputs or output checkpoints.
             # Finished records keep their history; effective_status already detects a missing PDF.
             affected = {item.job_id for item in deleted}
@@ -337,4 +421,4 @@ def delete_library_files(queue_path, plan):
         done = set(deleted)
         failed.extend(MediaIssue(item.job_id, item.kind, item.path, str(error))
                       for item in plan.files if item not in done)
-    return DeletionResult(tuple(deleted), tuple(skipped), tuple(failed))
+    return DeletionResult(tuple(deleted), tuple(skipped), tuple(failed), tuple(folders))

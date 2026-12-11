@@ -84,6 +84,68 @@ class LibraryFileTests(TestCase):
         self.assertNotIn(job["id"], self.service.library_inventory())
         self.assertEqual(self.service.jobs()[0]["status"], "missing")
 
+    def test_clean_chapter_prunes_only_owned_output_and_work_folders(self):
+        job, options = self.add("22", remote=True)
+        folder = Path(job["output"])
+        work = work_directory(job)
+        originals = self.originals(work / "result" / "Originalseiten")
+        rendered = self.rendered(job, folder / "pages")
+        pdf = self.pdf(job, options)
+        self.file(work / "report.json", json.dumps({"job_token": job["token"]}).encode())
+        sibling = self.file(folder.parent / "other" / "keep.txt")
+
+        plan = self.service.plan_library_deletion([job["id"]])
+        self.assertEqual({item.path for item in plan.folders},
+                         {folder, folder / "pages", work, work / "result", originals[0].parent})
+        result = self.service.delete_library_files(plan)
+        self.assertCountEqual([item.path for item in result.deleted], [pdf, rendered, *originals])
+        self.assertCountEqual(result.folders, [item.path for item in plan.folders])
+        self.assertFalse(result.skipped or result.failed)
+        self.assertFalse(folder.exists() or work.exists())
+        self.assertTrue(sibling.is_file())
+
+    def test_new_file_after_preview_preserves_folder_and_its_report(self):
+        job, options = self.add("23", remote=True)
+        pdf = self.pdf(job, options)
+        folder = pdf.parent
+        plan = self.service.plan_library_deletion([job["id"]])
+        self.assertEqual([item.path for item in plan.folders], [folder])
+        unexpected = self.file(folder / "note.txt")
+        result = self.service.delete_library_files(plan)
+        self.assertFalse(pdf.exists())
+        self.assertTrue(unexpected.is_file() and (folder / "report.json").is_file())
+        self.assertFalse(result.folders)
+
+    def test_unrelated_folder_and_unowned_report_block_cleanup(self):
+        job, options = self.add("24", remote=True)
+        folder = Path(job["output"])
+        self.originals(folder / "Originalseiten")
+        (folder / "unbekannt").mkdir()
+        self.file(folder / "report.json", b'{"note": "leave me alone"}')
+        plan = self.service.plan_library_deletion([job["id"]])
+        self.assertEqual([item.path for item in plan.folders], [folder / "Originalseiten"])
+        result = self.service.delete_library_files(plan)
+        self.assertEqual(result.folders, (folder / "Originalseiten",))
+        self.assertTrue((folder / "unbekannt").is_dir() and (folder / "report.json").is_file())
+
+    def test_only_the_same_empty_folder_can_be_removed(self):
+        from manga_translator.safe_unlink import UnsafePath, directory_stamp, rmdir_verified
+
+        directory = self.root / "owned"
+        directory.mkdir()
+        stamp = directory_stamp(directory)
+        note = self.file(directory / "keep.txt")
+        with self.assertRaises(OSError):
+            rmdir_verified(directory, stamp)
+        self.assertTrue(note.exists())
+        directory.rename(self.root / "retained")
+        directory.mkdir()
+        with self.assertRaises(UnsafePath):
+            rmdir_verified(directory, stamp)
+        self.assertTrue(directory.is_dir())
+        rmdir_verified(directory, directory_stamp(directory))
+        self.assertFalse(directory.exists())
+
     def test_working_markers_expose_partial_originals_and_cancel_paused_job_on_delete(self):
         job, _ = self.add("25", "paused", remote=True)
         folder = work_directory(job) / "original"

@@ -118,6 +118,7 @@ class LibraryManagementUITests(TestCase):
                 prompt = confirm.call_args.args[1]
                 self.assertIn("1 PDF-Datei und 1 Bilddatei", prompt)
                 self.assertIn("dauerhaft", prompt)
+                self.assertIn("leere Kapitelordner", prompt)
             self.assertTrue(image.is_file())
             self.assertTrue(pdf.is_file())
             self.assertTrue(external.is_file())
@@ -131,3 +132,6 @@ class LibraryManagementUITests(TestCase):
             self.assertFalse(pdf.exists())
             self.assertTrue(external.is_file())
             self.assertTrue(keep.is_file())
+            self.assertFalse(originals.exists())
+            self.assertFalse(work_directory({"output": str(library / "Download"),
+                                             "token": app.jobs[downloads]["token"]}).exists())

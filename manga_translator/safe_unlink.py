@@ -52,7 +52,29 @@ def unlink_verified(path, stamp):
         _unlink_posix(path, stamp)
 
 
-def _unlink_posix(path, stamp):
+def _directory_stamp(info, parent):
+    if _reparse(info) or not stat.S_ISDIR(info.st_mode) or not info.st_ino:
+        raise UnsafePath("Kein eindeutig identifizierbarer Ordner.")
+    return (*parent, *_identity(info))
+
+
+def directory_stamp(path):
+    if path == path.parent or not safe_directory(path.parent):
+        raise FileNotFoundError(path)
+    return _directory_stamp(path.lstat(), _identity(path.parent.lstat()))
+
+
+def rmdir_verified(path, stamp):
+    """Remove only the reviewed directory, and only if it is empty."""
+    if directory_stamp(path) != stamp:
+        raise UnsafePath("Ordner wurde nach der Vorschau geändert.")
+    if os.name == "nt":
+        _unlink_windows(path, stamp, directory=True)
+    else:
+        _unlink_posix(path, stamp, directory=True)
+
+
+def _unlink_posix(path, stamp, *, directory=False):
     flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
     descriptor = os.open(path.anchor, flags)
     try:
@@ -62,14 +84,19 @@ def _unlink_posix(path, stamp):
             descriptor = descendant
         identity = _identity(os.fstat(descriptor))
         current = os.stat(path.name, follow_symlinks=False, dir_fd=descriptor)
-        if _stamp(current, identity) != stamp:
-            raise UnsafePath("Datei wurde nach der Vorschau geändert.")
-        os.unlink(path.name, dir_fd=descriptor)
+        if directory:
+            if _directory_stamp(current, identity) != stamp:
+                raise UnsafePath("Ordner wurde nach der Vorschau geändert.")
+            os.rmdir(path.name, dir_fd=descriptor)
+        else:
+            if _stamp(current, identity) != stamp:
+                raise UnsafePath("Datei wurde nach der Vorschau geändert.")
+            os.unlink(path.name, dir_fd=descriptor)
     finally:
         os.close(descriptor)
 
 
-def _unlink_windows(path, stamp):
+def _unlink_windows(path, stamp, *, directory=False):
     """Delete the verified open file handle, not a path that could be swapped later."""
     import ctypes as c
     from ctypes import wintypes as w
@@ -106,7 +133,8 @@ def _unlink_windows(path, stamp):
     close.restype = w.BOOL
 
     # DELETE | FILE_READ_ATTRIBUTES, share all, OPEN_EXISTING, OPEN_REPARSE_POINT.
-    handle = open_file(str(path), 0x10080, 7, None, 3, 0x00200000, None)
+    flags = 0x00200000 | (0x02000000 if directory else 0)  # BACKUP_SEMANTICS opens directories.
+    handle = open_file(str(path), 0x10080, 7, None, 3, flags, None)
     if handle == c.c_void_p(-1).value:
         raise c.WinError(c.get_last_error())
     try:
@@ -126,8 +154,12 @@ def _unlink_windows(path, stamp):
             attributes = info.attributes
             written = (info.written.dwHighDateTime << 32) | info.written.dwLowDateTime
         written_ns = (written - 116444736000000000) * 100
-        if (attributes & (0x10 | 0x400) or info.links != 1 or object_id != stamp[2:4]
-                or size != stamp[4] or written_ns != stamp[5] or file_stamp(path) != stamp):
+        if directory:
+            if (not attributes & 0x10 or attributes & 0x400 or object_id != stamp[2:4]
+                    or directory_stamp(path) != stamp):
+                raise UnsafePath("Ordner wurde nach der Vorschau geändert.")
+        elif (attributes & (0x10 | 0x400) or info.links != 1 or object_id != stamp[2:4]
+              or size != stamp[4] or written_ns != stamp[5] or file_stamp(path) != stamp):
             raise UnsafePath("Datei wurde nach der Vorschau geändert.")
         delete_flag = c.c_ubyte(1)  # FILE_DISPOSITION_INFO.DeleteFile is BOOLEAN.
         if not disposition(handle, 4, c.byref(delete_flag), c.sizeof(delete_flag)):

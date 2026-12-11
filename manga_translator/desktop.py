@@ -1035,7 +1035,9 @@ class Desktop:
             details = " und ".join(kinds)
             prompt = (f"{details} dauerhaft vom Datenträger löschen? "
                       "Das lässt sich nicht rückgängig machen. Lokale Importquellen bleiben unangetastet."
-                      f"\n\nBetroffene Kapitel ({len(impacted)}):\n" + label)
+                      + (" App-eigene Begleitdateien und danach leere Kapitelordner werden mit entfernt."
+                         if plan.folders else "")
+                      + f"\n\nBetroffene Kapitel ({len(impacted)}):\n" + label)
             if notes:
                 prompt += "\n\nNicht enthalten:\n" + notes
             if not messagebox.askyesno("Dateien dauerhaft löschen?", prompt, parent=self.root, default="no"):
@@ -1054,8 +1056,11 @@ class Desktop:
                 self._refresh_library(force=True)
             count = len(result.deleted)
             remaining = tuple(result.failed) + tuple(issue for issue in result.skipped if issue not in already_noted)
-            self.status.set((f"{count} {'Datei' if count == 1 else 'Dateien'} gelöscht."
-                             if count else "Es wurde keine Datei gelöscht.")
+            folders = len(result.folders)
+            summary = f"{count} {'Datei' if count == 1 else 'Dateien'}"
+            if folders:
+                summary += f" und {folders} Ordner"
+            self.status.set((summary + " gelöscht." if count else "Es wurde keine Datei gelöscht.")
                             + (" Nicht alles konnte gelöscht werden." if remaining and count else ""))
             if remaining:
                 show_message(self.root, "Ergebnis der Dateilöschung", self._library_delete_details(remaining, names))
