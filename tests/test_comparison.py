@@ -3,10 +3,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from PIL import Image
 
-from manga_translator.comparison import load_page, pages_for
+from manga_translator.comparison import first_page, load_page, pages_for
 from manga_translator.formats import write_pdf
 from manga_translator.jobs import Queue, encode, job_settings
 from manga_translator.workflow import work_directory
@@ -73,6 +74,17 @@ class ComparisonTests(TestCase):
         with self.assertRaisesRegex(ValueError, "gehört nicht"):
             load_page(self.database, job, 2)
 
+    def test_first_pair_lists_the_archive_once_and_keeps_scope(self):
+        from manga_translator import formats
+
+        job = self.create(replay_pages=[2, 3])
+        with patch.object(formats, "chapter_pages", wraps=formats.chapter_pages) as read:
+            numbers, page = first_page(self.database, job)
+        self.assertEqual(numbers, (2, 3))
+        self.assertEqual(page.number, 2)
+        self.assertEqual(page.original.size, (120, 160))
+        self.assertEqual(read.call_count, 1)
+
     def test_native_compare_click_and_page_actions(self):
         import tkinter as tk
         from manga_translator.comparison import ComparisonView
@@ -106,6 +118,9 @@ class ComparisonTests(TestCase):
         view.open(job, "Kapitel 01")
         root.update()
         view._draw()
+        rendered = view.photos[0]
+        view._draw()
+        self.assertIs(view.photos[0], rendered)
         x, y, scale = (view.layout[key] for key in ("x", "y", "scale"))
         view.canvas.event_generate("<Button-1>", x=round(x + 25 * scale), y=round(y + 30 * scale))
         root.update()

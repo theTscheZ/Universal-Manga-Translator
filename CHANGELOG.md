@@ -1,5 +1,7 @@
 # Changelog
 
+- UI-Aufbau beschleunigt: nur die sichtbare Ansicht zeichnet, gerundete Elemente verwenden schnellere Flächen, und der Seitenvergleich zeigt Original und Deutsch gemeinsam.
+
 - Einheitliches Desktop-Design mit gerundeten Bedienelementen, neu gegliederten Ansichten, übersichtlichem Modellstatus und fest erreichbarem Speichern in den Einstellungen.
 
 - Warteschlange: Kapitelauswahl per Ziehen, Shift und Strg, Abwahl auf freien Flächen und direktes Rechtsklickmenü mit passenden Kapitelaktionen.

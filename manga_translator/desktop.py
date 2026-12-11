@@ -229,6 +229,7 @@ class Desktop:
     def _tab(self, key, title, caption=None):
         viewport = Scrollable(self.body, padding=(0, 0, 8, 8))
         viewport.grid(row=0, column=0, sticky="nsew")
+        viewport.grid_remove()
         self.tabs[key] = viewport
         frame = viewport.content
         if title:
@@ -238,13 +239,18 @@ class Desktop:
         return frame
 
     def show(self, key):
-        self.current_tab = key
-        self.tabs[key].tkraise()
-        for name, button in self.nav.items():
-            active = self._comparison_back if key == "Seitenvergleich" else key
-            selected = name == active
-            button.configure(style="Selected.Nav.TButton" if selected else "Nav.TButton",
-                             image=self.nav_icons[name][int(selected)])
+        previous = self.current_tab
+        if key != previous:
+            if previous:
+                self.tabs[previous].grid_remove()
+            self.current_tab = key
+            self.tabs[key].grid()
+        active = self._comparison_back if key == "Seitenvergleich" else key
+        old_active = self._comparison_back if previous == "Seitenvergleich" else previous
+        if old_active != active:
+            if old_active in self.nav:
+                self.nav[old_active].configure(style="Nav.TButton", image=self.nav_icons[old_active][0])
+            self.nav[active].configure(style="Selected.Nav.TButton", image=self.nav_icons[active][1])
         if key == "Modelle":
             self._refresh_models()
         elif key == "Verlauf":
@@ -1041,6 +1047,7 @@ class Desktop:
             view = ComparisonView(self.body, self.service.queue, self._task,
                                   lambda: self.show(self._comparison_back), self._replay_comparison)
             view.grid(row=0, column=0, sticky="nsew")
+            view.grid_remove()
             self.tabs["Seitenvergleich"] = view
         view = self.tabs["Seitenvergleich"]
         view.open(job["id"], _queue_title(job), passthrough=job["options"].get("passthrough", False))
@@ -2071,7 +2078,9 @@ class Desktop:
 def main():
     enable_system_dpi_awareness()
     root = tk.Tk()
+    root.withdraw()
     Desktop(root)
+    root.deiconify()
     root.mainloop()
 
 

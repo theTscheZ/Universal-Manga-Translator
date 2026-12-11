@@ -38,22 +38,33 @@ class DesktopTheme:
         self.root = root
         self.scale = max(.9, min(3., root.winfo_fpixels("1i") / 96.))
         self.images = []
+        self.surfaces = {}
 
     def px(self, value):
         return max(1, round(value * self.scale))
 
     def rounded(self, fill, edge, radius):
         """Generate small nine-slice stamps; Tk stretches their center without stretching corners."""
+        key = (fill, edge, radius)
+        if key in self.surfaces:
+            return self.surfaces[key]
         r = self.px(radius)
         pad = r + self.px(2)
-        size = 2 * pad + self.px(4)
+        # Tk tiles the middle of its nine-slice image. A wide tile avoids
+        # hundreds of tiny blits for each large entry and button.
+        size = 2 * pad + self.px(64)
         aa = 4
         raster = Image.new("RGBA", (size * aa, size * aa))
         draw = ImageDraw.Draw(raster)
         draw.rounded_rectangle((aa, aa, (size - 1) * aa - 1, (size - 1) * aa - 1),
                                radius=r * aa, fill=fill, outline=edge, width=aa)
-        image = ImageTk.PhotoImage(raster.resize((size, size), Image.Resampling.LANCZOS), master=self.root)
+        # Blend tiny corner pixels once. Repeating alpha over a stretched ttk
+        # element makes Tk composite the whole control again on every expose.
+        backing = Image.new("RGBA", raster.size, PANEL)
+        bitmap = Image.alpha_composite(backing, raster).resize((size, size), Image.Resampling.LANCZOS)
+        image = ImageTk.PhotoImage(bitmap.convert("RGB"), master=self.root)
         self.images.append(image)
+        self.surfaces[key] = (image, pad)
         return image, pad
 
     def indicator(self, selected=False, disabled=False, focused=False, switch=False):
@@ -104,7 +115,7 @@ class DesktopTheme:
         normal, pad = self.rounded(*factory, radius)
         variants = [(*state, self.rounded(*colors, radius)[0]) for state, colors in states]
         style.element_create(element, "image", normal, *variants, border=pad, padding=self.px(2),
-                             sticky="nsew")
+                             width=2 * pad, height=2 * pad, sticky="nsew")
 
     def paint(self):
         root = self.root

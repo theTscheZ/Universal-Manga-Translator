@@ -111,6 +111,26 @@ def load_page(path, identifier, number):
         if not 1 <= number <= len(pages) or (scope is not None and number not in scope):
             raise ValueError("Die Seite gehört nicht zu diesem Auftrag.")
         original = pages[number - 1][1]()
+    return _assemble_page(path, identifier, job, options, number, original)
+
+
+def first_page(path, identifier):
+    """Enumerate and decode from one source handle, then publish the first pair."""
+    job, options = _snapshot(path, identifier)
+    source = original_location(job, options)
+    if not source.exists():
+        raise ValueError("Keine Originalseiten verfügbar. Lade das Kapitel zuerst herunter.")
+    scope = replay_scope(options)
+    with formats.chapter_pages(source) as pages:
+        numbers = tuple(n for n in range(1, len(pages) + 1) if scope is None or n in scope)
+        if not numbers:
+            raise ValueError("Dieses Kapitel enthält keine verfügbaren Originalseiten.")
+        number = numbers[0]
+        original = pages[number - 1][1]()
+    return numbers, _assemble_page(path, identifier, job, options, number, original)
+
+
+def _assemble_page(path, identifier, job, options, number, original):
     with Queue(path) as queue:
         row = queue.db.execute("SELECT analysis, result FROM pages WHERE job=? AND number=?",
                                (identifier, number)).fetchone()
@@ -137,6 +157,7 @@ class ComparisonView(ttk.Frame):
         self.zoom = None
         self.busy = False
         self.photos = {}
+        self.photo_key = None
         self.layout = {}
         self.redraw_pending = None
         self.columnconfigure(0, weight=1)
@@ -267,14 +288,14 @@ class ComparisonView(ttk.Frame):
         self._draw()
         self._buttons()
 
-        def ready(numbers):
+        def ready(result):
             if revision != self.generation:
                 return
-            self.numbers = numbers
-            self.picker.configure(values=numbers)
-            self._load(numbers[0])
+            self.numbers, page = result
+            self.picker.configure(values=self.numbers)
+            self._show_page(page)
 
-        self.task(lambda: pages_for(self.database, identifier), ready,
+        self.task(lambda: first_page(self.database, identifier), ready,
                   lambda error: self._failed(revision, error))
 
     def _failed(self, revision, message):
@@ -298,23 +319,25 @@ class ComparisonView(ttk.Frame):
         self._buttons()
 
         def ready(page):
-            if revision != self.generation:
-                return
-            self.page, self.highlight, self.busy = page, None, False
-            last = self.numbers[-1]
-            self.heading.set(f"Seite {page.number:02d} / {last}")
-            self.notice.set("" if page.german is not None else "Für diese Seite ist noch kein deutscher Satz gespeichert.")
-            self.spot_picker.configure(values=[f"#{spot.number}  {(spot.original or 'Ohne Text')[:25]}"
-                                               for spot in page.spots])
-            self.spot_picker.set("")
-            self._selected_text(None)
-            self.canvas.xview_moveto(0)
-            self.canvas.yview_moveto(0)
-            self._draw()
-            self._buttons()
+            if revision == self.generation:
+                self._show_page(page)
 
         self.task(lambda: load_page(self.database, identifier, number), ready,
                   lambda error: self._failed(revision, error))
+
+    def _show_page(self, page):
+        self.page, self.highlight, self.busy = page, None, False
+        self.page_pick.set(str(page.number))
+        self.heading.set(f"Seite {page.number:02d} / {self.numbers[-1]}")
+        self.notice.set("" if page.german is not None else "Für diese Seite ist noch kein deutscher Satz gespeichert.")
+        self.spot_picker.configure(values=[f"#{spot.number}  {(spot.original or 'Ohne Text')[:25]}"
+                                           for spot in page.spots])
+        self.spot_picker.set("")
+        self._selected_text(None)
+        self.canvas.xview_moveto(0)
+        self.canvas.yview_moveto(0)
+        self._draw()
+        self._buttons()
 
     def _buttons(self):
         value = self.page_pick.get()
@@ -391,10 +414,11 @@ class ComparisonView(ttk.Frame):
             self.after_cancel(self.redraw_pending)
             self.redraw_pending = None
         c = self.canvas
-        c.delete("all")
-        self.layout = {}
         if not self.page:
+            c.delete("all")
+            self.layout = {}
             self.photos = {}
+            self.photo_key = None
             c.configure(scrollregion=(0, 0, c.winfo_width(), c.winfo_height()))
             return
         w, h = max(50, c.winfo_width()), max(60, c.winfo_height())
@@ -416,7 +440,19 @@ class ComparisonView(ttk.Frame):
         col = max(1, round(page_w * scale))
         block_w = 2 * col + gap
         left = max(margin, (w - block_w) // 2)
-        self.photos = {}
+        sizes = ((col, max(1, round(a.height * scale))),
+                 (col, max(1, round(german_h * scale))))
+        photo_key = (id(self.page), sizes)
+        if photo_key != self.photo_key:
+            photos = {}
+            for i, image in enumerate((a, b)):
+                if image is not None:
+                    scaled = (image if image.size == sizes[i] else
+                              image.resize(sizes[i], Image.Resampling.LANCZOS, reducing_gap=3))
+                    photos[i] = ImageTk.PhotoImage(scaled, master=c)
+            self.photos, self.photo_key = photos, photo_key
+        # Both images are ready; replace them in the same canvas paint.
+        c.delete("all")
         for i, (name, image) in enumerate((("Original", a), ("Deutsch", b))):
             x = left + i * (col + gap)
             c.create_text(x, 12, anchor="w", fill="#f1edf8", text=name, font="TkDefaultFont")
@@ -426,9 +462,6 @@ class ComparisonView(ttk.Frame):
                 c.create_text(x + col / 2, header + 50, anchor="n", width=max(10, col - 8),
                               fill="#aaa5b7", text="Noch nicht eingesetzt")
                 continue
-            logical_height = a.height if i == 0 else german_h
-            size = col, max(1, round(logical_height*scale))
-            self.photos[i] = ImageTk.PhotoImage(image.resize(size, Image.Resampling.LANCZOS), master=c)
             c.create_image(x, header, anchor="nw", image=self.photos[i])
         c.configure(scrollregion=(0, 0, max(w, left + block_w + margin), max(h, header + page_h*scale + margin)))
         self.layout = {"x": left, "y": header, "scale": scale}
