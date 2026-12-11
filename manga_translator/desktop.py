@@ -713,10 +713,21 @@ class Desktop:
         cloud = ttk.Frame(frame)
         cloud.pack(fill="x", pady=(0, 8))
         ttk.Label(cloud, text="ChatGPT-Modell").pack(side="left")
-        self.chatgpt_model = tk.StringVar(value=self.preferences["chatgpt_model"])
-        ttk.Entry(cloud, textvariable=self.chatgpt_model, width=19).pack(side="left", padx=8)
+        saved_model = self.preferences["chatgpt_model"]
+        self.chatgpt_model = tk.StringVar(value=saved_model)
+        self.chatgpt_model_ids = {}
+        self.chatgpt_catalog_loaded = False
+        self.chatgpt_catalog_loading = False
+        self.chatgpt_model_picker = ttk.Combobox(cloud, textvariable=self.chatgpt_model, state="readonly",
+                                                values=(saved_model,), width=31)
+        self.chatgpt_model_picker.pack(side="left", padx=8)
+        self.chatgpt_catalog_button = ttk.Button(cloud, text="Liste laden", command=self._load_chatgpt_models)
+        self.chatgpt_catalog_button.pack(side="left", padx=(0, 6))
         self.chatgpt_login = ttk.Button(cloud, text="Mit ChatGPT anmelden", command=self._sign_in_chatgpt)
         self.chatgpt_login.pack(side="left")
+        self.chatgpt_catalog_hint = tk.StringVar()
+        ttk.Label(frame, textvariable=self.chatgpt_catalog_hint, style="Muted.TLabel",
+                  wraplength=790).pack(anchor="w")
         recommended = models.recommend(models.memory_gib())
         self.model_hint = tk.StringVar(value=(
             f"Empfehlung für diesen PC · {recommended} · {models.MODEL_SIZES[recommended]} Download"
@@ -773,6 +784,8 @@ class Desktop:
             self.model_availability.set(f"Bergamot: {message}")
         elif model == chatgpt.LABEL:
             self.model_availability.set("ChatGPT: Zugang und Kontingent über „Modell testen“ prüfen.")
+            if not self.chatgpt_catalog_loaded and not self.chatgpt_catalog_loading:
+                self._load_chatgpt_models()
         else:
             self.model_availability.set(f"{model}: prüfe lokale Installation …")
 
@@ -826,6 +839,52 @@ class Desktop:
         value = self.model.get().strip()
         return "" if value == "Bergamot" else value
 
+    def _selected_chatgpt_model(self):
+        selection = self.chatgpt_model.get().strip()
+        return self.chatgpt_model_ids.get(selection, selection) or chatgpt.DEFAULT_MODEL
+
+    def _load_chatgpt_models(self):
+        if self.chatgpt_catalog_loading:
+            return
+        self.chatgpt_catalog_loading = True
+        self.chatgpt_catalog_button.configure(state="disabled")
+        self.chatgpt_catalog_hint.set("Lade die Modelle deines ChatGPT-Kontos …")
+
+        def unlock():
+            self.chatgpt_catalog_loading = False
+            self.chatgpt_catalog_button.configure(state="normal")
+
+        def finished(options):
+            unlock()
+            self.chatgpt_catalog_loaded = True
+            current = self._selected_chatgpt_model()
+            label_by_id = {model_id: f"{name} · {model_id}" for model_id, name in options}
+            self.chatgpt_model_ids = {label: model_id for model_id, label in label_by_id.items()}
+            key = "-".join(current.lower().replace("-", " ").split())
+            matching = next((model_id for model_id, name in options
+                             if key in (model_id.lower(), "-".join(name.lower().replace("-", " ").split()))), None)
+            old_hint = self.save_hint.get()
+            old_choices = tuple(label_by_id.values())
+            if matching:
+                self.chatgpt_model.set(label_by_id[matching])
+                self.chatgpt_model_picker.configure(values=old_choices)
+                self.save_hint.set(old_hint)
+            else:
+                self.chatgpt_model.set(current)
+                self.chatgpt_model_picker.configure(values=(current, *old_choices))
+                self.save_hint.set(old_hint)
+            self.chatgpt_catalog_hint.set(
+                f"{len(options)} Modelle mit Denkstufe Gering verfügbar."
+                if matching else
+                (f"{len(options)} Modelle verfügbar. Die bisherige Auswahl wurde nicht bestätigt."
+                 if options else "Keine auswählbaren Modelle mit Denkstufe Gering gefunden."))
+
+        def failed(message):
+            unlock()
+            self.chatgpt_catalog_hint.set(message)
+
+        self._task(chatgpt.model_options, finished, failed)
+
     def _save_settings(self):
         try:
             library = self.library_path.get().strip()
@@ -833,7 +892,7 @@ class Desktop:
                 raise ValueError("Bitte einen Bibliotheksordner wählen.")
             language = next((code for code, label in LANGUAGES.items() if label == self.preferred_lang.get()), "en")
             self.preferences = self.service.save({"library": library, "model": self._selected_model(),
-                                                  "chatgpt_model": self.chatgpt_model.get(),
+                                                  "chatgpt_model": self._selected_chatgpt_model(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
@@ -854,6 +913,7 @@ class Desktop:
         def finished(_):
             self.chatgpt_login.configure(state="normal")
             self.model_install.configure(state="normal")
+            self.chatgpt_catalog_loaded = False
             self.model.set(chatgpt.LABEL)
             self._save_settings()
             self.model_hint.set("Mit ChatGPT verbunden · enthaltenes Work-/Codex-Kontingent")
@@ -932,13 +992,19 @@ class Desktop:
             self.model_hint.set("Bergamot wird beim Windows-Setup mit einer Testübersetzung geprüft.")
             return
         if model == chatgpt.LABEL:
-            name = self.chatgpt_model.get().strip() or chatgpt.DEFAULT_MODEL
+            name = self._selected_chatgpt_model()
             self.model_hint.set(f"Teste ChatGPT · {name} …")
             action = lambda: chatgpt.test_model(name)
         else:
-            self.model_hint.set(f"Teste {model} lokal …")
-            action = lambda: models.test_model(model)
-        self._task(action, lambda translation: self.model_hint.set(f"Test · {translation}"), self.model_hint.set)
+            name = model
+            self.model_hint.set(f"Teste {name} lokal …")
+            action = lambda: models.test_model(name)
+
+        def finished(translation):
+            self.model_hint.set(f"Test erfolgreich · {name} · Beispielsatz: "
+                                f"„{chatgpt.TEST_SENTENCE}“ → „{translation}“")
+
+        self._task(action, finished, lambda error: self.model_hint.set(f"Modelltest fehlgeschlagen: {error}"))
 
 
 def main():

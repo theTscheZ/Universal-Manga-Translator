@@ -26,7 +26,7 @@ Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CL
 
 ## Mit ChatGPT anmelden
 
-Installiere bei Bedarf einmalig die offizielle Codex CLI mit `winget install --id OpenAI.Codex --exact`. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Unter **Modell testen** kannst du Modellzugriff, Kontingent und Übersetzung vor dem ersten Kapitel prüfen.
+Installiere bei Bedarf einmalig die offizielle Codex CLI mit `winget install --id OpenAI.Codex --exact`. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.
 
 Voreingestellt ist **GPT-6 Luna** mit Denkstufe **Gering** und Standardgeschwindigkeit. Falls es in deinem Modellkatalog fehlt, kannst du ein verfügbares ChatGPT-Modell ausdrücklich auswählen. Ein fehlender Login, ein fehlendes Modell oder ein fehlendes oder unklar abgerechnetes Kontingent wird als Fehler angezeigt. Zusatzguthaben, API-Schlüssel und automatische Modellwechsel sind für diesen Modus gesperrt. Die automatisierte Nutzung läuft über den Codex App Server und dessen Responses-Anbindung. Das Kontingent normaler ChatGPT-Unterhaltungen lässt sich damit nicht verwenden. [Offizielle App-Server-Dokumentation](https://developers.openai.com/codex/app-server/)
 

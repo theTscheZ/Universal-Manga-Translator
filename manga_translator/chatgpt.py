@@ -19,6 +19,7 @@ from .context import ContextualTranslator, ProviderUnavailable
 DEFAULT_MODEL = "GPT-6 Luna"
 LABEL = "ChatGPT"
 EFFORT = "low"
+TEST_SENTENCE = "The lantern is still burning."
 
 
 def _executable():
@@ -210,23 +211,51 @@ class AppServer:
             raise _error("ChatGPT-Anmeldung", {"message": completed.get("error")})
         return self.account()
 
-    def model(self, requested):
-        requested_key = re.sub(r"[\s-]+", "-", requested.casefold().strip())
+    def _models(self):
         cursor = None
+        seen = set()
         while True:
             result = self.call("model/list", {"modelProvider": "openai", "cursor": cursor})
             for entry in result.get("data", []):
-                names = {re.sub(r"[\s-]+", "-", entry[field].casefold())
-                         for field in ("id", "model", "displayName") if isinstance(entry.get(field), str)}
-                if requested_key in names and not entry.get("hidden"):
-                    if not any(option.get("reasoningEffort") == EFFORT
-                               for option in entry.get("supportedReasoningEfforts", [])):
-                        raise ProviderUnavailable(f"{requested} bietet in diesem Konto keine Denkstufe „Gering“ an.")
-                    return entry["model"]
-            next_cursor = result.get("nextCursor")
-            if not next_cursor or next_cursor == cursor:
-                raise ProviderUnavailable(f"{requested} ist in diesem ChatGPT-Konto nicht verfügbar.")
-            cursor = next_cursor
+                if isinstance(entry, dict) and isinstance(entry.get("model"), str) and not entry.get("hidden"):
+                    yield entry
+            cursor = result.get("nextCursor")
+            if not cursor or cursor in seen:
+                return
+            seen.add(cursor)
+
+    @staticmethod
+    def _supports_low(entry):
+        return any(isinstance(option, dict) and option.get("reasoningEffort") == EFFORT
+                   for option in entry.get("supportedReasoningEfforts", []))
+
+    def model_options(self):
+        options = {}
+        for entry in self._models():
+            if self._supports_low(entry):
+                name = entry.get("displayName")
+                options.setdefault(entry["model"], name if isinstance(name, str) and name.strip() else entry["model"])
+        return tuple(sorted(options.items(), key=lambda item: (item[1].casefold(), item[0])))
+
+    def model(self, requested):
+        requested_key = re.sub(r"[\s-]+", "-", requested.casefold().strip())
+        # Prefer an exact stable model ID over a potentially shared display alias.
+        alias = None
+        for entry in self._models():
+            names = {re.sub(r"[\s-]+", "-", entry[field].casefold().strip())
+                     for field in ("id", "model", "displayName") if isinstance(entry.get(field), str)}
+            if requested_key == entry["model"].casefold():
+                return self._compatible_model(entry, requested)
+            if requested_key in names and alias is None:
+                alias = entry
+        if alias is not None:
+            return self._compatible_model(alias, requested)
+        raise ProviderUnavailable(f"{requested} ist in diesem ChatGPT-Konto nicht verfügbar.")
+
+    def _compatible_model(self, entry, requested):
+        if not self._supports_low(entry):
+            raise ProviderUnavailable(f"{requested} bietet in diesem Konto keine Denkstufe „Gering“ an.")
+        return entry["model"]
 
     def included_quota(self, model):
         current = self.call("account/rateLimits/read")
@@ -321,6 +350,13 @@ def sign_in():
         server.login()
 
 
+def model_options():
+    """Query the signed-in catalog without inference or quota consumption."""
+    with AppServer() as server:
+        server.account()
+        return server.model_options()
+
+
 def test_model(model):
     with ChatGPT(model) as engine:
-        return engine.translate("en", ["The lantern is still burning."], {})[0]
+        return engine.translate("en", [TEST_SENTENCE], {})[0]
