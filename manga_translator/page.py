@@ -210,7 +210,7 @@ def finish_ocr_review(analysis, check):
                 record.pop("reading", None)
 
 
-def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None):
+def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *, dry_run=False):
     start = perf_counter()
     pixels, gray = _pixels(image)
     extended = analysis.get("extended", False)
@@ -244,7 +244,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
-                                                       tight=tight, custom_fonts=custom_fonts)
+                                                       tight=tight, custom_fonts=custom_fonts, dry_run=dry_run)
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

@@ -18,6 +18,8 @@ from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, 
 from .exports import local_metadata, published_pdf
 from .jobs import worker_lock
 from .profile_dialog import ProfileDialog
+from .staged_chapter import original_location
+from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
 from .ui_widgets import Scrollable, SelectableLabel, copyable_tree, show_message
 
@@ -282,6 +284,8 @@ class Desktop:
         self.process_selection = ttk.Button(actions, text="Auswahl verarbeiten", style="Accent.TButton",
                                             command=self._enqueue_online)
         self.process_selection.pack(side="right")
+        ttk.Button(actions, text="Nur herunterladen", command=lambda: self._enqueue_online(True)).pack(
+            side="right", padx=(0, 6))
         wrapped.pack(fill="both", expand=True)
 
     def _online_context(self):
@@ -440,18 +444,19 @@ class Desktop:
         except ValueError as error:
             self._error(str(error))
 
-    def _enqueue_online(self):
+    def _enqueue_online(self, download_only=False):
         selection = set(self.chapter_tree.selection())
         if not selection or not self.manga:
             self.status.set("Wähle zuerst ein Kapitel aus.")
             return
         try:
             chapters = [chapter for chapter in self.chapters if chapter.id in selection]
-            ids, skipped = self.service.add_online(self.manga, chapters, self.remote_sfx.get())
+            ids, skipped = self.service.add_online(self.manga, chapters, self.remote_sfx.get(),
+                                                   download_only=download_only)
             completed = {job["options"].get("remote", {}).get("chapter") for job in self.jobs.values()
                          if job["status"] in FINISHED}
             repeat = [chapter for chapter in chapters if chapter.id in completed]
-            if not ids and repeat and messagebox.askyesno(
+            if not download_only and not ids and repeat and messagebox.askyesno(
                 "Kapitel erneut übersetzen",
                 "Für diese Auswahl gibt es bereits fertige PDFs. Erneut mit den aktuellen Einstellungen verarbeiten? "
                 "Die vorhandenen PDFs bleiben erhalten.", parent=self.root,
@@ -459,7 +464,7 @@ class Desktop:
                 ids, skipped = self.service.add_online(self.manga, repeat, self.remote_sfx.get(), retranslate=True)
             self.status.set(f"{len(ids)} Kapitel eingereiht" + (f" · {len(skipped)} übersprungen" if skipped else ""))
             if ids:
-                self.service.start_queue()
+                self._start_staged(ids)
                 self.show("Warteschlange")
         except (OSError, ValueError, sqlite3.Error) as error:
             self._error(str(error))
@@ -572,7 +577,7 @@ class Desktop:
             identifier = self.service.add_local(path, self.import_title.get().strip() or Path(path).stem,
                                                 source, self.local_sfx.get(), self.import_number.get(),
                                                 self.import_chapter_title.get() or None)
-            self.service.start_queue()
+            self._start_staged([identifier])
             self.status.set(f"Auftrag {identifier} eingereiht.")
             self.show("Warteschlange")
         except (OSError, ValueError, sqlite3.Error) as error:
@@ -592,6 +597,10 @@ class Desktop:
                    command=lambda: self._open_library(None)).pack(side="left")
         ttk.Button(actions, text="Ordner öffnen", command=lambda: self._open_library("")).pack(side="left", padx=6)
         ttk.Button(actions, text="Bericht öffnen", command=lambda: self._open_library("report.json")).pack(side="left")
+        ttk.Button(actions, text="Original öffnen", command=lambda: self._open_stage_original(self.library_tree)).pack(
+            side="left", padx=6)
+        ttk.Button(actions, text="OCR / Übersetzung ansehen",
+                   command=lambda: self._view_stage_text(self.library_tree)).pack(side="left")
 
     def _open_library(self, item):
         selection = self.library_tree.selection()
@@ -618,7 +627,7 @@ class Desktop:
         frame = self._tab("Warteschlange", "Warteschlange", "Ohne Auswahl: alles pausieren oder abbrechen; zuletzt bearbeiteten Auftrag fortsetzen.")
         wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
                                                   ("status", "Status", 145, False),
-                                                  ("step", "Verarbeitung", 220, True)))
+                                                  ("step", "Verarbeitung / nächster Schritt", 240, True)), select="extended")
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", lambda _: self._queue_detail())
         self.queue_tree.bind("<Escape>", lambda _: self.queue_tree.selection_remove(*self.queue_tree.selection()))
@@ -636,6 +645,90 @@ class Desktop:
                    command=lambda: self.queue_tree.selection_remove(*self.queue_tree.selection())).pack(
                        side="left", padx=(6, 0))
         ttk.Button(actions, text="Protokoll", command=lambda: self._open(self.service.log)).pack(side="right")
+        self._stage_controls(frame)
+
+    def _stage_controls(self, frame):
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=(10, 4))
+        choices = ("Nur nächsten Schritt", *STAGE_LABELS.values(), "Nach Einstellungen weiter")
+        self.stage_action = tk.StringVar(value=choices[0])
+        ttk.Combobox(row, textvariable=self.stage_action, state="readonly", values=choices,
+                     width=22).pack(side="left")
+        ttk.Button(row, text="Schritt starten", command=self._run_selected_stage).pack(side="left", padx=6)
+        ttk.Button(row, text="Alles automatisch", command=lambda: self._run_selected_stage("full")).pack(side="left")
+        inspect = ttk.Frame(frame)
+        inspect.pack(fill="x")
+        ttk.Button(inspect, text="Original öffnen", command=self._open_stage_original).pack(side="left")
+        ttk.Button(inspect, text="OCR / Übersetzung ansehen", command=self._view_stage_text).pack(side="left", padx=6)
+        SelectableLabel(frame, text="Mehrere Kapitel mit Strg oder Umschalt wählen.",
+                        style="Muted.TLabel").pack(anchor="w", pady=5)
+
+    def _run_selected_stage(self, action=None):
+        if self.model_removal_busy:
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
+        selected = tuple(map(int, self.queue_tree.selection()))
+        if not selected:
+            self.status.set("Wähle die Kapitel für diesen Schritt aus.")
+            return
+        choice = self.stage_action.get() if not action else ""
+        action = action or ("continue" if choice == "Nach Einstellungen weiter" else
+                            next((key for key, label in STAGE_LABELS.items() if label == choice), "next"))
+        try:
+            accepted, skipped = self.service.schedule_stage(selected, action)
+            if accepted:
+                self._start_staged(accepted)
+            text = f"{len(accepted)} Kapitel für den Schritt eingereiht."
+            if skipped:
+                text += f" {len(skipped)} übersprungen (nicht bereit oder bereits aktiv)."
+            self.status.set(text)
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+
+    def _start_staged(self, identifiers):
+        if not self.model_removal_busy and self.service.start_queue():
+            return
+
+        def retry():
+            try:
+                if any(row["id"] in identifiers and row["status"] == "queued" for row in self.service.jobs()):
+                    if self.model_removal_busy or not self.service.start_queue():
+                        self.root.after(500, retry)
+            except (OSError, ValueError, sqlite3.Error) as error:
+                self._error(str(error))
+        self.root.after(500, retry)
+
+    def _selected_stage_job(self, tree=None):
+        selection = (self.queue_tree if tree is None else tree).selection()
+        if len(selection) == 1 and int(selection[0]) in self.jobs:
+            return self.jobs[int(selection[0])]
+        self.status.set("Wähle genau ein Kapitel aus.")
+        return None
+
+    def _open_stage_original(self, tree=None):
+        if job := self._selected_stage_job(tree):
+            path = original_location(job, job["options"])
+            if job["options"].get("remote") and not path.is_dir():
+                self.status.set("Für dieses Kapitel sind noch keine Originalseiten gespeichert.")
+            else:
+                self._open(path)
+
+    def _view_stage_text(self, tree=None):
+        if not (job := self._selected_stage_job(tree)):
+            return
+        def display(pages):
+            if not pages:
+                self.status.set("Noch kein erkannter Text gespeichert.")
+                return
+            number = (simpledialog.askinteger("OCR / Übersetzung", f"Welche Seite anzeigen? (1–{len(pages)})",
+                                              minvalue=1, maxvalue=len(pages), initialvalue=1, parent=self.root)
+                      if len(pages) > 1 else 1)
+            if number is not None:
+                title, lines = pages[number - 1]
+                paragraph = "\n\n".join(f"{i}. {source}" + (f"\nDE: {german}" if german else "")
+                                          for i, (source, german) in enumerate(lines, 1))
+                show_message(self.root, title, paragraph)
+        self._task(lambda: self.service.chapter_text(job["id"]), display)
 
     def _queue_detail(self):
         selection = self.queue_tree.selection()
@@ -647,7 +740,8 @@ class Desktop:
             self.bar.configure(value=0)
             return
         step = job["activity"]
-        detail = job["error"] or (progress_text(step) if job["status"] == "running" else STATUSES[job["status"]])
+        detail = job["error"] or (progress_text(step) if job["status"] == "running" else
+                                  f"Nächster Schritt: {STAGE_LABELS[job['next_stage']]}")
         self.queue_detail.set(detail)
         value = (100 if job["status"] in FINISHED else
                  100 * step["done"] / step["total"] if step and step["total"] else 0)
@@ -659,6 +753,17 @@ class Desktop:
             return
         selected = self.queue_tree.selection()
         try:
+            if len(selected) > 1:
+                identifiers = tuple(map(int, selected))
+                if any(self.jobs.get(key, {}).get("status") == "queued" for key in identifiers):
+                    self._start_staged(identifiers)
+                    self.status.set("Eingereihte Aufträge werden verarbeitet.")
+                else:
+                    self.status.set("Für wartende Kapitel „Schritt starten“ wählen.")
+                return
+            if len(selected) == 1 and self.jobs.get(int(selected[0]), {}).get("status") == "waiting":
+                self._run_selected_stage("next")
+                return
             started = self.service.start_queue(int(selected[0]) if selected else None)
             self.status.set(("Ausgewählten Auftrag gestartet." if selected else "Warteschlange gestartet.")
                             if started else "Die Warteschlange wird bereits verarbeitet.")
@@ -670,7 +775,8 @@ class Desktop:
             self.status.set("Warte, bis das Modell entfernt ist.")
             return
         selected = self.queue_tree.selection()
-        identifier = int(selected[0]) if selected else None
+        identifier = (int(selected[0]) if len(selected) == 1 else
+                      tuple(map(int, selected)) if selected else None)
         if action == "cancel" and identifier is None and not messagebox.askyesno(
                 "Warteschlange abbrechen", "Alle offenen Aufträge abbrechen? Fertige PDFs bleiben erhalten.",
                 parent=self.root):
@@ -683,7 +789,10 @@ class Desktop:
             if action == "resume":
                 # When a worker is winding down, it may consume the queued job itself.
                 # If it exits instead, restart this job only after it has actually exited.
-                self._start_resumed(changed[0])
+                if len(changed) == 1:
+                    self._start_resumed(changed[0])
+                else:
+                    self._start_staged(changed)
             else:
                 verb = "pausiert" if action == "pause" else "abgebrochen"
                 self.status.set(f"{len(changed)} Aufträge {verb}. Ein laufender Schritt darf noch fertig werden.")
@@ -714,10 +823,9 @@ class Desktop:
                 manga = catalog.get("manga") or Path(job["source"]).stem
                 chapter = catalog.get("chapter") or ""
                 title = f"{manga} · {chapter}" if chapter else manga
-                progress = job["progress"]
                 detail = (progress_text(job["activity"]) if job["status"] == "running" else
-                          f"{progress['rendered']}/{progress['pages']} Seiten" if progress["pages"] else "")
-                if not job["archived"] and (job["status"] in {"queued", "running", "paused", "failed"}):
+                          f"Nächster Schritt: {STAGE_LABELS[job['next_stage']]}")
+                if not job["archived"] and (job["status"] in {"queued", "running", "paused", "failed", "waiting"}):
                     rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
                 if job["status"] in FINISHED and published_pdf(Path(job["output"])):
                     provider = catalog.get("provider")
@@ -766,7 +874,7 @@ class Desktop:
         needle = self.history_search.get().strip().casefold()
         rows = []
         for identifier, job in reversed(tuple(self.jobs.items())):
-            if bool(job["archived"]) != archived or job["status"] in {"queued", "running", "paused"}:
+            if bool(job["archived"]) != archived or job["status"] in {"queued", "running", "paused", "waiting"}:
                 continue
             catalog = job["options"].get("catalog") or {}
             manga = catalog.get("manga") or Path(job["source"]).stem
@@ -902,6 +1010,8 @@ class Desktop:
         self.library_path = tk.StringVar(value=self.preferences["library"])
         self.german = tk.BooleanVar(value=self.preferences["keep_german"])
         self.keep_pages = tk.BooleanVar(value=self.preferences["keep_pages"])
+        self.auto_steps = {stage: tk.BooleanVar(value=stage in self.preferences.get("auto_steps", STAGES))
+                           for stage in STAGES}
         self.text_detector = tk.StringVar(value=koharu.LABEL if self.preferences.get("koharu_detector")
                                               else "Comic-Textdetektor" if self.preferences["comic_detector"]
                                               else "Aus")
@@ -988,6 +1098,14 @@ class Desktop:
         self._update_ocr_check_hint()
         self.detector_hint = tk.StringVar()
         SelectableLabel(frame, textvariable=self.detector_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        SelectableLabel(frame, text="Automatische Schritte für neue Aufträge", style="Section.TLabel").pack(
+            anchor="w", pady=(18, 5))
+        SelectableLabel(frame, text="Stoppt vor dem ersten nicht angehakten Schritt. "
+                        "Einzelne Schritte startest du in der Warteschlange.", wraplength=680,
+                        style="Muted.TLabel").pack(anchor="w")
+        for stage, variable in self.auto_steps.items():
+            ttk.Checkbutton(frame, text=STAGE_LABELS[stage], variable=variable).pack(anchor="w")
+            variable.trace_add("write", self._settings_edited)
         save_row = ttk.Frame(frame)
         save_row.pack(fill="x", pady=(13, 0))
         ttk.Button(save_row, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(side="left")
@@ -1122,6 +1240,7 @@ class Desktop:
 
     def _save_settings(self):
         try:
+            auto_steps = getattr(self, "auto_steps", None)
             library = self.library_path.get().strip()
             if not library:
                 raise ValueError("Bitte einen Bibliotheksordner wählen.")
@@ -1131,7 +1250,9 @@ class Desktop:
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
                                                  "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
-                                                 "koharu_detector": self.text_detector.get() == koharu.LABEL})
+                                                 "koharu_detector": self.text_detector.get() == koharu.LABEL,
+                                                  "auto_steps": (list(STAGES) if auto_steps is None else
+                                                                 [stage for stage, enabled in auto_steps.items() if enabled.get()])})
             self.save_hint.set("Gespeichert ✓")
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
             return True

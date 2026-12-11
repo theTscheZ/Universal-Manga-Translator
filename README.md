@@ -24,6 +24,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
 Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CLI `--tesseract "C:\Pfad\tesseract.exe"` oder `--node "C:\Pfad\node.exe"` übergeben. Im Entwicklungsrechner wurden der PowerShell-Code, die Windows-Paketauflösung und der Einrichtungstest geprüft. Ein Lauf der Installer auf einem Windows-PC steht aus.
 
+### Kapitel in einzelnen Schritten verarbeiten
+
+Standardmäßig bleiben alle Schritte automatisch: Download → Texterkennung → Übersetzen → Text ersetzen → PDF exportieren. Lokal importierte Kapitel brauchen keinen Download. Vorhandene deutsche Kapitel können weiterhin ohne OCR und Übersetzung übernommen werden.
+
+- In **Entdecken** lädt **Nur herunterladen** die ausgewählten Kapitel und stoppt danach. In **Warteschlange** kannst du ein oder mehrere Kapitel markieren, einen konkreten Schritt wählen und auf **Schritt starten** klicken. Fehlende Voraussetzungen werden nie heimlich ausgeführt; die Tabelle zeigt den nächsten möglichen Schritt.
+- Unter **Einstellungen → Automatische Schritte für neue Aufträge** legst du fest, wo der automatische Lauf stoppt. **Nach Einstellungen weiter** führt den nächsten Schritt und alle direkt folgenden angehakten Schritte aus. **Alles automatisch** erledigt für die Auswahl alle noch offenen Schritte unabhängig von den Häkchen.
+- **Original öffnen** öffnet die Quelldatei bzw. heruntergeladenen Seiten. **OCR / Übersetzung ansehen** zeigt gespeicherte Texte zum Markieren und Kopieren an. Eine erneute Verarbeitung beginnt nicht von vorne: OCR, Übersetzungen und fertige Seiten werden separat gespeichert.
+- **Text ersetzen** und der **PDF-Export** verwenden nur gespeicherte Ergebnisse und rufen kein Übersetzungsmodell auf. Bei einem MangaDex-Kapitel bleiben die heruntergeladenen Originale als **Originalseiten** im fertigen Kapitelordner erhalten.
+
 ### Verlauf und heruntergeladene Modelle
 
 - **Verlauf:** Nach Manga, Kapitel oder Status suchen. Einträge einzeln, gemeinsam oder alle angezeigten Einträge ausblenden. Unter **Ausgeblendete Einträge** lassen sie sich wiederherstellen. PDFs, Originale, Berichte und Übersetzungsgedächtnis bleiben unverändert.

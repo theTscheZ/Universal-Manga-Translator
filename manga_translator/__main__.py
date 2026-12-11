@@ -19,51 +19,52 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / ".assets"
 
 
-def _preflight(settings):
-    render.font_directory(settings.get("font_directory"))
+def _preflight(settings, step=None):
     tool_paths = {}
     tool_file = ASSETS / "windows-tools.json"
     if sys.platform == "win32" and tool_file.is_file():
         tool_paths = json.loads(tool_file.read_text(encoding="utf-8"))
-    tesseract = (shutil.which(settings["tesseract"]) if settings["tesseract"] else
-                 shutil.which(tool_paths.get("tesseract") or "tesseract") or shutil.which("tesseract"))
-    node = (shutil.which(settings["node"]) if settings["node"] else
-            shutil.which(tool_paths.get("node") or "node") or shutil.which("node"))
-    if not tesseract:
-        raise ValueError("Tesseract fehlt. Siehe README.md.")
-    bergamot = not (settings.get("chatgpt_model") or settings["ollama_model"])
-    if bergamot and not node:
-        raise ValueError("Für Bergamot fehlt Node.js. Siehe README.md.")
-    if settings["source"] != "auto" and settings["source"] not in baberu.LANGUAGES:
-        raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     profiles = ocr.OCR_PROFILES if settings["source"] == "auto" else [settings["source"]]
-    names = {language for language in profiles}
-    names.add("en")
-    for language in names:
-        pair = "en-de" if language == "en" else f"{language}-en"
-        model = ROOT / "node_modules" / "@langle" / f"mt-{pair}" / "manifest.json"
-        if bergamot and not model.is_file():
-            raise ValueError("Übersetzungsmodelle fehlen. Bitte das Setup aus der README ausführen.")
-        if language not in profiles:
-            continue
-        for profile in ocr.OCR_PROFILES[language]:
-            variants = [profile] if language == "en" else [profile, profile + "_vert"]
-            for variant in variants:
-                if not (ASSETS / "tessdata" / f"{variant}.traineddata").is_file():
-                    raise ValueError(f"OCR-Profil fehlt: {variant}. Bitte das Setup ausführen.")
-    needed = ["fonts/ComicNeue-Regular.ttf", "fonts/ComicNeue-Bold.ttf",
-              "fonts/ComicNeue-Italic.ttf", "fonts/ComicNeue-BoldItalic.ttf"]
-    if bergamot:
-        needed.extend(("bergamot/runtime.js", "bergamot/runtime.wasm"))
-    for name in needed:
-        if not (ASSETS / name).is_file():
-            raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
-    if not baberu.ready(ASSETS):
-        raise ValueError("Baberu fehlt. In der App Baberu einrichten oder manga_translator baberu-install ausführen.")
-    if settings.get("koharu_detector"):
-        koharu.require(ASSETS)
-    elif settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
-        raise ValueError("Comic-Textdetektor fehlt. In der App unter Einstellungen einrichten.")
+    tesseract = node = None
+    if step in (None, "ocr"):
+        tesseract = (shutil.which(settings["tesseract"]) if settings["tesseract"] else
+                     shutil.which(tool_paths.get("tesseract") or "tesseract") or shutil.which("tesseract"))
+        if not tesseract:
+            raise ValueError("Tesseract fehlt. Siehe README.md.")
+        if settings["source"] != "auto" and settings["source"] not in baberu.LANGUAGES:
+            raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
+        for language in profiles:
+            for profile in ocr.OCR_PROFILES[language]:
+                variants = [profile] if language == "en" else [profile, profile + "_vert"]
+                for variant in variants:
+                    if not (ASSETS / "tessdata" / f"{variant}.traineddata").is_file():
+                        raise ValueError(f"OCR-Profil fehlt: {variant}. Bitte das Setup ausführen.")
+        if not baberu.ready(ASSETS):
+            raise ValueError("Baberu fehlt. In der App Baberu einrichten oder manga_translator baberu-install ausführen.")
+        if settings.get("koharu_detector"):
+            koharu.require(ASSETS)
+        elif settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
+            raise ValueError("Comic-Textdetektor fehlt. In der App unter Einstellungen einrichten.")
+    bergamot = not (settings.get("chatgpt_model") or settings["ollama_model"])
+    if step in (None, "translate") and bergamot:
+        node = (shutil.which(settings["node"]) if settings["node"] else
+                shutil.which(tool_paths.get("node") or "node") or shutil.which("node"))
+        if not node:
+            raise ValueError("Für Bergamot fehlt Node.js. Siehe README.md.")
+        for language in {*settings.get("detected_languages", profiles), "en"}:
+            pair = "en-de" if language == "en" else f"{language}-en"
+            model = ROOT / "node_modules" / "@langle" / f"mt-{pair}" / "manifest.json"
+            if not model.is_file():
+                raise ValueError("Übersetzungsmodelle fehlen. Bitte das Setup aus der README ausführen.")
+        for name in ("runtime.js", "runtime.wasm"):
+            if not (ASSETS / "bergamot" / name).is_file():
+                raise ValueError(f"Bergamot-Datei fehlt: {name}. Bitte das Setup ausführen.")
+    if step in (None, "render"):
+        custom = render.font_directory(settings.get("font_directory"))
+        if not custom:
+            for style in ("Regular", "Bold", "Italic", "BoldItalic"):
+                if not (ASSETS / "fonts" / f"ComicNeue-{style}.ttf").is_file():
+                    raise ValueError("Comic-Neue-Schriften fehlen. Bitte das Setup ausführen.")
     return tesseract, node
 
 
@@ -151,7 +152,7 @@ def _queue_command(argv):
             status, allowed = {
                 "pause": ("paused", ("running", "queued")),
                 "resume": ("queued", ("paused", "failed")),
-                "cancel": ("cancelled", ("queued", "running", "paused", "failed")),
+                "cancel": ("cancelled", ("queued", "running", "paused", "failed", "waiting")),
             }[args.command]
             if not queue.move(args.job, status, allowed):
                 raise ValueError(f"Auftrag {args.job} ist {queue.get(args.job)['status']}.")

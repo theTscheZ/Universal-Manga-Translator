@@ -125,22 +125,31 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
             print(f"Seite {number} · OCR fehlgeschlagen: {error}", file=sys.stderr, flush=True)
 
 
-def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
-    original = load()
-    start = perf_counter()
-    transcript = []
+def _draft_page(load, analysis, context, engine, number, settings, assets):
     if settings.get("passthrough"):
-        image, regions, render_time, timing = original, [], 0.0, 0.0
-    else:
-        translations, transcript = context.translate(engine, number, analysis)
-        timing = page.seconds(start)
+        return {"translations": [], "transcript": [], "timing": 0.0, "tight": False, "learned": []}
+    started = perf_counter()
+    translations, transcript = context.translate(engine, number, analysis)
+    timing = page.seconds(started)
+    fonts = assets / "fonts"
+    custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+    tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)
+    proposals = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
+    fits_available = bool(proposals) and all(
+        ((custom / f"{name}.ttf") if custom else (fonts / f"ComicNeue-{name}.ttf")).is_file()
+        for name in ("Regular", "Bold", "Italic", "BoldItalic")
+    )
+    regions = []
+    if fits_available and isinstance(engine, ContextualTranslator):
+        original = load()
         right_to_left = settings["direction"] == "rtl"
-        fonts = assets / "fonts"
-        custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
-        tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)
-        image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                   tight=tight, custom_fonts=custom)
-    if isinstance(engine, ContextualTranslator):
+
+        def check(texts):
+            return page.typeset(original, analysis, texts, right_to_left, fonts, tight=tight,
+                                custom_fonts=custom, dry_run=True)
+
+        _, regions, _ = check(translations)
+    if isinstance(engine, ContextualTranslator) and fits_available:
         open_regions = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -168,9 +177,7 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                 print(f"Seite {number} · Überarbeitung fehlgeschlagen: {error}", file=sys.stderr)
             timing += page.seconds(start)
             if compact != translations:
-                image, regions, extra = page.typeset(original, analysis, compact, right_to_left, fonts,
-                                                      tight=tight, custom_fonts=custom)
-                render_time += extra
+                _, regions, _ = check(compact)
                 candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                                      if proposal["status"] == "offen"]
                 fitting_groups = groups - {transcript[index]["group"] for index in cramped
@@ -179,9 +186,33 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                     accepted = {"übersetzt"} if index not in unreadable else {"übersetzt", "text_passt_nicht"}
                     if candidate_regions[index]["status"] in accepted:
                         translations[index] = compact[index]
-            image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                  tight=True, custom_fonts=custom)
-            render_time += extra
+            tight = True
+            _, regions, _ = check(translations)
+    if not regions:
+        regions = []
+        for proposal, translated in zip(proposals, translations, strict=True):
+            text, foreign = page._german_text(translated)
+            plain = page.render.plain_text(text)
+            if not foreign and any(character.isalpha() for character in plain):
+                regions.append({**proposal, "status": "übersetzt", "german": plain})
+    learned = [{key: region[key] for key in ("status", "original", "german", "sound_effect") if key in region}
+               for region in regions if region["status"] == "übersetzt"]
+    return {"translations": translations, "transcript": transcript, "timing": timing,
+            "tight": tight, "learned": learned}
+
+
+def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
+    original = load()
+    transcript = draft["transcript"]
+    timing = draft["timing"]
+    if settings.get("passthrough"):
+        image, regions, render_time = original, [], 0.0
+    else:
+        fonts = assets / "fonts"
+        custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+        image, regions, render_time = page.typeset(original, analysis, draft["translations"],
+                                                   settings["direction"] == "rtl", fonts,
+                                                   tight=draft["tight"], custom_fonts=custom)
     if transcript:
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -198,6 +229,11 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
         "source": name, "output": f"pages/{path.name}",
         **({"dialogue_transcript": transcript} if transcript else {}),
     }
+
+
+def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
+    draft = _draft_page(load, analysis, context, engine, number, settings, assets)
+    return _typeset_page(load, analysis, draft, number, name, settings, path, assets)
 
 
 def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, assets):
@@ -254,7 +290,28 @@ def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, 
             print(f"Seite {number} · {error}", file=sys.stderr, flush=True)
 
 
+def _engine(settings, node, worker_script):
+    if settings.get("passthrough"):
+        return nullcontext(None)
+    if settings.get("chatgpt_model"):
+        return ChatGPT(settings["chatgpt_model"])
+    if settings["ollama_model"]:
+        if settings.get("desktop_ollama"):
+            from .models import ensure_server
+            ensure_server()
+        return nullcontext(Ollama(settings["ollama_url"], settings["ollama_model"]))
+    return Bergamot(node, worker_script)
+
+
 def process(queue, job, preflight, assets, worker_script):
+    from .staged_chapter import process_staged
+    settings = json.loads(job["settings"])
+    if "auto_steps" in settings or queue.workflow(job["id"]):
+        return process_staged(queue, job, settings, preflight, assets, worker_script)
+    return _process_legacy(queue, job, preflight, assets, worker_script)
+
+
+def _process_legacy(queue, job, preflight, assets, worker_script):
     job_id = job["id"]
     if not queue.move(job_id, "running", ("queued", "running")):
         return

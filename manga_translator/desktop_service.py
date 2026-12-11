@@ -14,12 +14,14 @@ from . import chatgpt, models
 from .exports import chapter_filename, local_metadata, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
+from .workflow import STAGES, first_stage
+from .render import plain_text
 
 
 STATUSES = {"queued": "Eingereiht", "running": "Läuft", "paused": "Pausiert",
-            "failed": "Fehlgeschlagen", "cancelled": "Abgebrochen", "completed": "Fertig",
+            "waiting": "Wartet auf Schritt", "failed": "Fehlgeschlagen", "cancelled": "Abgebrochen", "completed": "Fertig",
             "completed_with_warnings": "Fertig mit Hinweisen", "missing": "PDF fehlt"}
-PHASES = {"download": "Lade Mangaseiten", "ocr": "Texterkennung", "render": "Übersetzung und Satz",
+PHASES = {"download": "Lade Mangaseiten", "ocr": "Texterkennung", "translate": "Übersetzung", "render": "Text ersetzen",
           "import": "Lese Original", "copy": "Übernehme Original",
           "export": "PDF-Export"}
 FINISHED = {"completed", "completed_with_warnings"}
@@ -74,7 +76,8 @@ class DesktopService:
     def settings(self):
         defaults = {"library": str(Path.home() / "Manga Translator"), "model": "",
                     "keep_german": True, "preferred_language": "en", "keep_pages": False, "comic_detector": False,
-                    "chatgpt_model": chatgpt.DEFAULT_MODEL, "koharu_detector": False}
+                    "chatgpt_model": chatgpt.DEFAULT_MODEL, "koharu_detector": False,
+                    "auto_steps": list(STAGES)}
         if self.settings_path.is_file():
             defaults.update(json.loads(self.settings_path.read_text(encoding="utf-8")))
         return defaults
@@ -84,6 +87,8 @@ class DesktopService:
         data = {**data, "library": str(Path(data["library"]).expanduser().resolve()),
                 "model": model if model == chatgpt.LABEL else models.validate_model(model),
                 "chatgpt_model": data.get("chatgpt_model", "").strip() or chatgpt.DEFAULT_MODEL}
+        enabled = data.get("auto_steps", STAGES)
+        data["auto_steps"] = [step for step in STAGES if step in enabled]
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.settings_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -92,8 +97,42 @@ class DesktopService:
 
     def jobs(self):
         with Queue(self.queue) as queue:
-            return [dict(row, status=effective_status(row), options=json.loads(row["settings"]), activity=queue.activity(row["id"]),
-                         progress=queue.progress(row["id"])) for row in queue.list()]
+            jobs = []
+            for row in queue.list():
+                options = json.loads(row["settings"])
+                jobs.append(dict(row, status=effective_status(row), options=options,
+                                 next_stage=row["stage"] or first_stage(options),
+                                 activity=queue.activity(row["id"]), progress=queue.progress(row["id"])))
+            return jobs
+
+    def schedule_stage(self, identifiers, action):
+        with Queue(self.queue) as queue:
+            return queue.schedule_stage(identifiers, action)
+
+    def chapter_text(self, identifier):
+        with Queue(self.queue) as queue:
+            drafts = queue.drafts(identifier)
+            pages = []
+            for item in queue.pages(identifier):
+                if not item["analysis"]:
+                    continue
+                number = item["number"]
+                draft = drafts.get(number, {})
+                analysis = json.loads(item["analysis"])
+                final = json.loads(item["result"])["regions"] if item["result"] else []
+                translations = iter(draft.get("translations", []))
+                lines = []
+                for index, region in enumerate(analysis["regions"]):
+                    german = next(translations, "") if region.get("status") == "offen" else ""
+                    original = region.get("original")
+                    if not original:
+                        continue
+                    if not german and index < len(final):
+                        german = final[index].get("german", "")
+                    lines.append((original, plain_text(german)))
+                if lines:
+                    pages.append((item["name"], lines))
+            return pages
 
     def archive_history(self, identifiers, archive):
         with Queue(self.queue) as queue:
@@ -104,6 +143,7 @@ class DesktopService:
         cloud = model == chatgpt.LABEL
         local = None if cloud else model
         return job_settings(translate_sfx=sfx, keep_pages=settings.get("keep_pages", False),
+                            auto_steps=settings.get("auto_steps", list(STAGES)),
                             comic_detector=settings.get("comic_detector", False),
                             koharu_detector=settings.get("koharu_detector", False),
                             ollama_model=local, desktop_ollama=bool(local),
@@ -160,7 +200,7 @@ class DesktopService:
             output = self._output_path(library / name, self._reserved(queue.list()))
             return queue.add(path, output, settings)
 
-    def add_online(self, manga, chapters, sfx, retranslate=False):
+    def add_online(self, manga, chapters, sfx, retranslate=False, download_only=False):
         preferences = self.settings()
         options = self._options(preferences, sfx)
         library = Path(preferences["library"])
@@ -195,7 +235,9 @@ class DesktopService:
                                         "chapter": chapter.label, "chapter_id": chapter.id, "chapter_number": chapter.number,
                                         "volume": chapter.volume, "chapter_title": chapter.title,
                                         "language": chapter.language, "cover": manga.cover}}
-                ids.append(queue.add(f"https://mangadex.org/chapter/{chapter.id}", output, settings))
+                identifier = queue.add(f"https://mangadex.org/chapter/{chapter.id}", output, settings,
+                                       stage_mode="manual" if download_only else None)
+                ids.append(identifier)
                 reserved.add(str(output))
                 known.setdefault(chapter.id, set()).add("queued")
         return ids, skipped

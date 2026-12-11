@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from .context import preserved_names
 from .exports import published_pdf
+from .workflow import STAGES, first_stage
 
 
 
@@ -78,6 +79,17 @@ class Queue:
                 fingerprint TEXT,
                 error TEXT
             );
+            CREATE TABLE IF NOT EXISTS workflow (
+                job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+                stage TEXT NOT NULL,
+                mode TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS translated_pages (
+                job INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                number INTEGER NOT NULL,
+                draft TEXT NOT NULL,
+                PRIMARY KEY (job, number)
+            );
             CREATE TABLE IF NOT EXISTS job_runs (
                 job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
                 started_ns INTEGER NOT NULL
@@ -131,7 +143,7 @@ class Queue:
     def __exit__(self, *_):
         self.db.close()
 
-    def add(self, source, output, settings, reuse=False):
+    def add(self, source, output, settings, reuse=False, stage_mode=None):
         data = encode(settings)
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -162,6 +174,9 @@ class Queue:
                 "INSERT INTO jobs(token, source, output, settings) VALUES(?, ?, ?, ?)",
                 (uuid4().hex, str(source), str(output), data),
             )
+            if stage_mode:
+                self.db.execute("INSERT INTO workflow VALUES (?, ?, ?)",
+                                (cursor.lastrowid, first_stage(settings), stage_mode))
         return cursor.lastrowid
 
     def get(self, job):
@@ -172,9 +187,64 @@ class Queue:
 
     def list(self):
         return self.db.execute("""
-            SELECT jobs.*, archived_history.job IS NOT NULL AS archived
-            FROM jobs LEFT JOIN archived_history ON archived_history.job=jobs.id ORDER BY jobs.id
+            SELECT jobs.*, archived_history.job IS NOT NULL AS archived, workflow.stage, workflow.mode
+            FROM jobs LEFT JOIN archived_history ON archived_history.job=jobs.id
+            LEFT JOIN workflow ON workflow.job=jobs.id ORDER BY jobs.id
         """).fetchall()
+
+    def workflow(self, job):
+        return self.db.execute("SELECT stage, mode FROM workflow WHERE job=?", (job,)).fetchone()
+
+    def schedule_stage(self, identifiers, action):
+        """Schedule one chosen stage, each chapter's next stage, or the full remaining workflow."""
+        if action not in (*STAGES, "next", "continue", "full"):
+            raise ValueError("Unbekannter Verarbeitungsschritt.")
+        accepted, skipped = [], []
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            for identifier in dict.fromkeys(identifiers):
+                job = self.get(identifier)
+                if job["status"] not in {"waiting", "queued", "paused", "failed"}:
+                    skipped.append(identifier)
+                    continue
+                settings = json.loads(job["settings"])
+                plan = self.workflow(identifier)
+                stage = plan["stage"] if plan else first_stage(settings)
+                if action not in ("next", "continue", "full", stage):
+                    skipped.append(identifier)
+                    continue
+                mode = action if action in {"full", "continue"} else "manual"
+                self.db.execute("""INSERT INTO workflow VALUES (?, ?, ?)
+                    ON CONFLICT(job) DO UPDATE SET mode=excluded.mode""", (identifier, stage, mode))
+                self.db.execute("UPDATE jobs SET status='queued', error=NULL WHERE id=?", (identifier,))
+                self.db.execute("DELETE FROM archived_history WHERE job=?", (identifier,))
+                accepted.append(identifier)
+        return accepted, skipped
+
+    def advance_stage(self, identifier, mode, new_stage, waiting):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.get(identifier)["status"] != "running":
+                return False
+            self.db.execute("""INSERT INTO workflow VALUES (?, ?, ?)
+                ON CONFLICT(job) DO UPDATE SET stage=excluded.stage, mode=excluded.mode""",
+                            (identifier, new_stage, mode))
+            if waiting:
+                self.db.execute("UPDATE jobs SET status='waiting' WHERE id=?", (identifier,))
+            return True
+
+    def drafts(self, job):
+        return {row["number"]: json.loads(row["draft"]) for row in self.db.execute(
+            "SELECT number, draft FROM translated_pages WHERE job=?", (job,))}
+
+    def store_draft(self, job, number, draft):
+        with self.db:
+            self.db.execute("""INSERT INTO translated_pages VALUES (?, ?, ?)
+                ON CONFLICT(job, number) DO UPDATE SET draft=excluded.draft""", (job, number, encode(draft)))
+            self.db.execute("UPDATE pages SET error=NULL WHERE job=? AND number=?", (job, number))
+
+    def archived(self, job):
+        return self.db.execute("SELECT 1 FROM archived_history WHERE job=?", (job,)).fetchone() is not None
 
     def archive_history(self, identifiers, archive):
         """Hide or restore finished history without touching work files or series memory."""
@@ -182,7 +252,7 @@ class Queue:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             rows = [self.get(identifier) for identifier in identifiers]
-            if archive and any(row["status"] in {"queued", "running", "paused"} for row in rows):
+            if archive and any(row["status"] in {"queued", "running", "paused", "waiting"} for row in rows):
                 raise ValueError("Aktive oder pausierte Aufträge können nicht ausgeblendet werden.")
             query = ("INSERT OR IGNORE INTO archived_history VALUES (?)" if archive else
                      "DELETE FROM archived_history WHERE job=?")
@@ -238,7 +308,7 @@ class Queue:
         target, allowed = {
             "pause": ("paused", ("running", "queued")),
             "resume": ("queued", ("paused", "failed")),
-            "cancel": ("cancelled", ("queued", "running", "paused", "failed")),
+            "cancel": ("cancelled", ("queued", "running", "paused", "failed", "waiting")),
         }[action]
         placeholders = ",".join("?" for _ in allowed)
         with self.db:
@@ -249,8 +319,9 @@ class Queue:
                     NOT EXISTS (SELECT 1 FROM archived_history WHERE job=jobs.id)"""
             args = allowed
             if job is not None:
-                query += " AND jobs.id=?"
-                args += (job,)
+                chosen = (job,) if isinstance(job, int) else tuple(job)
+                query += " AND jobs.id IN (" + ",".join("?" for _ in chosen) + ")"
+                args += chosen
             elif action == "resume":
                 query += (" ORDER BY COALESCE(job_runs.started_ns, activity.since * 1000000000) DESC,"
                           " jobs.id DESC LIMIT 1")

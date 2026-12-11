@@ -1,0 +1,228 @@
+"""Resumable download, OCR, translation, typesetting and export."""
+
+import json
+import shutil
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+from time import perf_counter
+
+from . import formats, ocr_language, page
+from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_pages, _report,
+                      _retry, _typeset_page, _write_json, work_directory)
+from .context import ChapterContext
+from .exports import chapter_filename, published_pdf
+from .providers import PROVIDERS
+from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage
+
+
+def original_location(job, settings):
+    if not settings.get("remote"):
+        return Path(job["source"])
+    exported = Path(job["output"]) / "Originalseiten"
+    if exported.is_dir():
+        return exported
+    work = work_directory(job)
+    current = work / "result" / "Originalseiten"
+    return current if current.is_dir() else work / "original"
+
+
+def _download(queue, job, settings, source, stage_directory):
+    remote = settings["remote"]
+    provider = PROVIDERS.get(remote["provider"])
+    if not provider:
+        raise ValueError("Unbekannter Manga-Anbieter.")
+    identifier = job["id"]
+    queue.update_activity(identifier, "download", 0, 0)
+    try:
+        finished = provider().download(remote["chapter"], source,
+                                       lambda n, total, name: queue.update_activity(
+                                           identifier, "download", n, total, name),
+                                       lambda: _active(queue, identifier))
+    except (KeyError, TypeError) as error:
+        raise RuntimeError("Der Anbieter lieferte eine ungültige Seitenliste.") from error
+    if finished and _active(queue, identifier):
+        # Keep the originals in the final chapter folder after publication.
+        destination = stage_directory / "Originalseiten"
+        if source != destination:
+            source.rename(destination)
+        return True
+    return False
+
+
+def _analyses(queue, identifier, settings, assets):
+    analyses = {}
+    plausibility = ocr_language.Plausibility()
+    for item in queue.pages(identifier):
+        if not item["analysis"]:
+            raise ValueError("Die Texterkennung fehlt. Führe zuerst die Texterkennung aus.")
+        analysis = json.loads(item["analysis"])
+        if not settings.get("passthrough") and analysis.get("reader") != "baberu" and not item["result"]:
+            raise ValueError("Die gespeicherte Texterkennung ist veraltet.")
+        if any(record.get("ocr_review_required") for record in analysis["regions"]):
+            if not _active(queue, identifier):
+                return analyses
+            page.finish_ocr_review(analysis, plausibility)
+            queue.store_analysis(identifier, item["number"], analysis)
+        analyses[item["number"]] = analysis
+    return analyses
+
+
+def _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory):
+    analyses = _analyses(queue, identifier, settings, assets)
+    if not _active(queue, identifier):
+        return
+    drafts = queue.drafts(identifier)
+    items = queue.pages(identifier)
+    def rendered(item):
+        return item["result"] and (page_directory / f"{item['number']:04d}.png").is_file()
+    def saved(item):
+        return item["number"] in drafts or rendered(item)
+    done = sum(bool(saved(item)) for item in items)
+    queue.update_activity(identifier, "translate", done, len(items))
+    if done == len(items):
+        return
+    needs_model = any(not saved(item) and any(region["status"] == "offen"
+                      for region in analyses[item["number"]]["regions"]) for item in items)
+    node = preflight(dict(settings, detected_languages={a["language"] for a in analyses.values()}),
+                     "translate")[1] if needs_model else None
+    engine = _engine(settings, node, worker_script) if needs_model else nullcontext(None)
+    series, chapter = settings["series"], settings["chapter"]
+    context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
+    with engine as translator:
+        for item, (_, load) in zip(items, descriptors, strict=True):
+            if not _active(queue, identifier):
+                return
+            number = item["number"]
+            analysis = analyses[number]
+            if rendered(item):
+                context.learn(json.loads(item["result"]))
+                continue
+            draft = drafts.get(number)
+            if draft is None:
+                draft = _retry(lambda: _draft_page(load, analysis, context, translator, number, settings, assets),
+                               getattr(translator, "reset", None))
+                queue.store_draft(identifier, number, draft)
+                done += 1
+                queue.update_activity(identifier, "translate", done, len(items), item["name"])
+            context.learn({"language": analysis["language"], "regions": draft["learned"]})
+
+
+def _render(queue, identifier, descriptors, settings, assets, page_directory):
+    items = queue.pages(identifier)
+    drafts = queue.drafts(identifier)
+    done = sum(bool(item["result"] and (page_directory / f"{item['number']:04d}.png").is_file()) for item in items)
+    queue.update_activity(identifier, "render", done, len(items))
+    for item, (_, load) in zip(items, descriptors, strict=True):
+        if not _active(queue, identifier):
+            return
+        number = item["number"]
+        path = page_directory / f"{number:04d}.png"
+        if item["result"] and path.is_file():
+            continue
+        if settings.get("passthrough"):
+            analysis = {"language": "de", "regions": [], "seconds": {"detection": 0.0, "ocr": 0.0}}
+            draft = {"translations": [], "transcript": [], "timing": 0.0, "tight": False}
+        else:
+            if not item["analysis"] or number not in drafts:
+                raise ValueError("Gespeicherte Übersetzung fehlt. Führe zuerst Übersetzen aus.")
+            analysis, draft = json.loads(item["analysis"]), drafts[number]
+        result = _retry(lambda: _typeset_page(load, analysis, draft, number, item["name"], settings, path, assets))
+        queue.store_result(identifier, number, result)
+        done += 1
+        queue.update_activity(identifier, "render", done, len(items), item["name"])
+
+
+def _export(queue, job, settings, started, page_directory, work, stage_directory, output):
+    identifier = job["id"]
+    report = _report(queue, job, settings, page.seconds(started))
+    _write_json(work / "report.json", report)
+    if not report["pages"] or report["failed_pages"]:
+        raise ValueError("Gerenderte Seiten fehlen. Der PDF-Export wurde nicht veröffentlicht.")
+    paths = [page_directory / Path(item["output"]).name for item in report["pages"]]
+    if not all(path.is_file() for path in paths):
+        raise ValueError("Ein oder mehrere gerenderte Seitenbilder fehlen.")
+    queue.update_activity(identifier, "export", 0, 1)
+    start = perf_counter()
+    pdf = chapter_filename(settings, job["source"])
+    formats.write_pdf(paths, stage_directory / pdf)
+    keep_pages = settings.get("keep_pages", True)
+    if not keep_pages:
+        for item in report["pages"]:
+            item.pop("output", None)
+    report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
+                  elapsed_seconds=page.seconds(started))
+    _write_json(stage_directory / "report.json", report)
+    if queue.publish(identifier, stage_directory, output, report, settings):
+        shutil.rmtree(work, ignore_errors=True)
+        print(f"PDF: {output / pdf}", flush=True)
+
+
+def process_staged(queue, job, settings, preflight, assets, worker_script):
+    identifier = job["id"]
+    if not queue.move(identifier, "running", ("queued", "running")):
+        return
+    output = Path(job["output"])
+    work = work_directory(job)
+    directory = work / "result"
+    page_directory = (directory if settings.get("keep_pages", True) else work) / "pages"
+    started = perf_counter()
+    step = None
+    try:
+        if output.exists():
+            if published_pdf(output) and (output / "report.json").is_file():
+                report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+                if report.get("job_token") == job["token"] and queue.publish(identifier, None, output, report, settings):
+                    shutil.rmtree(work, ignore_errors=True)
+                    return
+            raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
+        plan = queue.workflow(identifier)
+        step, mode = (plan["stage"], plan["mode"]) if plan else (first_stage(settings), "auto")
+        automatic = settings.get("auto_steps", STAGES)
+        while _active(queue, identifier):
+            if mode == "auto" and step not in automatic:
+                queue.advance_stage(identifier, mode, step, True)
+                return
+            directory.mkdir(parents=True, exist_ok=True)
+            source = original_location(job, settings)
+            if step == "download":
+                if not _download(queue, job, settings, source, directory):
+                    return
+            elif step == "export":
+                return _export(queue, job, settings, started, page_directory, work, directory, output)
+            else:
+                fingerprint = formats.fingerprint(source)
+                with formats.chapter_pages(source) as descriptors:
+                    if not descriptors:
+                        raise ValueError("Keine lesbaren Bildseiten gefunden.")
+                    queue.prepare(identifier, fingerprint, [name for name, _ in descriptors])
+                    if step == "ocr":
+                        tesseract, _ = preflight(settings, "ocr")
+                        _recognize_pages(queue, identifier, descriptors, settings, tesseract, assets, page_directory)
+                        missing = [row for row in queue.pages(identifier) if not row["analysis"] or
+                                   (row["error"] and row["error"].startswith("OCR:"))]
+                        if missing and _active(queue, identifier):
+                            raise ValueError(f"{len(missing)} Seite(n) konnten nicht gelesen werden: "
+                                             f"{missing[0]['name']} · {missing[0]['error'] or 'Texterkennung fehlt'}")
+                    elif step == "translate":
+                        _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory)
+                    elif step == "render":
+                        if not settings.get("passthrough"):
+                            preflight(settings, "render")
+                        page_directory.mkdir(parents=True, exist_ok=True)
+                        _render(queue, identifier, descriptors, settings, assets, page_directory)
+                if _active(queue, identifier) and formats.fingerprint(source) != fingerprint:
+                    raise ValueError("Die Eingabe wurde während der Verarbeitung geändert.")
+            upcoming = next_stage(settings, step)
+            waiting = mode == "manual" or (mode in {"auto", "continue"} and upcoming not in automatic)
+            mode = "auto" if mode in {"manual", "continue"} else mode
+            if not queue.advance_stage(identifier, mode, upcoming, waiting) or waiting:
+                return
+            step = upcoming
+    except KeyboardInterrupt:
+        queue.move(identifier, "paused", ("running",))
+        raise
+    except PROCESS_ERRORS as error:
+        queue.move(identifier, "failed", ("running",), f"{STAGE_LABELS.get(step, 'Auftrag')}: {error}")
+        print(f"Auftrag {identifier} · {error}", file=sys.stderr, flush=True)
+        raise

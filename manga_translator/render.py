@@ -213,7 +213,7 @@ def _nearby_letters(raw, ink, interior, glyph_size, vertical):
     return out
 
 
-def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None):
+def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *, dry_run=False):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
@@ -272,21 +272,23 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     if not len(background):
         return "kein_sicherer_hintergrund", style, None
 
-    cleaned = source.copy()
     lo, hi = np.quantile(background, [0.1, 0.9], axis=0)
     if region.detected_text and np.max(hi - lo) > 10:
         return "kein_sicherer_hintergrund", style, None
-    if np.max(hi - lo) <= 8 or region.detected_text:
+    flat = np.max(hi - lo) <= 8 or region.detected_text
+    method = ("flach" if flat else "telea") + ("+enger_satz" if tighter else "")
+    if dry_run:
+        return "übersetzt", style, method
+    cleaned = source.copy()
+    if flat:
         cleaned[erase] = np.median(background, axis=0)
-        method = "flach"
     else:
         reconstruction = cv2.inpaint(source.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_TELEA)
         cleaned[erase] = reconstruction[erase]
-        method = "telea"
 
     dark_core = ink & (grayscale <= np.quantile(grayscale[ink], 0.30))
     color = tuple(int(channel) for channel in np.median(source[dark_core], axis=0))
     rendered = Image.fromarray(cleaned)
     _draw_lines(ImageDraw.Draw(rendered), layout, color)
     source[:] = np.asarray(rendered)
-    return "übersetzt", style, method + ("+enger_satz" if tighter else "")
+    return "übersetzt", style, method

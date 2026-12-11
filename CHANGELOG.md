@@ -1,5 +1,7 @@
 # Changelog
 
+- Kapiteldownload, OCR, Übersetzung, Textersatz und PDF-Export separat oder automatisch starten. OCR und Übersetzungen bleiben beim Zwischenstopp gespeichert.
+
 - Windows-Setup installiert eine fehlende Codex CLI für die optionale ChatGPT-Anmeldung; vorhandene Installationen bleiben unverändert.
 
 - Verlauf mit Suche, reversiblem Bereinigen und Wiederherstellen; die Bibliothek und ihre Dateien bleiben erhalten.
