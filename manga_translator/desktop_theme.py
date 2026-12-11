@@ -135,9 +135,10 @@ class DesktopTheme:
         font = UI_FONT
         if os.name == "nt" and "Segoe UI Variable Text" in tkfont.families(root):
             font = "Segoe UI Variable Text"
-        for alias, size in (("TkDefaultFont", 10), ("TkTextFont", 10), ("TkMenuFont", 10),
-                            ("TkHeadingFont", 10), ("TkCaptionFont", 10)):
-            tkfont.nametofont(alias, root=root).configure(family=font, size=size)
+        for alias in ("TkDefaultFont", "TkTextFont", "TkHeadingFont", "TkCaptionFont"):
+            tkfont.nametofont(alias, root=root).configure(family=font, size=10)
+        if os.name != "nt":
+            tkfont.nametofont("TkMenuFont", root=root).configure(family=font, size=10)
         theme.configure(".", font=(font, 10), background=BG, foreground=TEXT, troughcolor=BG,
                         bordercolor=EDGE, lightcolor=EDGE, darkcolor=EDGE, focuscolor=FOCUS)
         theme.configure("Panel.TFrame", background=PANEL)
@@ -241,10 +242,14 @@ class DesktopTheme:
                         lightcolor=ACCENT, darkcolor=ACCENT)
         for pattern, color in (
                 ("*TCombobox*Listbox.background", FIELD), ("*TCombobox*Listbox.foreground", TEXT),
-                ("*TCombobox*Listbox.selectBackground", ACTIVE), ("*TCombobox*Listbox.selectForeground", TEXT),
-                ("*Menu.background", PANEL), ("*Menu.foreground", TEXT), ("*Menu.activeBackground", ACTIVE),
-                ("*Menu.activeForeground", TEXT), ("*Menu.disabledForeground", DISABLED_TEXT)):
+                ("*TCombobox*Listbox.selectBackground", ACTIVE), ("*TCombobox*Listbox.selectForeground", TEXT)):
             root.option_add(pattern, color)
+        # Native Windows menus should not be owner-styled by the app theme.
+        if os.name != "nt":
+            for pattern, color in (
+                    ("*Menu.background", PANEL), ("*Menu.foreground", TEXT), ("*Menu.activeBackground", ACTIVE),
+                    ("*Menu.activeForeground", TEXT), ("*Menu.disabledForeground", DISABLED_TEXT)):
+                root.option_add(pattern, color)
 
 
 def apply_theme(root):

@@ -1,5 +1,8 @@
 # Changelog
 
+- Kontextmenüs werden vor dem Öffnen vollständig aufgebaut; Windows zeichnet sie mit seinem Systemstil.
+- Entf entfernt markierte Aufträge aus der Warteschlange, ohne Dateien zu löschen. Die Einträge sind im Verlauf wiederherstellbar.
+
 - UI-Aufbau beschleunigt: nur die sichtbare Ansicht zeichnet, gerundete Elemente verwenden schnellere Flächen, und der Seitenvergleich zeigt Original und Deutsch gemeinsam.
 
 - Einheitliches Desktop-Design mit gerundeten Bedienelementen, neu gegliederten Ansichten, übersichtlichem Modellstatus und fest erreichbarem Speichern in den Einstellungen.

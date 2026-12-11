@@ -211,7 +211,7 @@ class Queue:
             self.db.execute("BEGIN IMMEDIATE")
             for identifier in dict.fromkeys(identifiers):
                 job = self.get(identifier)
-                if job["status"] not in {"waiting", "queued", "paused", "failed"}:
+                if self.archived(identifier) or job["status"] not in {"waiting", "queued", "paused", "failed"}:
                     skipped.append(identifier)
                     continue
                 settings = json.loads(job["settings"])
@@ -287,6 +287,27 @@ class Queue:
             query = ("INSERT OR IGNORE INTO archived_history VALUES (?)" if archive else
                      "DELETE FROM archived_history WHERE job=?")
             self.db.executemany(query, ((identifier,) for identifier in identifiers))
+
+    def remove_from_queue(self, identifiers, *, pause_active=False):
+        """Hide selected jobs without deleting files or checkpoints; confirm active work first."""
+        chosen = tuple(dict.fromkeys(identifiers))
+        if not chosen:
+            return [], []
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rows = [self.get(identifier) for identifier in chosen if not self.archived(identifier)]
+            active = [row["id"] for row in rows if row["status"] in {"running", "queued"}]
+            if active and not pause_active:
+                return [], active
+            if active:
+                # The worker exits between checkpoints as it does on Pause/Cancel.
+                # When restored, a paused chapter can be resumed on purpose.
+                self.db.executemany("UPDATE jobs SET status='paused' WHERE id=?",
+                                    ((identifier,) for identifier in active))
+            removed = [row["id"] for row in rows]
+            self.db.executemany("INSERT INTO archived_history VALUES (?)",
+                                ((identifier,) for identifier in removed))
+            return removed, []
 
     def progress(self, job):
         return self.db.execute("""

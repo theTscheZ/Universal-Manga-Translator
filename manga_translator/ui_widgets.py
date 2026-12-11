@@ -13,6 +13,36 @@ def _contains(parent, widget):
     return False
 
 
+def popup_menu(parent):
+    """Use system menu paint on Windows, including its font and accessibility colors."""
+    return tk.Menu(parent, tearoff=False)
+
+
+def post_popup(menu, x, y):
+    """Let Tk own the popup grab until dismissal; dispose of a one-use menu."""
+    queued = False
+
+    def dispose():
+        if menu.winfo_exists():
+            menu.destroy()
+
+    def queue_dispose(_event=None):
+        nonlocal queued
+        if not queued:
+            queued = True
+            menu.master.after_idle(dispose)
+
+    menu.bind("<Unmap>", queue_dispose, add="+")
+    try:
+        menu.tk_popup(x, y)
+    except tk.TclError:
+        dispose()
+        raise
+    if not menu.winfo_ismapped():
+        # On Windows the native popup may already be dismissed on return.
+        queue_dispose()
+
+
 class AutoScrollbar(ttk.Scrollbar):
     """Keep scrollbar space only while the widget can actually scroll."""
 
@@ -178,12 +208,11 @@ class SelectableLabel(tk.Text):
                 self.configure(height=height)
 
     def _copy_menu(self, event):
-        menu = tk.Menu(self, tearoff=False)
+        menu = popup_menu(self)
         menu.add_command(label="Markierung kopieren", command=lambda: self.event_generate("<<Copy>>"),
                          state="normal" if self.tag_ranges("sel") else "disabled")
         menu.add_command(label="Ganzen Text kopieren", command=lambda: _copy(self, self._text))
-        menu.bind("<Unmap>", lambda _: menu.after_idle(menu.destroy), add="+")
-        menu.tk_popup(event.x_root, event.y_root)
+        post_popup(menu, event.x_root, event.y_root)
         return "break"
 
 
@@ -249,13 +278,12 @@ def copyable_tree(tree):
         if not row or not column or column == "#0":
             return
         text = str(tree.set(row, column))
-        menu = tk.Menu(tree, tearoff=False)
+        menu = popup_menu(tree)
         menu.add_command(label="Zelltext markieren …", command=lambda: display(text))
         menu.add_command(label="Zelle kopieren", command=lambda: _copy(tree, text))
         menu.add_command(label="Ausgewählte Zeilen kopieren", command=lambda: _copy(tree, rows()),
                          state="normal" if tree.selection() else "disabled")
-        menu.bind("<Unmap>", lambda _: menu.after_idle(menu.destroy), add="+")
-        menu.tk_popup(event.x_root, event.y_root)
+        post_popup(menu, event.x_root, event.y_root)
         return "break"
 
     tree.bind("<Button-3>", menu_for_cell, add="+")

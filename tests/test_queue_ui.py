@@ -106,23 +106,18 @@ class QueuePresentationTests(TestCase):
 
 
 class QueueMenuTests(TestCase):
-    def test_periodic_detail_update_does_not_reconfigure_a_posted_menu(self):
+    def test_periodic_detail_update_does_not_rebuild_a_posted_menu(self):
         app = QueuePresentationTests.app([job(1, "waiting", scope=[8])], ("1",))
         del app._queue_detail
         for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_details", "bar",
                     "queue_gpu", "queue_gpu_label", "queue_progress", "queue_count", "queue_rail", "queue_compare",
-                    "queue_pages_entry", "queue_replay_button", "queue_pages", "queue_menu", "queue_steps_menu"):
+                    "queue_pages_entry", "queue_replay_button", "queue_pages"):
             setattr(app, key, Mock())
         app._queue_page_job = None
-        app._queue_cancel_menu_index = 9
-        for _ in range(3):
-            app._queue_detail()
-        app.queue_menu.entryconfigure.assert_not_called()
-        app.queue_steps_menu.entryconfigure.assert_not_called()
-        app._prepare_queue_menu()
-        app.queue_menu.entryconfigure.assert_any_call("Einzelschritte", state="normal")
-        app.queue_steps_menu.entryconfigure.assert_any_call("Übersetzen", state="normal")
-        app.queue_steps_menu.entryconfigure.assert_any_call("Texterkennung", state="disabled")
+        with patch.object(app, "_build_queue_menu") as build:
+            for _ in range(3):
+                app._queue_detail()
+            build.assert_not_called()
 
     def test_unchanged_control_does_not_redraw(self):
         widget = Mock()
@@ -261,32 +256,65 @@ class DesktopQueueGestureTests(TestCase):
             tree = app.queue_tree
             for key in map(str, (title1, title2)):
                 self.assertTrue(tree.exists(key))
-            with patch.object(app.queue_menu, "tk_popup",
-                              side_effect=lambda *args: app._prepare_queue_menu()) as popup:
+            with patch("manga_translator.desktop.post_popup") as popup:
                 _, y, _, _ = tree.bbox(str(title2))
                 tree.event_generate("<ButtonPress-3>", x=40, y=y + 10)
                 root.update()
                 popup.assert_called_once()
+            single = popup.call_args.args[0]
             self.assertEqual(tree.selection(), (str(title2),))
-            self.assertEqual(app.queue_menu.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
-            self.assertEqual(app.queue_menu.entrycget("Pausieren", "state"), "normal")
-            self.assertEqual(app.queue_menu.entrycget("Fortsetzen", "state"), "disabled")
+            self.assertEqual(single.cget("postcommand"), "")
+            self.assertEqual(single.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
+            self.assertEqual(single.entrycget("Pausieren", "state"), "normal")
+            self.assertEqual(single.entrycget("Fortsetzen", "state"), "disabled")
+            self.assertEqual(single.entrycget("Aus Warteschlange entfernen", "accelerator"), "Entf")
+            self.assertEqual(single.entrycget("Aus Warteschlange entfernen", "state"), "normal")
             with patch.object(service, "change", return_value=[title2]) as changed:
-                app.queue_menu.invoke("Pausieren")
+                single.invoke("Pausieren")
                 changed.assert_called_once_with(title2, "pause")
             tree.selection_set(str(title1), str(title2))
-            app._prepare_queue_menu()
+            group = app._build_queue_menu()
+            self.assertIsNot(single, group)
+            self.assertEqual(group.entrycget("Seiten nebeneinander prüfen", "state"), "disabled")
+            self.assertEqual(single.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
             with patch.object(service, "change", return_value=[title1, title2]) as changed:
-                app.queue_menu.invoke("Pausieren")
+                group.invoke("Pausieren")
                 changed.assert_called_once_with(tuple(map(int, tree.selection())), "pause")
             app.queue_card.event_generate("<ButtonPress-1>", x=1, y=1)
             root.update()
             self.assertEqual(tree.selection(), ())
             with patch.object(service, "change") as changed:
-                app.queue_menu.invoke("Pausieren")
+                group.invoke("Pausieren")
                 changed.assert_not_called()
             self.assertIn("Auswahl hat sich geändert", app.status.get())
+            empty = app._build_queue_menu()
+            self.assertEqual(empty.entrycget("Aus Warteschlange entfernen", "state"), "disabled")
             self.assertEqual([row["status"] for row in service.jobs()], ["queued", "queued"])
             # Cancel idle work without deleting callbacks owned by child widgets.
             for callback in root.tk.call("after", "info"):
                 root.tk.call("after", "cancel", callback)
+
+    def test_popup_can_close_and_reopen_without_kept_native_menu(self):
+        import tkinter as tk
+        from manga_translator.ui_widgets import popup_menu, post_popup
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        if root.tk.call("tk", "windowingsystem") != "x11":
+            self.skipTest("Test drives the X11 menu without real pointer input")
+        root.geometry("480x360+20+20")
+        root.update()
+        for attempt in range(3):
+            menu = popup_menu(root)
+            menu.add_command(label=f"Kapitel {attempt + 1}")
+            post_popup(menu, 55, 55)
+            root.update()
+            self.assertTrue(menu.winfo_ismapped())
+            self.assertIs(root.grab_current(), menu)
+            root.tk.call("tk::MenuUnpost", menu._w)
+            root.update()
+            self.assertFalse(menu.winfo_exists())
+            self.assertIsNone(root.grab_current())

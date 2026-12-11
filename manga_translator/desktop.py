@@ -28,7 +28,8 @@ from .staged_chapter import original_location
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
-from .ui_widgets import AutoScrollbar, Scrollable, SelectableLabel, copyable_tree, show_message
+from .ui_widgets import (AutoScrollbar, Scrollable, SelectableLabel, copyable_tree,
+                         popup_menu, post_popup, show_message)
 
 
 
@@ -794,6 +795,7 @@ class Desktop:
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
         self.queue_tree.bind("<Escape>", lambda _: self._clear_queue_selection())
+        self.queue_tree.bind("<Delete>", self._remove_selected_queue_jobs)
         self.queue_tree.bind("<Configure>", lambda _: self.root.after_idle(self._queue_refresh_thumbnails), add="+")
         self._queue_gesture = QueueSelection(self.queue_tree, self._open_compare,
                                              self._show_queue_context, self._clear_queue_selection)
@@ -850,9 +852,8 @@ class Desktop:
         self.queue_pages_entry.bind("<Return>", lambda _: self.queue_replay_button.invoke())
         SelectableLabel(self.queue_card, text="z. B. 7-9 oder 8-. Leer: alle Seiten.",
                         style="PanelMuted.TLabel").pack(anchor="w", pady=(5, 0))
-        self.queue_details = ttk.Menubutton(self.queue_card, text="Weitere Aktionen")
+        self.queue_details = ttk.Button(self.queue_card, text="Weitere Aktionen  ▾", command=self._open_queue_actions)
         self.queue_details.pack(anchor="w", pady=(9, 0))
-        self._queue_menu()
         canvas = self.tabs["Warteschlange"].canvas
         canvas.bind("<Configure>", self._layout_queue, add="+")
         self._layout_queue()
@@ -889,54 +890,68 @@ class Desktop:
         self._refresh_queue_rows()
         self._queue_detail()
 
-    def _queue_menu(self):
-        # Updating a posted native Windows menu tears down its hover/selection.
-        colors = dict(tearoff=False, background=PANEL, foreground=TEXT,
-                      activebackground=ACTIVE, activeforeground=TEXT, disabledforeground=MUTED,
-                      borderwidth=0, activeborderwidth=0, font=(UI_FONT, 10))
-        self.queue_menu = tk.Menu(self.queue_details, postcommand=self._prepare_queue_menu, **colors)
-        self.queue_details.configure(menu=self.queue_menu)
-        self.queue_menu.add_command(label="Weiter: Nächster Schritt", command=self._queue_command(self._activate_queue_primary))
-        self.queue_menu.add_command(label="Seiten nebeneinander prüfen", command=self._queue_command(self._open_compare))
-        self.queue_menu.add_command(label="Schritt wiederholen …",
-                                    command=self._queue_command(
-                                        lambda: self._open_replay(pages_spec=self.queue_pages.get())))
-        self.queue_menu.add_separator()
-        self.queue_steps_menu = tk.Menu(self.queue_menu, **colors)
-        self.queue_menu.add_cascade(label="Einzelschritte", menu=self.queue_steps_menu)
-        self.queue_menu.add_command(label="Nach Einstellungen weiter", command=self._queue_command(lambda: self._run_selected_stage("continue")))
-        self.queue_menu.add_command(label="Alles bis zum PDF", command=self._queue_command(lambda: self._run_selected_stage("full")))
-        for step, label in STAGE_LABELS.items():
-            self.queue_steps_menu.add_command(label=label, command=self._queue_command(lambda step=step: self._run_selected_stage(step)))
-        self.queue_menu.add_separator()
-        self.queue_menu.add_command(label="Original öffnen", command=self._queue_command(self._open_stage_original))
-        self.queue_menu.add_command(label="OCR / Übersetzung ansehen", command=self._queue_command(self._view_stage_text))
-        self.queue_menu.add_command(label="Gerenderte Seiten", command=self._queue_command(self._open_rendered))
-        self.queue_menu.add_command(label="Fertiges PDF öffnen", command=self._queue_command(self._open_queue_pdf))
-        self.queue_menu.add_command(label="Kapitelnamen kopieren", command=self._queue_command(self._copy_queue_titles))
-        self.queue_menu.add_command(label="Protokoll öffnen", command=lambda: self._open(self.service.log))
-        self.queue_menu.add_separator()
+    def _build_queue_menu(self):
+        # Build a fresh, final snapshot before Windows displays it. No entry
+        # labels, styles or states are modified while native paint is running.
+        scope = self.queue_tree.selection()
+        selected = self._selected_queue_jobs()
+        available = self._visible_queue_jobs()
+        statuses = {job["status"] for job in selected or available}
+        one = selected[0] if len(selected) == 1 else None
+        schedulable = [job for job in selected if job["status"] in {"waiting", "queued", "paused", "failed"}]
+        menu = popup_menu(self.queue_details)
 
-        self.queue_menu.add_command(label="Pausieren", command=self._queue_command(lambda: self._change("pause")))
-        self.queue_menu.add_command(label="Fortsetzen", command=self._queue_command(lambda: self._change("resume")))
-        self.queue_menu.add_command(label="Abbrechen", command=self._queue_command(lambda: self._change("cancel")))
-        self._queue_cancel_menu_index = self.queue_menu.index("end")
-        self.queue_menu.add_command(label="Auswahl aufheben", command=self._clear_queue_selection)
+        def guarded(action):
+            def run():
+                if self.queue_tree.selection() == scope:
+                    action()
+                else:
+                    self.status.set("Die Auswahl hat sich geändert. Öffne das Menü erneut.")
+            return run
 
-    def _queue_command(self, command):
-        def run():
-            if self.queue_tree.selection() == self._queue_menu_selection:
-                command()
-            else:
-                self.status.set("Die Auswahl hat sich geändert. Öffne das Menü erneut.")
-        return run
+        def add(label, action, enabled=True, *, target=menu, accelerator=""):
+            target.add_command(label=label, command=guarded(action), accelerator=accelerator,
+                               state="normal" if enabled else "disabled")
+
+        label, action = _queue_primary_action(selected, available)
+        actionable = action in {"next", "start"}
+        add(label if actionable else "Weiter: Nächster Schritt", self._activate_queue_primary, actionable and selected)
+        add("Seiten nebeneinander prüfen", self._open_compare, one)
+        add("Schritt wiederholen …", lambda: self._open_replay(pages_spec=self.queue_pages.get()),
+            one and one["status"] not in QUEUE_PAUSABLE)
+        menu.add_separator()
+        stages = popup_menu(menu)
+        for step, title in STAGE_LABELS.items():
+            add(title, lambda step=step: self._run_selected_stage(step),
+                any(job["next_stage"] == step for job in schedulable), target=stages)
+        menu.add_cascade(label="Einzelschritte", menu=stages, state="normal" if schedulable else "disabled")
+        add("Nach Einstellungen weiter", lambda: self._run_selected_stage("continue"), schedulable)
+        add("Alles bis zum PDF", lambda: self._run_selected_stage("full"), schedulable)
+        menu.add_separator()
+        add("Original öffnen", self._open_stage_original, one)
+        add("OCR / Übersetzung ansehen", self._view_stage_text, one)
+        add("Gerenderte Seiten", self._open_rendered, one)
+        add("Fertiges PDF öffnen", self._open_queue_pdf,
+            one and one["status"] in FINISHED and published_pdf(Path(one["output"])))
+        add("Kapitelnamen kopieren", self._copy_queue_titles, selected)
+        menu.add_command(label="Protokoll öffnen", command=lambda: self._open(self.service.log))
+        menu.add_separator()
+        add("Pausieren", lambda: self._change("pause"), statuses & QUEUE_PAUSABLE)
+        add("Fortsetzen", lambda: self._change("resume"), statuses & QUEUE_RESUMABLE)
+        add("Auswahl abbrechen" if selected else "Alle offenen Aufträge abbrechen …",
+            lambda: self._change("cancel"), statuses & QUEUE_VISIBLE)
+        add("Aus Warteschlange entfernen", self._remove_selected_queue_jobs, selected, accelerator="Entf")
+        menu.add_command(label="Auswahl aufheben", command=self._clear_queue_selection,
+                         state="normal" if selected else "disabled")
+        return menu
+
+    def _open_queue_actions(self):
+        button = self.queue_details
+        self._show_queue_context(button.winfo_rootx(), button.winfo_rooty() + button.winfo_height())
 
     def _show_queue_context(self, x, y):
         self._queue_selection_changed()
-        try:
-            self.queue_menu.tk_popup(x, y)
-        finally:
-            self.queue_menu.grab_release()
+        post_popup(self._build_queue_menu(), x, y)
 
     def _queue_background_click(self, event):
         # Leave focus/selection intact when using controls or copying a text field.
@@ -1226,40 +1241,6 @@ class Desktop:
         if changed:
             widget.configure(**changed)
 
-    def _prepare_queue_menu(self):
-        # Never turn an action on selected rows into a queue-wide action after a refresh.
-        self._queue_menu_selection = self.queue_tree.selection()
-        selected = self._selected_queue_jobs()
-        available = self._visible_queue_jobs()
-        statuses = {job["status"] for job in selected or available}
-        one = selected[0] if len(selected) == 1 else None
-
-        def menu_state(name, enabled):
-            self.queue_menu.entryconfigure(name, state="normal" if enabled else "disabled")
-
-        label, action = _queue_primary_action(selected, available)
-        # Keep a stable slot; pause/resume are already exposed separately below.
-        self.queue_menu.entryconfigure(0, label=label if action in {"next", "start"} else "Weiter: Nächster Schritt",
-                                       state="normal" if action in {"next", "start"} and selected else "disabled")
-        menu_state("Seiten nebeneinander prüfen", one is not None)
-        menu_state("Schritt wiederholen …", one and one["status"] not in QUEUE_PAUSABLE)
-        menu_state("Fertiges PDF öffnen", one and one["status"] in FINISHED and published_pdf(Path(one["output"])))
-        menu_state("Kapitelnamen kopieren", bool(selected))
-        schedulable = [job for job in selected if job["status"] in {"waiting", "queued", "paused", "failed"}]
-        for title in ("Einzelschritte", "Nach Einstellungen weiter", "Alles bis zum PDF"):
-            menu_state(title, schedulable)
-        for step, title in STAGE_LABELS.items():
-            self.queue_steps_menu.entryconfigure(title, state="normal" if any(
-                job["next_stage"] == step for job in schedulable) else "disabled")
-        for title in ("Original öffnen", "OCR / Übersetzung ansehen", "Gerenderte Seiten"):
-            menu_state(title, one is not None)
-        menu_state("Pausieren", statuses & QUEUE_PAUSABLE)
-        menu_state("Fortsetzen", statuses & QUEUE_RESUMABLE)
-        self.queue_menu.entryconfigure(self._queue_cancel_menu_index,
-                                      label="Auswahl abbrechen" if selected else "Alle offenen Aufträge abbrechen …",
-                                      state="normal" if statuses & QUEUE_VISIBLE else "disabled")
-        menu_state("Auswahl aufheben", bool(selected))
-
     def _start_queue(self):
         if self.model_removal_busy:
             self.status.set("Warte, bis das Modell entfernt ist.")
@@ -1311,6 +1292,36 @@ class Desktop:
                 self.status.set(f"{len(changed)} Aufträge {verb}. Ein laufender Schritt darf noch fertig werden.")
         except (OSError, ValueError, sqlite3.Error) as error:
             self._error(str(error))
+
+    def _remove_selected_queue_jobs(self, event=None):
+        if event is not None and (event.widget is not self.queue_tree or self.current_tab != "Warteschlange"):
+            return
+        selected = tuple(map(int, self.queue_tree.selection()))
+        if not selected:
+            return "break"
+        try:
+            removed, active = self.service.remove_from_queue(selected)
+            if active:
+                confirmed = messagebox.askyesno(
+                    "Aufträge aus der Warteschlange entfernen?",
+                    "Aktive Aufträge in dieser Auswahl werden pausiert; ein bereits laufender Teilschritt "
+                    "kann noch fertig werden. Dateien bleiben erhalten. Die Aufträge lassen sich im Verlauf "
+                    "unter „Ausgeblendete Einträge“ wiederherstellen.",
+                    parent=self.root,
+                )
+                if not confirmed:
+                    return "break"
+                # Use the exact selection captured before opening the dialog.
+                removed, _ = self.service.remove_from_queue(selected, pause_active=True)
+            if removed:
+                self.jobs = {job["id"]: job for job in self.service.jobs()}
+                self._refresh_queue_rows()
+                self._queue_detail()
+                count = "Auftrag" if len(removed) == 1 else f"{len(removed)} Aufträge"
+                self.status.set(f"{count} entfernt. Wiederherstellen: Verlauf → Ausgeblendete Einträge.")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+        return "break"
 
     def _start_resumed(self, identifier):
         def start_if_queued():
@@ -1470,7 +1481,8 @@ class Desktop:
         needle = self.history_search.get().strip().casefold()
         rows = []
         for identifier, job in reversed(tuple(self.jobs.items())):
-            if bool(job["archived"]) != archived or job["status"] in {"queued", "running", "paused", "waiting"}:
+            if bool(job["archived"]) != archived or (not archived and job["status"] in
+                                                      {"queued", "running", "paused", "waiting"}):
                 continue
             catalog = job["options"].get("catalog") or {}
             manga = catalog.get("manga") or Path(job["source"]).stem

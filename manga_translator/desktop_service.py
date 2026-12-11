@@ -211,6 +211,10 @@ class DesktopService:
         with Queue(self.queue) as queue:
             queue.archive_history(identifiers, archive)
 
+    def remove_from_queue(self, identifiers, *, pause_active=False):
+        with Queue(self.queue) as queue:
+            return queue.remove_from_queue(identifiers, pause_active=pause_active)
+
     def _options(self, settings, sfx):
         model = settings["model"] or None
         cloud = model == chatgpt.LABEL
