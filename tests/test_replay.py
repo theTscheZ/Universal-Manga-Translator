@@ -60,6 +60,16 @@ class ReplayTests(TestCase):
             self.assertEqual([bool(row["analysis"]) for row in queue.pages(variation)], [False, True])
             self.assertEqual(queue.progress(identifier)["recognized"], 0)
 
+    def test_ocr_test_can_change_the_detector_without_changing_original_job(self):
+        identifier = self.service.add_local(self.source, "Example", "en", False)
+        with Queue(self.service.queue) as queue:
+            queue.move(identifier, "waiting", ("queued",))
+        self.service.save({**self.service.settings(), "koharu_detector": True})
+        copy = self.service.replay_stage(identifier, "ocr", "2")
+        jobs = {job["id"]: job for job in self.service.jobs()}
+        self.assertFalse(jobs[identifier]["options"]["koharu_detector"])
+        self.assertTrue(jobs[copy]["options"]["koharu_detector"])
+
     def test_translate_and_render_page_two_on_test_copies_preserve_source_and_pdf(self):
         identifier = self.service.add_local(self.source, "Example", "en", False, "1")
         original = self.run_job(identifier)

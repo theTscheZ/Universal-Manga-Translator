@@ -97,8 +97,9 @@ def create_test(queue_path, identifier, step, pages, current):
             for key in ("ollama_model", "desktop_ollama", "chatgpt_model", "ollama_url"):
                 settings[key] = current[key]
         if step == "ocr":
-            # Use current retry preference, while maintaining the chapter's detector/layout policy.
-            settings["ocr_exhaustive"] = current.get("ocr_exhaustive", False)
+            # Use current detector choices for the selected pages, not for the retained OCR.
+            for key in ("comic_detector", "koharu_detector", "ocr_exhaustive"):
+                settings[key] = current.get(key, False)
 
         output = Path(job["output"])
         original_rendered = rendered_directory(job, existing)
