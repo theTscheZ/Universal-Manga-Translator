@@ -1,5 +1,8 @@
 # Changelog
 
+- Seitenvergleich zeigt den laufenden OCR-Test und lädt danach dessen neue Rahmen und Lesungen. Übersetzen ist ein separater Klick; der ursprüngliche Export bleibt unverändert.
+- Knöpfe verwenden die für ihre sichtbaren Beschriftungen nötige Breite.
+
 - Bibliothek: Beim bestätigten Löschen werden auch leere Kapitelordner und eindeutig zugehörige Begleitdateien entfernt. Ordner mit fremdem Inhalt und übergeordnete Serienordner bleiben erhalten.
 
 - Bibliothek und Warteschlange: Klick auf einen Spaltenkopf sortiert auf- oder absteigend. Kapitelnummern und Startzeiten werden numerisch bzw. chronologisch sortiert; die Ausführungsreihenfolge bleibt unverändert.

@@ -74,7 +74,8 @@ def text_stage_status(region, rendered, german):
                "übersetzung_unplausibel": "Übersetzung nicht plausibel",
                "übersetzung_leer": "keine nutzbare Übersetzung"}
     if status in reasons:
-        return f"Nicht eingesetzt: {reasons[status]}"
+        detail = rendered.get("replacement_warning") if status == "tinte_am_rand" else None
+        return f"Nicht eingesetzt: {reasons[status]}" + (f" · {detail}" if detail else "")
     if status == "offen":
         return "Übersetzt · noch nicht im Bild" if german else "Erkannt · noch nicht übersetzt"
     if region.get("reason") in {"Buchstabe am Rand nicht vollständig lokalisierbar",

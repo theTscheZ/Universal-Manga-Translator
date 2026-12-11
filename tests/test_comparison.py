@@ -3,11 +3,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
 from manga_translator.comparison import first_page, load_page, pages_for
+from manga_translator.desktop_service import DesktopService
 from manga_translator.formats import write_pdf
 from manga_translator.jobs import Queue, encode, job_settings
 from manga_translator.workflow import work_directory
@@ -133,3 +134,83 @@ class ComparisonTests(TestCase):
         self.assertEqual(view.page.number, 2)
         self.assertTrue(view.render_button.instate(["disabled"]))
         self.assertFalse(errors)
+
+    def test_comparison_ocr_click_shows_confirmed_new_checkpoint_without_translating(self):
+        import tkinter as tk
+        from manga_translator import formats
+        from manga_translator.desktop import Desktop
+        from manga_translator.__main__ import _run
+
+        try:
+            root = tk.Tk()
+        except tk.TclError:
+            self.skipTest("Desktop display not available")
+
+        def close():
+            for timer in root.tk.splitlist(root.tk.call("after", "info")):
+                root.tk.call("after", "cancel", timer)
+            root.destroy()
+
+        self.addCleanup(close)
+        job = self.create()
+        old = {"reader": "baberu", "language": "en", "seconds": {}, "regions": [
+            {"box": [16, 20, 45, 28], "original": "OLD", "text_confirmed": True, "status": "offen"}]}
+        new = {**old, "regions": [{**old["regions"][0], "original": "FRESH"}]}
+        database = self.database.resolve()
+        with Queue(database) as queue:
+            queue.prepare(job, formats.fingerprint(self.source), ["0001.png", "0002.png", "0003.png"])
+            queue.store_analysis(job, 2, old)
+            queue.store_draft(job, 2, {"translations": ["Alt"]})
+            queue.move(job, "waiting", ("queued",))
+
+        def immediate(action, success, failure=None):
+            try:
+                result = action()
+            except Exception as error:
+                if failure is None:
+                    raise
+                failure(str(error))
+            else:
+                success(result)
+
+        with patch("manga_translator.desktop.models.installed_models", return_value=[]):
+            app = Desktop(root, DesktopService(database))
+        app._task = immediate
+        app._start_staged = Mock()  # Start, stop and inspect the actual stage below, deterministically.
+        app.show("Warteschlange")
+        app._open_compare(identifier=job)
+        view = app.tabs["Seitenvergleich"]
+        view._load(2)
+        root.update()
+        view.ocr_button.invoke()
+        self.assertEqual(app.current_tab, "Seitenvergleich")
+        self.assertIn("eingereiht", view.notice.get())
+        self.assertTrue(view.ocr_button.instate(["disabled"]))
+        test = app._start_staged.call_args.args[0][0]
+        self.assertNotEqual(job, test)
+        with (Queue(database) as queue,
+              patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("Must not translate")),
+              patch("manga_translator.__main__._preflight", return_value=("", "")),
+              patch("manga_translator.chapter.page.recognize", return_value=new) as ocr):
+            _run(queue, queue.get(test))
+            ocr.assert_called_once()
+            self.assertEqual([bool(row["analysis"]) for row in queue.pages(test)], [False, True, False])
+            self.assertEqual(queue.draft_numbers(test), set())
+            self.assertTrue(queue.pages(job)[1]["analysis"])
+            self.assertEqual(queue.drafts(job)[2]["translations"], ["Alt"])
+        view.update_replay({row["id"]: row for row in app.service.jobs()})
+        root.update()
+        self.assertIsNone(view.replay_pending)
+        self.assertEqual(view.identifier, test)
+        self.assertEqual(view.page.number, 2)
+        self.assertIsNone(view.page.german)
+        self.assertEqual([spot.original for spot in view.page.spots], ["FRESH"])
+        self.assertIn("Texterkennung abgeschlossen", view.notice.get())
+        self.assertTrue(view.translate_button.winfo_ismapped())
+        for button in (view.ocr_button, view.render_button, view.translate_button):
+            self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth())
+        # Only the explicit next click schedules translation, on the same test.
+        app.jobs = {row["id"]: row for row in app.service.jobs()}
+        view.translate_button.invoke()
+        self.assertEqual(app._start_staged.call_args.args[0], [test])
+        self.assertEqual(len(app.service.jobs()), 2)

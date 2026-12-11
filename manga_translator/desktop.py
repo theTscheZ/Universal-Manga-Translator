@@ -290,6 +290,17 @@ class Desktop:
                         fixed_lines=1, columns=18, justify="right").grid(row=0, column=1, sticky="e", padx=(8, 0))
         compact = False
 
+        def fit_navigation():
+            # The fixed rail must fit the measured labels in their current
+            # styles, including the bold selected button at system DPI.
+            requested = max(button.winfo_reqwidth() for button in self.nav.values())
+            needed = max(sidebar_width - (13 if compact else 0), requested + 18)
+            if int(sidebar.cget("width")) != needed:
+                sidebar.configure(width=needed)
+
+        self._fit_navigation = fit_navigation
+        self.root.after_idle(fit_navigation)
+
         def fit_shell(event):
             nonlocal compact
             if event.widget is not self.root:
@@ -298,7 +309,7 @@ class Desktop:
             if narrow == compact:
                 return
             compact = narrow
-            sidebar.configure(width=sidebar_width - (13 if narrow else 0))
+            fit_navigation()
             self.body.configure(padding=(15, 14, 11, 8) if narrow else (22, 18, 19, 8))
 
         self.root.bind("<Configure>", fit_shell, add="+")
@@ -328,6 +339,7 @@ class Desktop:
             if old_active in self.nav:
                 self.nav[old_active].configure(style="Nav.TButton", image=self.nav_icons[old_active][0])
             self.nav[active].configure(style="Selected.Nav.TButton", image=self.nav_icons[active][1])
+            self.root.after_idle(self._fit_navigation)
         self._queue_selection_summary()
         if key == "Modelle":
             self._refresh_models()
@@ -1155,7 +1167,7 @@ class Desktop:
 
         batch = ttk.Frame(self.queue_list)
         batch.pack(fill="x", pady=(8, 0))
-        self.queue_primary = ttk.Button(batch, style="Accent.TButton", width=18, command=self._activate_queue_primary)
+        self.queue_primary = ttk.Button(batch, style="Accent.TButton", command=self._activate_queue_primary)
         self.queue_primary.pack(side="left", fill="x", expand=True)
         self.queue_details = ttk.Button(batch, text="Weitere Aktionen  ▾", command=self._open_queue_actions)
         self.queue_details.pack(side="left", padx=(8, 0))
@@ -1211,7 +1223,7 @@ class Desktop:
     def _layout_queue(self, _event=None):
         canvas = self.tabs["Warteschlange"].canvas
         # Desktop and compact stacked layouts use the same persistent controls.
-        wide = canvas.winfo_width() >= 770
+        wide = canvas.winfo_width() >= self.root._manga_theme.px(770)
         if wide == self._queue_wide:
             return
         self._queue_wide = wide
@@ -1490,18 +1502,40 @@ class Desktop:
         if not job or job["status"] in {"running", "queued"}:
             self.status.set("Zum Wiederholen erst warten oder den Auftrag pausieren.")
             return
-        revision, tab = self._queue_selection_revision, self.current_tab
-        self.status.set(f"Bereite Testkopie für Seite {number} vor …")
+        view = self.tabs["Seitenvergleich"]
+        revision = view.generation
+        view.begin_replay(step, number)
+        direct = (step in {"translate", "render"} and job["status"] == "waiting"
+                  and job["next_stage"] == step and job["options"].get("replay_pages") == [number])
+
+        def current():
+            return view.identifier == identifier and view.generation == revision
+
+        def create_or_continue():
+            if direct:
+                accepted, _ = self.service.schedule_stage([identifier], step)
+                if identifier not in accepted:
+                    raise ValueError("Der Testauftrag ist nicht mehr für diesen Schritt bereit.")
+                return identifier
+            return self.service.replay_stage(identifier, step, str(number))
+
+        def failed(message):
+            self.status.set(message)
+            if current():
+                view.replay_failed(message)
+            else:
+                self._error(message)
 
         def queued(test):
+            if current():
+                view.watch_replay(test, step, number)
             try:
-                self._follow_test_copy(test, revision, tab)
                 self._start_staged([test])
-                self.status.set(f"Testkopie für Seite {number} eingereiht. Das Original bleibt unverändert.")
+                self.status.set(f"{STAGE_LABELS[step]} für Seite {number} eingereiht. Das Original bleibt unverändert.")
             except (OSError, ValueError, sqlite3.Error) as error:
-                self._error(str(error))
+                failed(str(error))
 
-        self._task(lambda: self.service.replay_stage(identifier, step, str(number)), queued)
+        self._task(create_or_continue, queued, failed)
 
     def _open_replay(self, tree=None, *, pages_spec="", identifier=None):
         if not (job := self._selected_stage_job(tree, identifier=identifier)):
@@ -1846,6 +1880,8 @@ class Desktop:
             self._queue_detail()
             if self.current_tab == "Verlauf":
                 self._refresh_history()
+            elif self.current_tab == "Seitenvergleich":
+                self.tabs["Seitenvergleich"].update_replay(self.jobs)
         except (OSError, ValueError, sqlite3.Error) as error:
             self.status.set(f"Warteschlange: {error}")
         self.root.after(1100, self._refresh)

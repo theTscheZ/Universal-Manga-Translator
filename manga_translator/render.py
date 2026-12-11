@@ -504,6 +504,107 @@ def _verified_rim_clip(raw, interior, words):
 
 
 
+def _outlined_edge(rgb, region, reading, text, fonts, *, custom_fonts=None, dry_run=False):
+    """Large, saturated display letters with a pale rim and offset shadow."""
+    if not region.detected_text or reading.vertical or len(reading.words) < 2:
+        return None
+    source = region.crop(rgb)
+    height, width = source.shape[:2]
+    if min(height, width) < 120:
+        return None
+    _, sat, value = cv2.split(cv2.cvtColor(source, cv2.COLOR_RGB2HSV))
+    core = (sat >= 105) & (value <= 222)
+    pale = (sat < 33) & (value >= 231)
+    expected = _exact_word_area(core.shape, reading.words)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(core.astype(np.uint8))
+    def grow(mask, radius):
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+        return cv2.dilate(mask.astype(np.uint8), kernel) > 0
+
+    nominal = np.median([word[3] for word in reading.words])
+    rim_size = max(3, min(5, round(nominal * .03)))
+    glyphs = []
+    for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if not (8 <= h <= nominal * 1.12 and 4 <= w <= nominal and area >= 30
+                and area >= .14 * w * h):
+            continue
+        part = np.s_[max(0, y-rim_size):y+h+rim_size, max(0, x-rim_size):x+w+rim_size]
+        component = labels[part] == index
+        if np.count_nonzero(component & expected[part]) < .84 * area:
+            continue
+        collar = grow(component, rim_size) & ~component
+        if np.count_nonzero(collar & pale[part]) >= .54 * np.count_nonzero(collar):
+            glyphs.append((index, x, y, w, h))
+    body = [row for row in glyphs if row[4] >= max(18, nominal * .24)]
+    expected_count = sum(character.isalnum() or character in "!?" for character in reading.text)
+    if not 6 <= expected_count <= 75 or not .80 * expected_count <= len(body) <= 1.20 * expected_count:
+        return None
+    size = int(np.median([h for _, _, _, _, h in body]))
+    if size < 24 or any(not .69 * size <= h <= 1.5 * size for _, _, _, _, h in body):
+        return None
+    bodies = np.isin(labels, [entry[0] for entry in body])
+    if not all(np.count_nonzero(bodies[y:y+h, x:x+w]) >= size for x,y,w,h in reading.words):
+        return None
+    nearby = grow(bodies, max(6, round(size * .32)))
+    dots = [index for index,x,y,w,h in glyphs if h < .4 * size
+            and np.any(nearby[y:y+h, x:x+w])]
+    selected = bodies | np.isin(labels, dots)
+    outline = grow(selected, min(12, max(4, round(size * .08))))
+    # The visible text may cast an offset shadow. Only follow dark pixels a
+    # short distance down/right of the verified stroke, not connected art.
+    shadow_zone = np.zeros_like(core)
+    for dx, dy in ((.05, .06), (.08, .11), (.11, .16)):
+        sx, sy = round(size*dx), round(size*dy)
+        shadow_zone[sy:, sx:] |= outline[:-sy, :-sx]
+    erase = outline | (grow(shadow_zone & (value < 150), 2) & grow(outline, round(size * .20)))
+    if erase.mean() > .47 or np.any(erase[[0,-1]]) or np.any(erase[:,[0,-1]]):
+        return None
+    ys, xs = np.where(outline)
+    margin = max(4, round(size * .14))
+    top, bottom = max(0, int(ys.min()) - margin), min(height, int(ys.max()) + 1 + margin)
+    left, right = max(0, int(xs.min()) - margin), min(width, int(xs.max()) + 1 + margin)
+    allowed = np.full((bottom-top, right-left), 255, np.uint8)
+    allowed[[0, -1]] = 0
+    allowed[:, [0, -1]] = 0
+    font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
+    words = _words(text)
+    layout = _layout(words, allowed, (font, font), min(115, round(size * 1.02)), min_size=14,
+                     min_lines=min(3, len(words)))
+    if layout is None:
+        return None
+    if not dry_run:
+        rgb_colors = source.copy()
+        fallback_color = np.median(source[selected], axis=0)
+        # Multi-scale inpaint keeps a large brush-stroke repair local, without
+        # turning the entire detector rectangle into one flat color.
+        divisor = max(1, round(size / 28))
+        dimensions = (max(1, width//divisor), max(1, height//divisor))
+        small_image = cv2.resize(source, dimensions, interpolation=cv2.INTER_AREA)
+        small_mask = cv2.resize(erase.astype(np.float32), dimensions, interpolation=cv2.INTER_AREA) > .05
+        restored = cv2.inpaint(small_image, small_mask.astype(np.uint8), 3, cv2.INPAINT_TELEA)
+        restored = cv2.resize(restored, (width, height), interpolation=cv2.INTER_CUBIC)
+        source[erase] = restored[erase]
+        piece = source[top:bottom, left:right]
+        for line in layout:
+            glyph = Image.new("L", (right-left, bottom-top))
+            _draw_lines(ImageDraw.Draw(glyph), [line], 255)
+            alpha = np.asarray(glyph).astype(np.float32) / 255
+            ys_ink = np.flatnonzero(alpha.any(axis=1))
+            if not len(ys_ink):
+                continue
+            center = top + np.mean(ys_ink)
+            color_zone = selected[max(0, round(center-size*.55)):min(height, round(center+size*.55))]
+            original_zone = rgb_colors[max(0, round(center-size*.55)):min(height, round(center+size*.55))]
+            color = np.median(original_zone[color_zone], axis=0) if color_zone.any() else fallback_color
+            stroke_size = max(2, round(size * .046))
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*stroke_size+1, 2*stroke_size+1))
+            edge = cv2.dilate(alpha, kernel)
+            visible = edge > 0
+            piece[visible] = np.round(piece[visible]*(1-edge[visible,None]) +
+                                      (edge-alpha)[visible,None]*255 + alpha[visible,None]*color).astype(np.uint8)
+    return "übersetzt", "BoldItalic", "rand_erzwungen"
+
+
 def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
                     custom_fonts=None, dry_run=False):
     """Last resort for confirmed positions: overpaint only near original glyphs."""
@@ -518,7 +619,15 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     if (not reading.vertical and rows >= 3 and re.search(r"[~～〜]{4,}", reading.text)
             and sum(char.isalnum() for char in reading.text) < 2 * rows):
         return None
+    if outlined := _outlined_edge(rgb, region, reading, text, fonts,
+                                  custom_fonts=custom_fonts, dry_run=dry_run):
+        return outlined
     core = _exact_word_area(grayscale.shape, boxes)
+    # A giant rectangular detector box on artwork is not a glyph mask.
+    if (region.detected_text and core.mean() > .42
+            and np.median([word[3] for word in boxes]) >= 48
+            and np.mean(np.ptp(source, axis=2) > 24) > .12):
+        return None
     raw = grayscale < threshold
     inside = region.mask > 0
     exact = raw & core

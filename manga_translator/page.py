@@ -521,6 +521,25 @@ def unchanged_translation(original, translated):
     return bool(source) and (source == " ".join(translated.split()) or source == render.plain_text(translated))
 
 
+def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold, *,
+                          custom_fonts, dry_run):
+    # Old all-row slices were stored for a tighter text layout, not to crop
+    # the erase search. Restore a narrow margin in the parent and translate
+    # the cached per-word coordinates, without invoking recognition again.
+    if parent is not None:
+        x, y, w, h = region.box
+        px, py, pw, ph = parent.box
+        pad = 4
+        left, top = max(px, x-pad), max(py, y-pad)
+        right, bottom = min(px+pw, x+w+pad), min(py+ph, y+h+pad)
+        region = _slice_region(parent, (left, top, right-left, bottom-top))
+        reading = ocr.Reading(reading.language, reading.text, reading.confidence,
+                              [(a+x-left, b+y-top, c, d) for a,b,c,d in reading.words],
+                              reading.vertical, reading.word_texts)
+    return render.replace_at_edge(pixels, gray, region, reading, text, fonts, threshold,
+                                  custom_fonts=custom_fonts, dry_run=dry_run)
+
+
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *,
             dry_run=False, force_text_at_edge=False):
     start = perf_counter()
@@ -551,6 +570,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 # Older OCR files could contain a cropped-out subset of a
                 # bubble. They must not be partially repainted on a render rerun.
                 record.update(status="tinte_am_rand", german=plain)
+                if force_text_at_edge:
+                    record["replacement_warning"] = "Gespeicherte Lesung enthält nur einen Teil der Blase. Texterkennung erneut ausführen."
             elif foreign_letters:
                 record["status"] = "übersetzung_unplausibel"
             elif not any(character.isalpha() for character in plain):
@@ -587,6 +608,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     continue
                 reading = ocr.Reading(**proposal["reading"])
                 region = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
+                parent = None
                 if source_box := proposal.get("region_slice"):
                     parent = regions.get(tuple(source_box))
                     if parent is None:
@@ -604,16 +626,26 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 contact = (contact_dialogue.candidate(gray, region, reading, threshold)
                            if proposal.get("contact_dialogue") or (proposal.get("region_slice") and
                                                                   proposal.get("text_confirmed")) else None)
+                try_force = (force_text_at_edge and proposal.get("text_confirmed")
+                             and not proposal.get("position_warning"))
+
+                def normal(probe):
+                    return render.replace(pixels, gray, region, reading, text, fonts, threshold,
+                                          tight=tight, custom_fonts=custom_fonts, dry_run=probe,
+                                          allow_edge_sliver=bool(proposal.get("edge_sliver")),
+                                          allow_rim_clip=bool(proposal.get("text_confirmed")))
+
                 if contact is not None:
                     status, style, method = contact_dialogue.replace(pixels, region, contact, text, fonts,
                                                                      custom_fonts=custom_fonts, dry_run=dry_run)
                 elif proposal.get("contact_dialogue"):
                     status, style, method = "tinte_am_rand", None, None
                 else:
-                    status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
-                                                           tight=tight, custom_fonts=custom_fonts, dry_run=dry_run,
-                                                           allow_edge_sliver=bool(proposal.get("edge_sliver")),
-                                                           allow_rim_clip=bool(proposal.get("text_confirmed")))
+                    # For opt-in, inspect without changing the source first:
+                    # a prior 'success with clipping' can still leave English
+                    # ink and would otherwise hide the requested fallback.
+                    status, style, method = normal(dry_run or try_force)
+                recovered_normally = False
                 if (status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
                         and proposal.get("text_confirmed") and reading.language == "en"
                         and (recovered := dark_lettering.positioned_candidate(pixels, region, reading))):
@@ -621,13 +653,23 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                                                         dry_run=dry_run)
                     if repaired[0] == "übersetzt":
                         status, style, method = repaired
-                if (force_text_at_edge and status == "tinte_am_rand" and proposal.get("text_confirmed")
-                        and not proposal.get("position_warning")):
-                    forced = render.replace_at_edge(pixels, gray, region, reading, text, fonts, threshold,
-                                                    custom_fonts=custom_fonts, dry_run=dry_run)
-                    if forced is not None:
-                        status, style, method = forced
-                        record["replacement_warning"] = "Text am Rand eingesetzt; Zeichnung lokal übermalt."
+                        recovered_normally = True
+                forced = None
+                if try_force and (status == "tinte_am_rand" or (
+                        status == "übersetzt" and contact is None and
+                        (proposal.get("edge_sliver") or "rand_geclippt" in (method or "").split("+")))):
+                    forced = _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold,
+                                                   custom_fonts=custom_fonts, dry_run=dry_run)
+                if forced is not None:
+                    status, style, method = forced
+                    record["replacement_warning"] = "Text am Rand eingesetzt; Zeichnung lokal übermalt."
+                elif try_force and not dry_run and contact is None and status == "übersetzt" and not recovered_normally:
+                    status, style, method = normal(False)
+                if force_text_at_edge and forced is None and status == "tinte_am_rand":
+                    record["replacement_warning"] = (
+                        "Original beibehalten: Der Rand lässt sich nicht auf die gespeicherten Buchstaben begrenzen."
+                        if try_force else
+                        "Original beibehalten: Gespeicherte Lesung oder Buchstabenpositionen sind nicht bestätigt.")
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

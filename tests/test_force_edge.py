@@ -7,7 +7,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from manga_translator import chapter, ocr, page
 from manga_translator.desktop_service import text_stage_status
@@ -102,3 +102,59 @@ class ForceEdgeTests(TestCase):
         result, rows = self.typeset(force=True, contact_dialogue=True, reading=reading)
         self.assertEqual(rows[0]["status"], "tinte_am_rand")
         self.assertEqual(result.tobytes(), self.image.tobytes())
+
+    def test_existing_success_with_clipping_is_retried_without_painting_first(self):
+        # This thinner intrusion passes the ordinary clipping guard.
+        pixels = np.array(self.image)
+        pixels[32:42, 12] = 255
+        self.image = Image.fromarray(pixels)
+        strict, rows = self.typeset()
+        self.assertIn("rand_geclippt", rows[0]["cleanup"])
+        self.assertEqual(strict.getpixel((11, 35)), (0, 0, 0))
+        result, rows = self.typeset(force=True)
+        self.assertEqual(rows[0]["cleanup"], "rand_erzwungen")
+        self.assertEqual(result.getpixel((11, 35)), (255, 255, 255))
+
+    def test_saved_edges_can_use_parent_margin_but_not_partial_legacy_rows(self):
+        self.region = ocr.Region((0, 0, 120, 80), self.region.mask, extra_outline=True)
+        reading = {**self.proposal["reading"], "words": [(0, 3, 18, 14)]}
+        args = {"region_slice": self.region.box, "box": (11, 27, 105, 50), "reading": reading}
+        safe, rows = self.typeset(force=True, **args, edge_sliver=True)
+        self.assertEqual(rows[0]["cleanup"], "rand_erzwungen")
+        self.assertEqual(safe.getpixel((11, 35)), (255, 255, 255))
+        self.assertEqual(safe.getpixel((11, 15)), self.image.getpixel((11, 15)))
+        partial, rows = self.typeset(force=True, **args, reason="Nur sicher lokalisierte Zeilen")
+        self.assertEqual(rows[0]["status"], "tinte_am_rand")
+        self.assertIn("nur einen Teil", rows[0]["replacement_warning"])
+        self.assertEqual(partial.tobytes(), self.image.tobytes())
+
+    def test_large_colored_display_words_are_isolated_from_varied_art(self):
+        image = Image.new("RGB", (410, 355), (210, 170, 110))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 0, 409, 100), fill=(200, 247, 179))
+        draw.rectangle((0, 252, 409, 354), fill=(190, 218, 254))
+        draw.line((0, 120, 400, 290), fill=(39, 78, 70), width=7)
+        draw.line((20, 0, 40, 350), fill=(26, 80, 71), width=9)
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"), 103)
+        boxes = []
+        for label, (x, y), color in (("AND", (105, 50), (36, 20, 123)),
+                                        ("DEVIL!", (83, 159), (21, 86, 148))):
+            draw.text((x+7, y+10), label, font=font, fill=(21, 26, 29), stroke_width=4)
+            draw.text((x, y), label, font=font, fill=color, stroke_fill="white", stroke_width=4)
+            left, top, right, bottom = draw.textbbox((x,y), label, font=font, stroke_width=6)
+            boxes.append((left, top, right-left, bottom-top))
+        pixels, gray = page._pixels(image)
+        region = page.detector.rectangle((0, 0, 410, 355))
+        reading = ocr.Reading("en", "AND DEVIL!", 95, boxes, False)
+        result = page.render.replace_at_edge(pixels, gray, region, reading, "UND DER TEUFEL!",
+                                              ASSETS / "fonts")
+        self.assertEqual(result[2], "rand_erzwungen")
+        self.assertFalse(np.array_equal(pixels, np.array(image)))
+        np.testing.assert_array_equal(pixels[:, :65], np.array(image)[:, :65])
+        np.testing.assert_array_equal(pixels[:50], np.array(image)[:50])
+        # Do not silently erase isolated lookalikes for an incomplete reading.
+        source = np.array(image)
+        reading.text = "DEVIL!"
+        self.assertIsNone(page.render.replace_at_edge(source, gray, region, reading, "TEUFEL!",
+                                                       ASSETS / "fonts"))
+        np.testing.assert_array_equal(source, np.array(image))

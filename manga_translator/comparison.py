@@ -16,7 +16,7 @@ from .render import plain_text
 from .replay import rendered_directory
 from .staged_chapter import original_location
 from .ui_widgets import AutoScrollbar, Choice, Scrollable, SelectableLabel
-from .workflow import replay_scope, work_directory
+from .workflow import STAGE_LABELS, replay_next_stage, replay_scope, work_directory
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,8 @@ class ComparisonPage:
     german: Image.Image | None
     spots: tuple[TextSpot, ...]
     has_draft: bool = False
+    has_ocr: bool = False
+    continue_translation: bool = False
 
 
 def _snapshot(path, identifier):
@@ -136,11 +138,15 @@ def _assemble_page(path, identifier, job, options, number, original):
                                (identifier, number)).fetchone()
         draft = queue.db.execute("SELECT draft FROM translated_pages WHERE job=? AND number=?",
                                  (identifier, number)).fetchone()
+        can_translate = (job["status"] == "waiting" and replay_scope(options) == {number}
+                         and row is not None and not queue.archived(identifier)
+                         and replay_next_stage(queue, job, options) == "translate")
     analysis = json.loads(row["analysis"]) if row and row["analysis"] else None
     result = json.loads(row["result"]) if row and row["result"] else {}
     drafts = json.loads(draft["draft"]) if draft else {}
     return ComparisonPage(number, original, _translated_image(job, options, number),
-                          _text_spots(analysis, drafts, result), draft is not None)
+                          _text_spots(analysis, drafts, result), draft is not None,
+                          analysis is not None, can_translate)
 
 
 class ComparisonView(ttk.Frame):
@@ -156,6 +162,7 @@ class ComparisonView(ttk.Frame):
         self.highlight = None
         self.zoom = None
         self.busy = False
+        self.replay_pending = None
         self.photos = {}
         self.photo_key = None
         self.layout = {}
@@ -201,7 +208,7 @@ class ComparisonView(ttk.Frame):
         ttk.Checkbutton(browse, text="OCR-Rahmen", variable=self.ocr_frames, command=self._draw_frames).pack(
             side="left", padx=(11, 0))
         for label, fn in (("−", lambda: self._zoom(.8)), ("+", lambda: self._zoom(1.25)), ("Einpassen", self._fit)):
-            ttk.Button(view, text=label, width=8 if label == "Einpassen" else 2, command=fn).pack(side="left", padx=(0, 4))
+            ttk.Button(view, text=label, width=0 if label == "Einpassen" else -2, command=fn).pack(side="left", padx=(0, 4))
         SelectableLabel(view, textvariable=self.scale_text, style="Muted.TLabel").pack(side="left", padx=6)
         ttk.Button(view, text="Neu laden", command=self._reload).pack(side="left")
 
@@ -228,7 +235,8 @@ class ComparisonView(ttk.Frame):
         self.canvas.bind("<Button-5>", self._wheel)
 
         inspector = Scrollable(content, padding=(12, 12, 8, 8))
-        inspector.canvas.configure(width=218, height=260)
+        px = self.winfo_toplevel()._manga_theme.px
+        inspector.canvas.configure(width=px(218), height=260)
         content.add(inspector, weight=1)
         sidebar = inspector.content
         SelectableLabel(sidebar, textvariable=self.chapter, style="Muted.TLabel", wraplength=225).pack(anchor="w")
@@ -247,8 +255,11 @@ class ComparisonView(ttk.Frame):
         self.render_button.pack(fill="x", pady=(0, 5))
         self.ocr_button = ttk.Button(sidebar, text="OCR wiederholen", command=lambda: self._start_replay("ocr"))
         self.ocr_button.pack(fill="x")
-        SelectableLabel(sidebar, text="Erstellt eine Testkopie dieser Seite.", style="Muted.TLabel",
-                        wraplength=205).pack(anchor="w", pady=(5, 0))
+        self.translate_button = ttk.Button(sidebar, text="Weiter: Übersetzen",
+                                           command=lambda: self._start_replay("translate"))
+        self.replay_help = SelectableLabel(sidebar, text="OCR aktualisiert nur Text und Rahmen, nicht das deutsche Bild.",
+                                          style="Muted.TLabel", wraplength=205)
+        self.replay_help.pack(anchor="w", pady=(5, 0))
         SelectableLabel(self, textvariable=self.notice, style="Muted.TLabel", wraplength=700).grid(
             row=3, column=0, sticky="ew", pady=(7, 0))
         self._selected_text(None)
@@ -273,6 +284,7 @@ class ComparisonView(ttk.Frame):
 
     def open(self, identifier, caption, *, passthrough=False):
         self.identifier = identifier
+        self.replay_pending = None
         self.passthrough = passthrough
         self.generation += 1
         revision = self.generation
@@ -307,7 +319,7 @@ class ComparisonView(ttk.Frame):
         self._buttons()
 
     def _load(self, number):
-        if number not in self.numbers:
+        if number not in self.numbers or self.replay_pending:
             return
         self.generation += 1
         revision = self.generation
@@ -328,7 +340,15 @@ class ComparisonView(ttk.Frame):
         self.page, self.highlight, self.busy = page, None, False
         self.page_pick.set(str(page.number))
         self.heading.set(f"Seite {page.number:02d} / {self.numbers[-1]}")
-        self.notice.set("" if page.german is not None else "Für diese Seite ist noch kein deutscher Satz gespeichert.")
+        if page.german is not None:
+            self.notice.set("")
+        elif page.continue_translation and page.has_ocr:
+            count = sum(bool(spot.original) for spot in page.spots)
+            self.notice.set(f"Texterkennung abgeschlossen: {count} Textstellen mit Lesung. Noch nicht übersetzt.")
+        elif page.has_draft:
+            self.notice.set("Übersetzung gespeichert. Mit „Text ersetzen“ ins Bild einsetzen.")
+        else:
+            self.notice.set("Für diese Seite ist noch kein deutsches Bild gespeichert.")
         self.spot_picker.set_values((str(index), f"#{spot.number}  {(spot.original or 'Ohne Text')[:25]}")
                                     for index, spot in enumerate(page.spots))
         self.spot_picker.set("")
@@ -342,15 +362,58 @@ class ComparisonView(ttk.Frame):
         value = self.page_pick.get()
         n = int(value) if value.isdigit() else 0
         current = self.numbers.index(n) if n in self.numbers else -1
-        self.prev.configure(state="normal" if current > 0 else "disabled")
-        self.next.configure(state="normal" if 0 <= current < len(self.numbers) - 1 else "disabled")
-        usable = not self.busy and self.page is not None and self.page.number == n
+        free = self.replay_pending is None
+        self.prev.configure(state="normal" if free and current > 0 else "disabled")
+        self.next.configure(state="normal" if free and 0 <= current < len(self.numbers) - 1 else "disabled")
+        self.picker.configure(state="normal" if free and self.numbers else "disabled")
+        usable = free and not self.busy and self.page is not None and self.page.number == n
         self.ocr_button.configure(state="normal" if usable and not self.passthrough else "disabled")
         renderable = usable and (self.passthrough or self.page.has_draft or any(spot.german for spot in self.page.spots))
         self.render_button.configure(state="normal" if renderable else "disabled")
+        if self.page and self.page.continue_translation:
+            if not self.translate_button.winfo_manager():
+                self.translate_button.pack(fill="x", pady=(5, 0), before=self.replay_help)
+            self.translate_button.configure(state="normal" if usable else "disabled")
+        else:
+            self.translate_button.pack_forget()
+
+    def begin_replay(self, action, number):
+        self.replay_pending = (None, action, number)
+        self.notice.set(f"{STAGE_LABELS[action]} für Seite {number} wird vorbereitet …")
+        self._buttons()
+
+    def watch_replay(self, test, action, number):
+        self.replay_pending = (test, action, number)
+        self.notice.set(f"{STAGE_LABELS[action]} für Seite {number} eingereiht …")
+        self._buttons()
+
+    def replay_failed(self, message):
+        self.replay_pending = None
+        self.notice.set(message)
+        self._buttons()
+
+    def update_replay(self, jobs):
+        if not self.replay_pending:
+            return
+        test, action, number = self.replay_pending
+        if test is None or (job := jobs.get(test)) is None:
+            return
+        label = STAGE_LABELS[action]
+        state = job["status"]
+        if state in {"queued", "running"}:
+            self.notice.set(f"{label} für Seite {number} "
+                            + ("läuft …" if state == "running" else "eingereiht …"))
+        elif state in {"failed", "cancelled", "paused", "missing"} or job["archived"]:
+            self.replay_failed(job["error"] or f"{label} wurde nicht abgeschlossen. Siehe Warteschlange.")
+        else:
+            # Load only the new test checkpoint, after the worker committed it.
+            # OCR alone therefore reveals fresh outlines without wearing a stale German image.
+            caption = (job["options"].get("catalog") or {}).get("chapter") or self.chapter.get()
+            self.open(test, caption, passthrough=self.passthrough)
 
     def _start_replay(self, action):
-        if not self.busy and self.page is not None and str(self.page.number) == self.page_pick.get():
+        if (self.replay_pending is None and not self.busy and self.page is not None
+                and str(self.page.number) == self.page_pick.get()):
             self.replay(self.identifier, action, self.page.number)
 
     def _reload(self):

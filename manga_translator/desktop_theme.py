@@ -179,6 +179,7 @@ class DesktopTheme:
             ]})])
             theme.configure(style_name, foreground=foreground, background=PANEL,
                             anchor="w" if anchored else "center", padding=(self.px(13), self.px(8)),
+                            width=0,  # Tk measures the whole label, including textvariable changes.
                             font=(font, 10, "bold" if style_name in {"Accent.TButton", "Selected.Nav.TButton"} else "normal"))
             theme.map(style_name, foreground=[("disabled", DISABLED_TEXT)])
 

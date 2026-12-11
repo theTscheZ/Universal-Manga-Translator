@@ -30,6 +30,10 @@ class TextStatusTests(TestCase):
                                            {"status": "übersetzt", "cleanup": "telea+rand_geclippt"}, "Da!"),
                          "Im Bild eingesetzt · Rand beschnitten")
 
+    def test_existing_edge_checkpoint_reports_why_enabled_override_was_not_applied(self):
+        rendered = {"status": "tinte_am_rand", "replacement_warning": "Texterkennung erneut starten."}
+        self.assertIn("Texterkennung erneut starten.", text_stage_status({}, rendered, "Hallo!"))
+
     def test_incomplete_bubble_explains_why_whole_original_remains(self):
         region = {"status": "ocr_unsicher", "reason": "Buchstabe am Rand nicht vollständig lokalisierbar",
                   "position_warning": "Text bleibt vollständig im Original"}
