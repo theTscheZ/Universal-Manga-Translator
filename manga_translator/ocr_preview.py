@@ -140,7 +140,7 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
                             "Orange: verworfen · Schwächere Vorschläge werden nicht angezeigt.")
         else:
             regions = ocr_regions
-            green = sum(region["status"] == "offen" for region in regions)
+            green = sum(region["status"] == "offen" and not region.get("ocr_review_required") for region in regions)
             summary.set(f"{len(regions)} Regionen · Grün: {green} lesbar · "
                         f"Gelb: {len(regions) - green} unsicher oder übersprungen")
         details.set("Klick auf einen Rahmen für Details. Mehrfachklick wechselt bei Überlappungen."
@@ -168,7 +168,7 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
             if layer.get() == "detector":
                 color = "#40a9ff" if region["accepted"] else "#ff8b38"
             else:
-                color = "#16c273" if region["status"] == "offen" else "#ffbf24"
+                color = "#16c273" if region["status"] == "offen" and not region.get("ocr_review_required") else "#ffbf24"
             canvas.create_rectangle(x0 + x * scale, y0 + y * scale,
                                     x0 + (x + w) * scale, y0 + (y + h) * scale,
                                     outline=color, width=3 if index == selected else 2)

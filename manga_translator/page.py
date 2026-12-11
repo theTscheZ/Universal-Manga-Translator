@@ -63,20 +63,23 @@ def _baberu_choice(image, gray, region, geometry, language, assets, threshold, e
     first = " ".join(baberu.read(crop, assets).split())
     key = _ocr_key(first)
     if not key or not ocr.SCRIPT[language].search(first):
-        return None, None
+        return None, None, False
     if language == "en" and len(re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", first)) > 0:
-        return None, None
+        return None, None, False
     if geometry is None or not geometry.words:
-        return None, first
+        return None, first, False
     legacy = _ocr_key(geometry.text)
     reliable = geometry.confidence >= threshold
     if reliable and not (0.50 <= len(key) / max(1, len(legacy)) <= 2.0):
-        return None, first
+        return None, first, False
+    needs_review = False
     if not (reliable and _text_agrees(key, legacy, .72)):
         border = max(3, round(min(w, h) * .045))
         repeat = _ocr_key(baberu.read(ImageOps.expand(crop, border=border, fill="white"), assets))
         if not _text_agrees(key, repeat, .87):
-            return None, first
+            if reliable or not (2 <= len(key) <= 240) or not any(c.isalpha() for c in key):
+                return None, first, False
+            needs_review = True
     if not reliable:
         # A reader does not supply letter positions. Do not erase an area when
         # the OCR coordinates cover only a small portion of the visible ink.
@@ -86,10 +89,10 @@ def _baberu_choice(image, gray, region, geometry, language, assets, threshold, e
         ink = binary & inner
         areas = render._word_areas(region, geometry) > 0
         if not ink.any() or np.sum(areas & ink) / np.sum(ink) < .80:
-            return None, first
+            return None, first, False
     if first == geometry.text:
-        return geometry, first
-    return replace(geometry, text=first, word_texts=None), first
+        return geometry, first, needs_review
+    return replace(geometry, text=first, word_texts=None), first, needs_review
 
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
@@ -135,12 +138,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                                       key=lambda item: item.confidence, default=None)
             threshold = 79 if region.detected_text else 64 if region.extra_outline else 54
             try:
-                alternative, transcription = _baberu_choice(image, gray, region, geometry, language, assets,
+                alternative, transcription, needs_review = _baberu_choice(image, gray, region, geometry, language, assets,
                                                             threshold, extended)
             except (OSError, ValueError, RuntimeError) as error:
                 record["baberu_error"] = str(error)
                 baberu_reader = False
-                alternative, transcription = None, None
+                alternative, transcription, needs_review = None, None, False
             if transcription:
                 record["baberu_original"] = transcription
             if alternative is not None:
@@ -150,6 +153,9 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 reading = alternative
                 baberu_used = True
                 record["reader"] = "baberu"
+                if needs_review:
+                    record["ocr_review_required"] = True
+                    record["reason"] = "Baberu-Lesung unsicher; wartet auf Kontextprüfung"
                 if geometry.text != reading.text:
                     record["tesseract_original"] = geometry.text
             elif transcription and (reading is None or reading.confidence < threshold):
@@ -206,6 +212,14 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
         if proposal["status"] == "offen":
             reading = ocr.Reading(**proposal["reading"])
             raw = next(results)
+            if raw is None and proposal.get("ocr_review_required"):
+                record.update(status="ocr_unsicher",
+                              reason="Baberu-Text nicht durch den Kontext bestätigt")
+                records.append(record)
+                continue
+            if proposal.get("ocr_review_required"):
+                record.pop("reason", None)
+                record["ocr_context_confirmed"] = True
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
             if foreign_letters:

@@ -35,7 +35,8 @@ def preserved_names(original, german):
 def bubble_layout(records):
     return [{"index": index, "box": item.get("box"), "panel": item.get("panel"),
              "text": item["original"], "emphasis": item.get("emphasis", []),
-             "sound_effect": item.get("sound_effect", False)}
+             "sound_effect": item.get("sound_effect", False),
+             **({"ocr_review_required": True} if item.get("ocr_review_required") else {})}
             for index, item in enumerate(records, 1)]
 
 
@@ -72,6 +73,8 @@ class ProviderUnavailable(RuntimeError):
 class ContextualTranslator:
     def review_dialogue(self, language, context, translate=False):
         indices = context["translate_indices"]
+        review_indices = {item["index"] for item in context.get("bubble_layout", [])
+                          if item.get("ocr_review_required")}
         fields = {"index": {"type": "integer"}, "source": {"type": "string"},
                   "continues_previous": {"type": "boolean"}, "uncertain": {"type": "boolean"}}
         if translate:
@@ -90,6 +93,11 @@ class ContextualTranslator:
             "Übernimm den OCR-Text in source und korrigiere ausschließlich offensichtliche Lesefehler, "
             "wenn Nachbarblasen oder Kapitelkontext sie eindeutig machen. Keine Übersetzung, kein Umschreiben. "
             "Wenn du beim Originaltext unsicher bist, setze uncertain wahr. "
+            "Bei ocr_review_required prüfe besonders, ob die Baberu-Lesung sprachlich sinnvoll ist und "
+            "zu den Nachbarblasen passt. Verwende sie bei einer plausiblen Lesung, auch bei gedehnten "
+            "Buchstaben oder Satzfragmenten. Rate keine neuen Wörter, Sprecher oder Handlung dazu. "
+            "Bei Zeichensalat oder nicht plausibler Lesung setze uncertain wahr. "
+            "Im kombinierten Übersetzungsmodus lass german für solche verworfenen Kandidaten leer. "
             "Setze continues_previous wahr, wenn diese Blase den Satz oder dieselbe Äußerung in der "
             "unmittelbar vorherigen Blase fortsetzt. Thematische Ähnlichkeit allein genügt nicht. "
             "Beachte Sprecherwechsel, Panelgrenzen, Satzzeichen und den Kapitelkontext. "
@@ -104,7 +112,8 @@ class ContextualTranslator:
                 isinstance(item, dict) and type(item.get("index")) is int
                 and isinstance(item.get("source"), str) and (translate or item["source"].strip())
                 and type(item.get("continues_previous")) is bool and type(item.get("uncertain")) is bool
-                and (not translate or isinstance(item.get("german"), str) and item["german"].strip())
+                and (not translate or isinstance(item.get("german"), str)
+                     and (item["german"].strip() or (item["uncertain"] and item["index"] in review_indices)))
                 for item in bubbles) or [item["index"] for item in bubbles] != indices:
             raise RuntimeError("Das Modell lieferte kein gültiges Transkript für die angeforderten Blasen.")
         return bubbles
@@ -221,7 +230,8 @@ class ChapterContext:
             if economical and (index == number or abs(index - number) > 1):
                 continue
             excerpt = " | ".join(item["original"] for item in self.analyses[index]["regions"]
-                                 if item["status"] == "offen" and not item.get("sound_effect"))
+                                 if item["status"] == "offen" and not item.get("sound_effect")
+                                 and not item.get("ocr_review_required"))
             if excerpt and remaining:
                 extracts[index] = excerpt[:min(remaining, 1700)]
                 remaining -= len(extracts[index])
@@ -288,7 +298,8 @@ class ChapterContext:
             original = bubble["text"]
             entry = reviewed.get(index)
             source = original
-            uncertain = False
+            required = bubble.get("ocr_review_required", False)
+            uncertain = required
             if entry:
                 candidate = _normalized(entry["source"]) or original
                 uncertain = (entry["uncertain"] or
@@ -296,12 +307,15 @@ class ChapterContext:
                                              autojunk=False).ratio() < 0.8)
                 if not uncertain and not bubble["sound_effect"]:
                     source = candidate
-            if not (group and index - group < 16 and entry and previous_reviewed
+            rejected = required and (uncertain or not entry or
+                                     (translate and not entry.get("german", "").strip()))
+            if not (not rejected and group and index - group < 16 and entry and previous_reviewed
                     and entry["continues_previous"] and not bubble["sound_effect"] and not previous_effect):
                 group = index
             transcript.append({"index": index, "group": group, "source": source, "original": original,
-                               "reviewed": entry is not None, "uncertain": uncertain})
-            previous_reviewed = entry is not None
+                               "reviewed": entry is not None, "uncertain": uncertain,
+                               **({"ocr_rejected": rejected} if required else {})})
+            previous_reviewed = entry is not None and not rejected
             previous_effect = bubble["sound_effect"]
         return transcript, reviewed
 
@@ -315,7 +329,8 @@ class ChapterContext:
             economical = bool(self.settings.get("chatgpt_model"))
             transcript, reviewed = self._dialogue_transcript(engine, number, language, layout, translate=economical)
             if economical:
-                return [self._apply_terms(engine, language, item["source"], reviewed[item["index"]]["german"])
+                return [None if item.get("ocr_rejected") else
+                        self._apply_terms(engine, language, item["source"], reviewed[item["index"]]["german"])
                         for item in transcript], transcript
             answer = []
             start = 0
@@ -324,21 +339,31 @@ class ChapterContext:
                 if end < len(records) and transcript[end]["group"] <= end:
                     end = transcript[end]["group"] - 1
                 batch = transcript[start:end]
-                texts = [item["source"] for item in batch]
-                notes = self.model_context(number, language, texts)
-                notes.update(bubble_layout=layout[max(0, start - 2):end + 2],
-                             translate_indices=list(range(start + 1, end + 1)))
-                if any(item["reviewed"] for item in batch):
-                    notes["dialogue_transcript"] = batch
-                translated = engine.translate(language, texts, notes)
-                answer.extend(self._apply_terms(engine, language, original, german)
-                              for original, german in zip(texts, translated, strict=True))
+                eligible = [item for item in batch if not item.get("ocr_rejected")]
+                translated_by_index = {}
+                if eligible:
+                    texts = [item["source"] for item in eligible]
+                    notes = self.model_context(number, language, texts)
+                    rejected_indices = {item["index"] for item in transcript if item.get("ocr_rejected")}
+                    notes.update(bubble_layout=[item for item in layout[max(0, start - 2):end + 2]
+                                                if item["index"] not in rejected_indices],
+                                 translate_indices=[item["index"] for item in eligible])
+                    if any(item["reviewed"] for item in eligible):
+                        notes["dialogue_transcript"] = eligible
+                    translated = engine.translate(language, texts, notes)
+                    translated_by_index = {
+                        item["index"]: self._apply_terms(engine, language, item["source"], german)
+                        for item, german in zip(eligible, translated, strict=True)}
+                answer.extend(translated_by_index.get(item["index"]) for item in batch)
                 start = end
             return answer, transcript
 
         answer = []
         pending = []
         for record in records:
+            if record.get("ocr_review_required"):
+                answer.append(None)
+                continue
             text = record["original"]
             reuse = (len(text) >= 10 and not record.get("sound_effect") and not record.get("emphasis")
                      and sentence_case(language, text) == text)
@@ -371,6 +396,7 @@ class ChapterContext:
                      for neighbor in range(max(0, index - 2), min(len(records), index + 3))}
         groups = {transcript[index]["group"] for index in indices}
         neighbors.update(index for index, item in enumerate(transcript) if item["group"] in groups)
+        neighbors = {index for index in neighbors if not transcript[index].get("ocr_rejected")}
         notes.update(compact=compact, bubble_layout=[layout[index] for index in sorted(neighbors)],
                      translate_indices=[index + 1 for index in indices],
                      dialogue_transcript=[{**transcript[index], "german": translations[index]}

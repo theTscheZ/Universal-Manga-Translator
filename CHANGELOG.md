@@ -1,5 +1,7 @@
 # Changelog
 
+- Unsichere Baberu-Dialoge mit brauchbarer Position werden im vorhandenen Transkript-Schritt auf Plausibilität geprüft.
+
 - Eingerichtetes Baberu liest neue Kapitel standardmäßig; Tesseract bleibt für Positionierung und als Rückfall.
 
 - Koharu Layout HighRes als alternativer lokaler Zusatzdetektor für Vorschau und neue Kapitelaufträge.
