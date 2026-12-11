@@ -1,5 +1,7 @@
 # Changelog
 
+- Tabellenspalten passen sich automatisch an die Überschrift und den breitesten Inhalt der gefilterten Liste an. Ziehen überschreibt die Breite, Doppelklick auf den Spaltentrenner schaltet zurück auf automatisch.
+
 - Bibliothek: heruntergeladene Originalbilder, gerenderte Seiten und fertige PDFs gemeinsam verwalten. Auswahlrahmen und Entf; bestätigte Löschung entfernt nur zugeordnete Dateien, keine privaten Importquellen.
 
 - Warteschlange, Bibliothek und Verlauf zeigen freie, verstellbare Spalten statt zusammengesetzter Zeilentitel; Datum basiert auf dem gespeicherten letzten Start.

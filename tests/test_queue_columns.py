@@ -4,10 +4,11 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import tkinter as tk
+from tkinter import ttk
 from unittest import TestCase
 from unittest.mock import patch
 
-from manga_translator.desktop import Desktop, _queue_row
+from manga_translator.desktop import Desktop, _queue_row, _set_rows
 from manga_translator.desktop_service import DesktopService
 from manga_translator.jobs import Queue, job_settings
 from manga_translator.ui_widgets import AutoScrollbar
@@ -47,6 +48,75 @@ class QueueColumnDataTests(TestCase):
 
 
 class QueueColumnTkTests(TestCase):
+    def test_content_fit_includes_offscreen_rows_and_restores_automatic_width(self):
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+
+        def close():
+            for timer in root.tk.splitlist(root.tk.call("after", "info")):
+                root.after_cancel(timer)
+            root.destroy()
+
+        self.addCleanup(close)
+        with TemporaryDirectory() as work, patch("manga_translator.desktop.models.installed_models", return_value=[]):
+            app = Desktop(root, DesktopService(Path(work) / "queue.sqlite3"))
+            root.geometry("1000x650+5+5")
+            app.show("Bibliothek")
+            root.update()
+            tree = app.library_tree
+            font = ttk.Style(root).lookup("Treeview", "font") or "TkDefaultFont"
+
+            def measure(value):
+                return int(root.tk.call("font", "measure", font, value))
+
+            # More characters does not necessarily mean wider text.
+            wider, narrower = "WWWWWWWWWWWWWWWWWW", "iiiiiiiiiiiiiiiiiiiiiiiiiii"
+            self.assertGreater(len(narrower), len(wider))
+            self.assertGreater(measure(wider), measure(narrower))
+            rows = [(str(n), ("Serie", str(n), narrower, "PDF", "Fertig", "—", "Lokal")) for n in range(20)]
+            _set_rows(tree, rows)
+            root.update()
+            before = tree.column("title", "width")
+            long_row = [("999", ("Serie", "999", wider, "PDF", "Fertig", "—", "Lokal"))]
+            _set_rows(tree, rows + long_row)
+            root.update()
+            self.assertFalse(tree.bbox("999"))
+            self.assertEqual(tree.column("title", "width") - before, measure(wider) - measure(narrower))
+            self.assertEqual(app.tabs["Bibliothek"].canvas.xview(), (0.0, 1.0))
+            _set_rows(tree, rows)
+            root.update()
+            self.assertEqual(tree.column("title", "width"), before)
+
+            def separator():
+                x, y, width, _ = tree.bbox("0", "title")
+                header_y = y // 2
+                edge = next(pos for pos in range(x + width - 5, x + width + 6)
+                            if tree.identify_region(pos, header_y) == "separator"
+                            and tree.identify_column(pos) == "#3")
+                return edge, header_y
+
+            x, y = separator()
+            tree.event_generate("<ButtonPress-1>", x=x, y=y, time=100)
+            tree.event_generate("<Motion>", x=x + 35, y=y, state=0x100, time=140)
+            tree.event_generate("<ButtonRelease-1>", x=x + 35, y=y, time=180)
+            root.update()
+            manual = tree.column("title", "width")
+            self.assertGreater(manual, before)
+            _set_rows(tree, rows + long_row)
+            root.update()
+            self.assertEqual(tree.column("title", "width"), manual)
+            x, y = separator()
+            for at in (2000, 2100):
+                tree.event_generate("<ButtonPress-1>", x=x, y=y, time=at)
+                tree.event_generate("<ButtonRelease-1>", x=x, y=y, time=at + 25)
+            root.update()
+            self.assertEqual(tree.column("title", "width"), before + measure(wider) - measure(narrower))
+            _set_rows(tree, rows)
+            root.update()
+            self.assertEqual(tree.column("title", "width"), before)
+
     def test_resize_headers_without_marquee_or_widening_outer_panes(self):
         try:
             root = tk.Tk()

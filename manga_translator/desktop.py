@@ -29,7 +29,7 @@ from .staged_chapter import original_location
 from .replay import REPLAY_STAGES, rendered_directory
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
-from .ui_widgets import (AutoScrollbar, Choice, Scrollable, SelectableLabel, copyable_tree,
+from .ui_widgets import (AutoScrollbar, Choice, ColumnWidths, Scrollable, SelectableLabel, copyable_tree,
                          popup_menu, post_popup, show_message)
 
 
@@ -60,23 +60,23 @@ def _chatgpt_menu_choices(options):
                   else f"{label} ({model_id})") for model_id, label in unique.items())
 
 
-def _tree(parent, columns, select="browse", *, horizontal=True):
+def _tree(parent, columns, select="browse"):
     frame = ttk.Frame(parent)
     tree = ttk.Treeview(frame, columns=tuple(column[0] for column in columns),
                         show="headings", selectmode=select)
-    for name, label, width, stretch in columns:
+    for name, label in columns:
         tree.heading(name, text=label, anchor="w")
-        tree.column(name, width=width, minwidth=min(width, 70), stretch=stretch)
+        tree.column(name, width=60, minwidth=24, stretch=False)
     scroll = AutoScrollbar(frame, orient="vertical", command=tree.yview)
     frame.columnconfigure(0, weight=1)
     frame.rowconfigure(0, weight=1)
     tree.grid(row=0, column=0, sticky="nsew")
     scroll.grid(row=0, column=1, sticky="ns")
     tree.configure(yscrollcommand=scroll.set)
-    if horizontal:
-        across = AutoScrollbar(frame, orient="horizontal", command=tree.xview)
-        across.grid(row=1, column=0, sticky="ew")
-        tree.configure(xscrollcommand=across.set)
+    across = AutoScrollbar(frame, orient="horizontal", command=tree.xview)
+    across.grid(row=1, column=0, sticky="ew")
+    tree.configure(xscrollcommand=across.set)
+    tree.column_widths = ColumnWidths(tree)
     copyable_tree(tree)
     return frame, tree
 
@@ -94,16 +94,21 @@ def _local_table_scroll(frame, tree, *, rows=6):
 def _set_rows(tree, rows):
     selected = tree.selection()
     identifiers = set()
+    changed = False
     for identifier, values in rows:
         identifiers.add(identifier)
         if tree.exists(identifier):
             if tuple(map(str, tree.item(identifier, "values"))) != tuple(map(str, values)):
                 tree.item(identifier, values=values)
+                changed = True
         else:
             tree.insert("", "end", iid=identifier, values=values)
+            changed = True
     for identifier in tree.get_children():
         if identifier not in identifiers:
             tree.delete(identifier)
+            changed = True
+    tree.column_widths.set_rows(rows, changed=changed)
     selection = tuple(identifier for identifier in selected if identifier in identifiers)
     if selection and selection != tree.selection():
         tree.selection_set(selection)
@@ -373,8 +378,8 @@ class Desktop:
 
         results = ttk.Frame(body, style="Card.TFrame", padding=(12, 10))
         section_heading(results, "Suchergebnisse")
-        wrapped, self.title_tree = _tree(results, (("title", "Titel", 180, True),))
-        wrapped.pack(fill="both", expand=True)
+        title_table, self.title_tree = _tree(results, (("title", "Titel"),))
+        title_table.pack(fill="both", expand=True)
         self.title_tree.bind("<<TreeviewSelect>>", self._manga_selected)
 
         detail = ttk.Frame(body, style="Card.TFrame", padding=(13, 10))
@@ -403,12 +408,12 @@ class Desktop:
         ttk.Button(controls, text="Kapitel laden", command=self._load_feed).pack(side="left", padx=(6, 0))
         ttk.Button(controls, text="Manga-Kontext", command=self._online_context).pack(side="left", padx=(6, 0))
 
-        chapter_columns = (("chapter", "Kapitel", 155, True),
-                           ("vol", "Band", 50, False),
-                           ("lang", "Sprache", 85, False),
-                           ("pages", "Seiten", 55, False),
-                           ("state", "Status", 76, False))
-        wrapped, self.chapter_tree = _tree(detail, chapter_columns, "extended")
+        chapter_columns = (("chapter", "Kapitel"),
+                           ("vol", "Band"),
+                           ("lang", "Sprache"),
+                           ("pages", "Seiten"),
+                           ("state", "Status"))
+        chapter_table, self.chapter_tree = _tree(detail, chapter_columns, "extended")
         actions = ttk.Frame(detail, style="Panel.TFrame")
         actions.pack(side="bottom", fill="x", pady=(8, 0))
         extras = ttk.Frame(detail, style="Panel.TFrame")
@@ -433,7 +438,8 @@ class Desktop:
         ttk.Button(extras, text="Neu verarbeiten", command=lambda: self._enqueue_online(fresh=True)).pack(
             side="left", padx=(0, 6))
         ttk.Button(extras, text="Nur herunterladen", command=lambda: self._enqueue_online(True)).pack(side="left")
-        wrapped.pack(fill="both", expand=True)
+        _local_table_scroll(chapter_table, self.chapter_tree)
+        chapter_table.pack(fill="both", expand=True)
 
         canvas = self.tabs["Entdecken"].canvas
         wide = None
@@ -452,14 +458,7 @@ class Desktop:
             results.grid(row=0, column=0, sticky="nsew", padx=(0, 12 if wide else 0))
             detail.grid(row=0 if wide else 1, column=1 if wide else 0, sticky="nsew",
                         pady=(0, 0) if wide else (12, 0))
-            # Updating a tree's height also recalculates its requested width from
-            # current columns. Reset the stretched columns before stacking.
-            self.title_tree.column("title", width=180)
-            self.title_tree.configure(height=6 if wide else 3)
-            for column, _label, width, _stretch in chapter_columns:
-                self.chapter_tree.column(column, width=width)
-            if int(self.chapter_tree.cget("height")) != 6:
-                self.chapter_tree.configure(height=6)
+            _local_table_scroll(title_table, self.title_tree, rows=6 if wide else 3)
 
         canvas.bind("<Configure>", reflow, add="+")
         reflow()
@@ -781,13 +780,13 @@ class Desktop:
         frame = self._tab("Bibliothek", "Bibliothek", "Heruntergeladene Bilder und exportierte PDFs verwalten.")
         library = section_card(frame, "Gespeicherte Kapitel", "Kapitel per Klick, Strg, Shift oder Auswahlrahmen markieren.",
                                expand=True)
-        wrapped, self.library_tree = _tree(library, (("series", "Serie", 150, False),
-                                                       ("chapter", "Kapitel", 65, False),
-                                                       ("title", "Titel", 173, False),
-                                                       ("files", "Dateien", 157, False),
-                                                       ("status", "Status", 105, False),
-                                                       ("started", "Letzter Start", 134, False),
-                                                       ("src", "Quelle", 72, False)), select="extended")
+        wrapped, self.library_tree = _tree(library, (("series", "Serie"),
+                                                       ("chapter", "Kapitel"),
+                                                       ("title", "Titel"),
+                                                       ("files", "Dateien"),
+                                                       ("status", "Status"),
+                                                       ("started", "Letzter Start"),
+                                                       ("src", "Quelle")), select="extended")
         _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
         self.library_entries = {}
@@ -1111,18 +1110,17 @@ class Desktop:
         ttk.Separator(self.queue_list).pack(fill="x", pady=(0, 4))
         px = self.root._manga_theme.px
         columns = (
-            ("title", "Titel", px(185), False),
-            ("series", "Serie", px(124), False),
-            ("chapter", "Kapitel", px(67), False),
-            ("status", "Status", px(122), False),
-            ("started", "Letzter Start", px(139), False),
+            ("title", "Titel"),
+            ("series", "Serie"),
+            ("chapter", "Kapitel"),
+            ("status", "Status"),
+            ("started", "Letzter Start"),
         )
         self.queue_table, self.queue_tree = _tree(self.queue_list, columns, select="extended")
         self.queue_tree.configure(show="tree headings", height=5, style="Queue.Treeview")
         self.queue_tree.heading("#0", text="Bild", anchor="w")
         self.queue_tree.column("#0", width=px(91), minwidth=px(70), stretch=False)
-        for column, minwidth in (("title", 68), ("series", 62), ("chapter", 55), ("status", 58), ("started", 86)):
-            self.queue_tree.column(column, minwidth=px(minwidth))
+        self.queue_tree.column_widths.image_column = (self._queue_art_default.width() + px(15), "#0")
         # Scroll widened columns inside the table instead of letting their requested
         # widths widen the whole Scrollable page and shove the preview aside.
         self.queue_table.configure(width=1)
@@ -1855,15 +1853,16 @@ class Desktop:
         ttk.Entry(controls, textvariable=self.history_search, width=22).pack(side="left", fill="x", expand=True)
         ttk.Checkbutton(controls, text="Ausgeblendete Einträge", variable=self.history_archived,
                         command=self._refresh_history, style="Switch.TCheckbutton").pack(side="left", padx=(12, 0))
-        wrapped, self.history_tree = _tree(history, (("series", "Serie", 150, False),
-                                                       ("chapter", "Kapitel", 65, False),
-                                                       ("title", "Titel", 173, False),
-                                                       ("status", "Status", 105, False),
-                                                       ("started", "Letzter Start", 134, False),
-                                                       ("detail", "Hinweis", 180, False)), select="extended")
+        wrapped, self.history_tree = _tree(history, (("series", "Serie"),
+                                                       ("chapter", "Kapitel"),
+                                                       ("title", "Titel"),
+                                                       ("status", "Status"),
+                                                       ("started", "Letzter Start"),
+                                                       ("detail", "Hinweis")), select="extended")
         _local_table_scroll(wrapped, self.history_tree)
         wrapped.pack(fill="both", expand=True)
-        self.history_tree.bind("<Double-1>", lambda _: self._open_history_pdf())
+        self.history_tree.bind("<Double-1>", lambda event: self._open_history_pdf()
+                               if self.history_tree.identify_region(event.x, event.y) == "cell" else None, add="+")
         actions = ttk.Frame(history, style="Panel.TFrame")
         actions.pack(fill="x", pady=(9, 0))
         ttk.Button(actions, text="PDF öffnen", command=self._open_history_pdf,
@@ -1935,8 +1934,9 @@ class Desktop:
     def _models_tab(self):
         frame = self._tab("Modelle", "Heruntergeladene Modelle", "Lokale OCR-, Detektor- und Übersetzungsmodelle.")
         model_card = section_card(frame, "Modelle auf diesem PC", expand=True)
-        wrapped, self.models_tree = _tree(model_card, (("model", "Modell", 150, True), ("kind", "Verwendung", 150, True),
-                                                 ("size", "Größe", 80, False)))
+        wrapped, self.models_tree = _tree(model_card, (("model", "Modell"), ("kind", "Verwendung"),
+                                                 ("size", "Größe")))
+        _local_table_scroll(wrapped, self.models_tree)
         wrapped.pack(fill="both", expand=True)
         actions = ttk.Frame(model_card, style="Panel.TFrame")
         actions.pack(fill="x", pady=(9, 0))

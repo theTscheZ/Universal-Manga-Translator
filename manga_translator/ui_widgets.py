@@ -369,3 +369,100 @@ def copyable_tree(tree):
 
     tree.bind("<Button-3>", menu_for_cell, add="+")
     tree.bind("<<Copy>>", keyboard_copy, add="+")
+
+
+class ColumnWidths:
+    """Size a flat table from rendered cell text, with per-column manual overrides."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.image_column = None
+        self.manual = set()
+        self.natural = {}
+        self.rows = None
+        self.pressed = None
+        self.pending = None
+        tree.bind("<ButtonPress-1>", self._press, add="+")
+        tree.bind("<ButtonRelease-1>", self._release, add="+")
+        tree.bind("<Double-Button-1>", self._double, add="+")
+        tree.bind("<Destroy>", self._destroy, add="+")
+        self.set_rows([], changed=True)
+
+    def set_rows(self, rows, *, changed):
+        if changed:
+            self.rows = rows
+            self._schedule()
+
+    def _schedule(self):
+        if self.pending is None and self.rows is not None and self.pressed is None:
+            self.pending = self.tree.after_idle(self._fit)
+
+    def _fit(self):
+        self.pending = None
+        if self.pressed is not None:
+            return
+        tree = self.tree
+        style = ttk.Style(tree)
+        name = tree.cget("style") or "Treeview"
+        body_font = style.lookup(name, "font") or "TkDefaultFont"
+        head_font = style.lookup(f"{name}.Heading", "font") or "TkHeadingFont"
+        pad = tree.winfo_toplevel()._manga_theme.px(22)
+        columns = tuple(tree["columns"])
+        widths = [int(tree.tk.call("font", "measure", head_font, tree.heading(column, "text")))
+                  for column in columns]
+        measured = {}
+        for _, values in self.rows:
+            for index, value in enumerate(values):
+                if index >= len(columns):
+                    break
+                label = str(value)
+                if label not in measured:
+                    measured[label] = max((int(tree.tk.call("font", "measure", body_font, line))
+                                           for line in label.split("\n")), default=0)
+                widths[index] = max(widths[index], measured[label])
+        self.rows = None
+        self.natural = {column: width + pad for column, width in zip(columns, widths)}
+        if self.image_column:
+            width, column = self.image_column
+            self.natural[column] = width
+        for column in self.natural:
+            if column not in self.manual:
+                self._apply(column)
+
+    def _apply(self, column):
+        width = self.natural.get(column)
+        if width is not None and self.tree.column(column, "width") != width:
+            self.tree.column(column, width=width)
+
+    def _separator(self, event):
+        tree = self.tree
+        if tree.identify_region(event.x, event.y) == "separator":
+            index = tree.identify_column(event.x)
+            return "#0" if index == "#0" else str(tree.column(index, "id"))
+        return None
+
+    def _press(self, event):
+        if column := self._separator(event):
+            self.pressed = (column, self.tree.column(column, "width"))
+
+    def _release(self, _event):
+        if self.pressed:
+            column, before = self.pressed
+            if self.tree.column(column, "width") != before:
+                self.manual.add(column)
+            self.pressed = None
+            self._schedule()
+
+    def _double(self, event):
+        if column := self._separator(event):
+            self.manual.discard(column)
+            self.pressed = None
+            self._apply(column)
+            self._schedule()
+            return "break"
+        return None
+
+    def _destroy(self, _event):
+        if self.pending is not None:
+            self.tree.after_cancel(self.pending)
+            self.pending = None

@@ -44,7 +44,7 @@ class QueueSelection:
             ("<Shift-F10>", self.keyboard_menu), ("<Menu>", self.keyboard_menu),
             ("<Destroy>", self.cancel),
         ):
-            tree.bind(seq, fn)
+            tree.bind(seq, fn, add="+")
         tree.bind("<Escape>", self.cancel, add="+")
 
     def set_selection(self, rows, focus):
