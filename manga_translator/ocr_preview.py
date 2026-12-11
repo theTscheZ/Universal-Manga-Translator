@@ -8,10 +8,10 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-from . import detector, formats, ocr, page
+from . import detector, formats, koharu, ocr, page
 
 
-def analyze(path, number, source, assets, comic_detector=False):
+def analyze(path, number, source, assets, comic_detector=False, *, koharu_detector=False):
     if number < 1:
         raise ValueError("Die erste Seite hat die Nummer 1.")
     paths_file = assets / "windows-tools.json"
@@ -26,7 +26,9 @@ def analyze(path, number, source, assets, comic_detector=False):
             for variant in (profile,) if language == "en" else (profile, profile + "_vert"):
                 if not (assets / "tessdata" / f"{variant}.traineddata").is_file():
                     raise ValueError(f"OCR-Profil fehlt: {variant}. Bitte das Setup ausführen.")
-    if comic_detector and not detector.model_path(assets).is_file():
+    if koharu_detector:
+        koharu.require(assets)
+    elif comic_detector and not detector.model_path(assets).is_file():
         raise ValueError("Comic-Textdetektor fehlt. In den Einstellungen einrichten.")
     with formats.chapter_pages(path) as pages:
         if not 1 <= number <= len(pages):
@@ -34,7 +36,7 @@ def analyze(path, number, source, assets, comic_detector=False):
         name, load = pages[number - 1]
         image = load()
     result = page.recognize(image, source, True, tesseract, assets, False, extended=True,
-                            comic_detector=comic_detector, diagnostics=True)
+                            comic_detector=comic_detector, diagnostics=True, koharu_detector=koharu_detector)
     return name, image, result
 
 
@@ -53,7 +55,8 @@ def show(parent, name, image, result):
     controls.pack(anchor="w", fill="x")
     ttk.Radiobutton(controls, text="OCR-Ergebnis", variable=layer, value="ocr",
                     command=lambda: switch()).pack(side="left", padx=(0, 12))
-    ttk.Radiobutton(controls, text="Comic-Detektor vor Filtern", variable=layer, value="detector",
+    ttk.Radiobutton(controls, text=result.get("detector_label", "Comic-Detektor vor Filtern"),
+                    variable=layer, value="detector",
                     command=lambda: switch()).pack(side="left")
     summary = tk.StringVar()
     details = tk.StringVar()
@@ -71,7 +74,7 @@ def show(parent, name, image, result):
         if layer.get() == "detector":
             regions = detector_regions or []
             if detector_regions is None:
-                summary.set("Der Comic-Textdetektor war für diesen Lauf nicht aktiv.")
+                summary.set("Für diesen Lauf war kein Zusatzdetektor aktiv.")
             else:
                 summary.set(f"{len(regions)} Modellvorschläge ab 10 % · Blau: an OCR weitergegeben · "
                             "Orange: verworfen · Schwächere Vorschläge werden nicht angezeigt.")

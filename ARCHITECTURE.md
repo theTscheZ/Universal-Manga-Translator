@@ -1,6 +1,6 @@
 # Architektur
 
-Die OCR-Vorschau liest eine einzelne Seite über den gemeinsamen Import und die reguläre Regionensuche. Der Diagnosemodus erhält auch verworfene Kandidaten, ohne die Kapitelwarteschlange, Übersetzer oder Renderer aufzurufen. Tkinter zeichnet die Markierungen separat auf der Vorschau.
+Die OCR-Vorschau liest eine einzelne Seite über den gemeinsamen Import und die reguläre Regionensuche. Der Diagnosemodus erhält auch verworfene Kandidaten, ohne die Kapitelwarteschlange, Übersetzer oder Renderer aufzurufen. Tkinter zeichnet die Markierungen separat auf der Vorschau. Koharu ist ein optionaler ONNX-Zusatzdetektor für Vorschau und neue Kapitelaufträge. Die Auswahl wird beim Einreihen gespeichert; alte Aufträge behalten ihren Detektor. Koharu nutzt die lokale CPU und ersetzt weder OCR noch die sicheren Renderregeln.
 
 Die CLI übergibt dekodierte Seiten an Texterkennung und Satz. Eine Seite bleibt ein RGB-Bild in Originalauflösung. Jede erkannte Region hat ein Rechteck und eine lokale Maske. Tesseract liefert Text und Wortpositionen. Die Reihenfolge verwendet die vertikale Position und bei überlappenden Zeilen die eingestellte Leserichtung.
 

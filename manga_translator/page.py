@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import detector, ocr, panels, render
+from . import detector, koharu, ocr, panels, render
 
 
 def _german_text(text):
@@ -44,12 +44,15 @@ def _pixels(image):
 
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
-              extended=False, comic_detector=False, *, diagnostics=False):
-    _, gray = _pixels(image)
+              extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False):
+    pixels, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
-    detector_trace = [] if comic_detector and diagnostics else None
-    if comic_detector:
+    detector_trace = [] if (comic_detector or koharu_detector) and diagnostics else None
+    if koharu_detector:
+        extra = koharu.proposals(pixels, regions, assets, diagnostics=detector_trace, translate_sfx=translate_sfx)
+        regions = ocr.sort_regions(regions + extra, right_to_left)
+    elif comic_detector:
         extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
         regions = ocr.sort_regions(regions + extra, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
@@ -71,7 +74,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         if panel_number is not None:
             record["panel"] = panel_number
         if region.detected_text:
-            record["detector"] = "comic"
+            record["detector"] = "koharu" if koharu_detector else "comic"
         if region.extra_outline and reading is None and not diagnostics:
             continue
         if diagnostics and reading is None:
@@ -85,7 +88,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                           vertical=reading.vertical)
             # In a closed bubble, a dictionary match alone cannot distinguish
             # dialogue from an effect. Keep only distinctive, stylized spellings.
-            sound_effect = ocr.is_sound_effect(reading.text) and (
+            sound_effect = region.known_sound_effect or ocr.is_sound_effect(reading.text) and (
                 region.detected_text or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", reading.text.strip()))
             )
             if sound_effect:
@@ -106,6 +109,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               "seconds": {"detection": detection_time, "ocr": seconds(start)}}
     if diagnostics:
         result["comic_detector_trace"] = detector_trace
+        if koharu_detector:
+            result["detector_label"] = "Koharu vor Filtern"
     return result
 
 

@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import chatgpt, detector, formats, models, ocr_preview
+from . import chatgpt, detector, formats, koharu, models, ocr_preview
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .profile_dialog import ProfileDialog
@@ -517,7 +517,9 @@ class Desktop:
             if number is None:
                 return
         source = next(code for code, label in SOURCES.items() if label == self.import_source.get())
-        use_detector = self.service.settings().get("comic_detector", False)
+        options = self.service.settings()
+        use_detector = options.get("comic_detector", False)
+        use_koharu = options.get("koharu_detector", False)
         self._set_ocr_preview_busy(True)
         self.status.set("Prüfe Texterkennung lokal …")
 
@@ -530,7 +532,8 @@ class Desktop:
             self._set_ocr_preview_busy(False)
             self._error(message)
 
-        self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector), finished, failed)
+        self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector,
+                                               koharu_detector=use_koharu), finished, failed)
 
     def _browse_import(self, directory):
         path = (filedialog.askdirectory(parent=self.root) if directory else
@@ -679,7 +682,9 @@ class Desktop:
         self.library_path = tk.StringVar(value=self.preferences["library"])
         self.german = tk.BooleanVar(value=self.preferences["keep_german"])
         self.keep_pages = tk.BooleanVar(value=self.preferences["keep_pages"])
-        self.comic_detector = tk.BooleanVar(value=self.preferences["comic_detector"])
+        self.text_detector = tk.StringVar(value=koharu.LABEL if self.preferences.get("koharu_detector")
+                                              else "Comic-Textdetektor" if self.preferences["comic_detector"]
+                                              else "Aus")
         langs = {code: LANGUAGES[code] for code in ("en", "ja", "ko", "zh")}
         self.preferred_lang = tk.StringVar(value=langs.get(self.preferences["preferred_language"], "Englisch"))
         ttk.Label(frame, text="Bibliotheksordner", style="Section.TLabel").pack(anchor="w", pady=(4, 8))
@@ -722,9 +727,10 @@ class Desktop:
                 anchor="w", pady=(9, 4))
         ocr_options = ttk.Frame(frame)
         ocr_options.pack(fill="x", pady=(10, 4))
-        ttk.Checkbutton(ocr_options, text="Comic-Textdetektor zusätzlich verwenden",
-                        variable=self.comic_detector).pack(side="left")
-        self.install_detector = ttk.Button(ocr_options, text="Comic-Textdetektor einrichten",
+        ttk.Label(ocr_options, text="Zusatzdetektor").pack(side="left", padx=(0, 8))
+        ttk.Combobox(ocr_options, textvariable=self.text_detector, state="readonly",
+                     values=("Aus", "Comic-Textdetektor", koharu.LABEL), width=23).pack(side="left")
+        self.install_detector = ttk.Button(ocr_options, text="Detektor einrichten",
                                            command=self._install_comic_detector)
         self.install_detector.pack(side="left", padx=12)
         ttk.Button(frame, text="Speichern", style="Accent.TButton", command=self._save_settings).pack(
@@ -749,7 +755,8 @@ class Desktop:
                                                   "chatgpt_model": self.chatgpt_model.get(),
                                                   "keep_german": self.german.get(), "preferred_language": language,
                                                  "keep_pages": self.keep_pages.get(),
-                                                 "comic_detector": self.comic_detector.get()})
+                                                 "comic_detector": self.text_detector.get() == "Comic-Textdetektor",
+                                                 "koharu_detector": self.text_detector.get() == koharu.LABEL})
             self.status.set("Einstellungen für neue Aufträge gespeichert.")
         except (OSError, ValueError) as error:
             self._error(str(error))
@@ -800,23 +807,27 @@ class Desktop:
         self._task(lambda: models.pull(model, progress), finished, failed)
 
     def _install_comic_detector(self):
+        name = self.text_detector.get()
+        if name == "Aus":
+            self.status.set("Wähle zuerst einen Zusatzdetektor.")
+            return
+        installer = koharu.install if name == koharu.LABEL else detector.install
         self.install_detector.configure(state="disabled")
-        self.status.set("Lade Comic-Textdetektor …")
+        self.status.set(f"Richte {name} ein …")
 
         def progress(message):
             self.events.put((self.status.set, message))
 
         def success(_):
             self.install_detector.configure(state="normal")
-            self.comic_detector.set(True)
+            self.text_detector.set(name)
             self._save_settings()
-            self.status.set("Comic-Textdetektor ist für neue Aufträge aktiv.")
 
         def failed(message):
             self.install_detector.configure(state="normal")
             self._error(message)
 
-        self._task(lambda: detector.install(ASSETS, progress), success, failed)
+        self._task(lambda: installer(ASSETS, progress), success, failed)
 
     def _test_model(self):
         model = self._selected_model()

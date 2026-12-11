@@ -1,5 +1,7 @@
 # Changelog
 
+- Koharu Layout HighRes als alternativer lokaler Zusatzdetektor für Vorschau und neue Kapitelaufträge.
+
 - Zweite Ebene in der OCR-Vorschau: Comic-Detektor-Vorschläge vor dem Filtern, mit Modellwert und Ablehnungsgrund.
 
 - Lokale OCR-Vorschau unter Dateiimport: Regionen auf der Originalseite anklicken und Lesung oder Grund fürs Überspringen sehen.

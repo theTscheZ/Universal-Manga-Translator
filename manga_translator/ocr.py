@@ -31,6 +31,7 @@ class Region:
     mask: np.ndarray
     detected_text: bool = False
     extra_outline: bool = False
+    known_sound_effect: bool = False
 
     def crop(self, pixels):
         x, y, width, height = self.box

@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import detector, ocr, render
+from . import detector, koharu, ocr, render
 from .chapter import PROCESS_ERRORS, process
 from .chatgpt import DEFAULT_MODEL, sign_in
 from .context import read_entries
@@ -56,7 +56,9 @@ def _preflight(settings):
     for name in needed:
         if not (ASSETS / name).is_file():
             raise ValueError(f"Lokale Datei fehlt: {name}. Bitte das Setup ausführen.")
-    if settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
+    if settings.get("koharu_detector"):
+        koharu.require(ASSETS)
+    elif settings.get("comic_detector") and not detector.model_path(ASSETS).is_file():
         raise ValueError("Comic-Textdetektor fehlt. In der App unter Einstellungen einrichten.")
     return tesseract, node
 
@@ -66,7 +68,9 @@ def _chapter_arguments(parser):
     parser.add_argument("--output", "-o", type=Path, required=True, help="Ausgabeverzeichnis")
     parser.add_argument("--source", choices=("auto", *ocr.OCR_PROFILES), default="auto")
     parser.add_argument("--direction", choices=("rtl", "ltr"), default="rtl")
-    parser.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
+    detectors = parser.add_mutually_exclusive_group()
+    detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
+    detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
     parser.add_argument("--keep-pages", action="store_true", help="Einzelne PNG-Seiten zusätzlich zum PDF behalten")
     parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")
     parser.add_argument("--series", help="Serienname für das kapitelspezifische Übersetzungsgedächtnis")
@@ -92,6 +96,7 @@ def _add(queue, args, reuse=False):
         raise ValueError("Die Kapitelnummer muss mindestens 0 sein.")
     settings = job_settings(**{key: getattr(args, key) for key in ("source", "direction", "translate_sfx", "keep_pages", "comic_detector", "series",
                                                                    "chapter", "ollama_model", "chatgpt_model", "ollama_url", "tesseract", "node")})
+    settings["koharu_detector"] = args.koharu_detector
     settings.update(glossary=read_entries(args.glossary, ("source", "target"), "Glossar"),
                     context=read_entries(args.context, ("text",), "Kontext"),
                     font_directory=render.font_directory(args.font_directory))
