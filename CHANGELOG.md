@@ -1,5 +1,7 @@
 # Changelog
 
+- Mehrzeilige englische Baberu-Lesungen werden bei Bedarf enger oder gruppiert erneut gelesen; der Bericht nennt angenommene Zweitlesungen.
+
 - Ansichten und Dialoge sind scrollbar. OCR-Ausgaben, Statusmeldungen und andere Infotexte sind mit der Maus markierbar und kopierbar.
 
 - Unsichere Baberu-Lesungen werden separat und lokal durch Gemma 3 geprüft. Nur freigegebene Texte gehen an den gewählten Übersetzer.

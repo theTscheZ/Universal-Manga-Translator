@@ -1,0 +1,53 @@
+"""Conservative Baberu retries on the same ink, without using Tesseract text."""
+
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+
+from manga_translator import baberu_retry
+
+
+class BaberuRetryTests(TestCase):
+    def setUp(self):
+        self.ink = np.zeros((185, 90), dtype=bool)
+        for y in range(55, 140, 11):
+            self.ink[y:y + 8, 8:84] = True
+        self.crop = Image.new("RGB", (90, 185), "white")
+        self.assets = Path(".")
+        self.initial = "IF THE MESSENGER STAYED HERE YOU COU1D ASK FOR HELP."
+        self.correct = "IF THE MESSENGER STAYED HERE YOU COULD ASK FOR HELP."
+
+    def test_tight_consensus_corrects_even_a_stable_full_read(self):
+        with patch.object(baberu_retry.baberu, "read", side_effect=[self.correct, self.correct]) as read:
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, self.initial, True, self.assets),
+                             (self.correct, "enger Ausschnitt", False))
+        first_crop, second_crop = [call.args[0] for call in read.call_args_list]
+        self.assertLess(first_crop.height, self.crop.height)
+        self.assertGreater(second_crop.height, first_crop.height)
+
+    def test_split_groups_when_tight_reads_disagree(self):
+        first, second = "IF THE MESSENGER STAYED HERE", "YOU COULD ASK FOR HELP."
+        reads = [self.initial, self.correct, first, first, second, second]
+        with patch.object(baberu_retry.baberu, "read", side_effect=reads):
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, self.initial, True, self.assets),
+                             (self.correct, "Zeilengruppen", False))
+
+    def test_disagreeing_crops_cannot_replace_the_text(self):
+        with patch.object(baberu_retry.baberu, "read", side_effect=[self.initial, self.correct] * 3):
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, self.initial, False, self.assets),
+                             (None, None, True))
+
+    def test_rejects_a_confident_omission(self):
+        partial = "YOU COULD ASK FOR HELP."
+        with patch.object(baberu_retry.baberu, "read", return_value=partial):
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, self.initial, False, self.assets),
+                             (None, None, True))
+
+    def test_small_clear_dialogue_does_not_trigger_extra_inference(self):
+        with patch.object(baberu_retry.baberu, "read") as read:
+            self.assertEqual(baberu_retry.retry(self.crop, self.ink, "Go away!", True, self.assets),
+                             (None, None, False))
+        read.assert_not_called()

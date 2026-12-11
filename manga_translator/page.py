@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, detector, koharu, ocr, panels, render
+from . import baberu, baberu_retry, detector, koharu, ocr, panels, render
 
 
 def _german_text(text):
@@ -53,13 +53,15 @@ def _text_agrees(first, second, ratio):
     return bool(first and second) and SequenceMatcher(None, first, second, autojunk=False).ratio() >= ratio
 
 
-def _reader_crop(image, region):
+def _reader_crop(image, region, *, detected_padding=True):
     x, y, w, h = region.box
     crop = image.crop((x, y, x + w, y + h))
     if not region.detected_text:
         paper = Image.new("RGB", crop.size, "white")
         paper.paste(crop, mask=Image.fromarray(region.mask))
         return paper
+    if not detected_padding:
+        return crop
     # Open-text detectors can hug the first and last glyph. Give the
     # recognizer a small horizontal margin without pulling in nearby art.
     margin = max(3, round(min(w, h) * .075))
@@ -124,17 +126,29 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
         elif compatible:
             boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
-            key = _ocr_key(original)
             if boxes:
                 # The renderer uses only these boxes, never Tesseract's recognized strings.
-                tokens = original.split()
-                word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
-                reading = ocr.Reading(language, original, 0., boxes, vertical, word_texts)
+                reading = ocr.Reading(language, original, 0., boxes, vertical)
                 coverage = np.count_nonzero(ink & (render._word_areas(region, reading) > 0)) / np.count_nonzero(ink)
                 safe = coverage >= .80
             else:
                 safe = False
+            stable = _baberu_stable(crop, original, assets)
+            if language == "en" and boxes and not vertical:
+                refined, method, disagreement = baberu_retry.retry(
+                    _reader_crop(image, region, detected_padding=False), ink, original, stable, assets)
+                if refined:
+                    stable = True
+                    if refined != original:
+                        record.update(original=refined, baberu_first_pass=original, baberu_retry=method)
+                        original = refined
+                elif disagreement:
+                    stable = False
+            key = _ocr_key(original)
             if safe:
+                reading.text = original
+                tokens = original.split()
+                reading.word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
                 record.update(status="offen", reading=asdict(reading), vertical=vertical)
                 if not diagnostics:
                     threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
@@ -146,10 +160,13 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             # misread effect. Ask for the same local check rather than guessing.
             short_han_shout = bool(re.fullmatch(r"[\u3400-\u9fff]", key)
                                    and re.search(r"[!?！？]", original))
-            if _baberu_stable(crop, original, assets) and not short_han_shout:
+            if stable and not short_han_shout:
                 record["text_confirmed"] = True
                 if not safe:
                     record["reason"] = "Baberu hat den Text gelesen · " + record["position_warning"]
+                if method := record.get("baberu_retry"):
+                    record["reason"] = ("Baberu erneut gelesen: " + method
+                                        + (" · " + record["position_warning"] if not safe else ""))
             elif 1 <= len(key) <= 240 and any(c.isalpha() for c in key):
                 record.update(ocr_review_required=True, reason="Baberu-Lesung unsicher")
             else:
