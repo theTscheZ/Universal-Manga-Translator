@@ -324,7 +324,7 @@ def _copy(widget, text):
     widget.clipboard_append(text)
 
 
-def copyable_tree(tree):
+def copyable_tree(tree, *, cell_menu=True):
     """Keep row selection for app actions; allow marking actual text from a cell."""
 
     def display(text):
@@ -367,7 +367,8 @@ def copyable_tree(tree):
         post_popup(menu, event.x_root, event.y_root)
         return "break"
 
-    tree.bind("<Button-3>", menu_for_cell, add="+")
+    if cell_menu:
+        tree.bind("<Button-3>", menu_for_cell, add="+")
     tree.bind("<<Copy>>", keyboard_copy, add="+")
 
 

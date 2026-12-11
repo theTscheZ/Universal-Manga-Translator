@@ -261,11 +261,14 @@ class DesktopQueueGestureTests(TestCase):
             tree = app.queue_tree
             for key in map(str, (title1, title2)):
                 self.assertTrue(tree.exists(key))
-            with patch("manga_translator.desktop.post_popup") as popup:
-                _, y, _, _ = tree.bbox(str(title2))
-                tree.event_generate("<ButtonPress-3>", x=40, y=y + 10)
+            with (patch("manga_translator.desktop.post_popup") as popup,
+                  patch("manga_translator.ui_widgets.post_popup") as copy_popup):
+                # Test the text cell, not #0: the generic copy menu ignores #0.
+                x, y, _, _ = tree.bbox(str(title2), "title")
+                tree.event_generate("<ButtonPress-3>", x=x + 8, y=y + 10)
                 root.update()
                 popup.assert_called_once()
+                copy_popup.assert_not_called()
             single = popup.call_args.args[0]
             self.assertEqual(tree.selection(), (str(title2),))
             self.assertEqual(single.cget("postcommand"), "")

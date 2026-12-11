@@ -60,7 +60,7 @@ def _chatgpt_menu_choices(options):
                   else f"{label} ({model_id})") for model_id, label in unique.items())
 
 
-def _tree(parent, columns, select="browse"):
+def _tree(parent, columns, select="browse", *, action_menu=False):
     frame = ttk.Frame(parent)
     tree = ttk.Treeview(frame, columns=tuple(column[0] for column in columns),
                         show="headings", selectmode=select)
@@ -77,7 +77,8 @@ def _tree(parent, columns, select="browse"):
     across.grid(row=1, column=0, sticky="ew")
     tree.configure(xscrollcommand=across.set)
     tree.column_widths = ColumnWidths(tree)
-    copyable_tree(tree)
+    # Only one handler may own the right-click; Ctrl+C remains available in either case.
+    copyable_tree(tree, cell_menu=not action_menu)
     return frame, tree
 
 
@@ -786,7 +787,7 @@ class Desktop:
                                                        ("files", "Dateien"),
                                                        ("status", "Status"),
                                                        ("started", "Letzter Start"),
-                                                       ("src", "Quelle")), select="extended")
+                                                       ("src", "Quelle")), select="extended", action_menu=True)
         _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
         self.library_entries = {}
@@ -1116,7 +1117,7 @@ class Desktop:
             ("status", "Status"),
             ("started", "Letzter Start"),
         )
-        self.queue_table, self.queue_tree = _tree(self.queue_list, columns, select="extended")
+        self.queue_table, self.queue_tree = _tree(self.queue_list, columns, select="extended", action_menu=True)
         self.queue_tree.configure(show="tree headings", height=5, style="Queue.Treeview")
         self.queue_tree.heading("#0", text="Bild", anchor="w")
         self.queue_tree.column("#0", width=px(91), minwidth=px(70), stretch=False)

@@ -85,8 +85,20 @@ class LibraryManagementUITests(TestCase):
             self.assertEqual(tree.selection(), ids)
             self.assertEqual(app.queue_marked.get(), "2 markiert")
 
+            with (patch("manga_translator.desktop.post_popup") as popup,
+                  patch("manga_translator.ui_widgets.post_popup") as copy_popup):
+                x, y, _, _ = tree.bbox(ids[0], "title")
+                tree.event_generate("<ButtonPress-3>", x=x + 8, y=y + 8)
+                root.update()
+                popup.assert_called_once()
+                copy_popup.assert_not_called()
+            self.assertEqual(tree.selection(), ids)
+            menu = popup.call_args.args[0]
+            delete = "Dateien vom Datenträger löschen …"
+            self.assertEqual(menu.entrycget(delete, "state"), "normal")
+
             with patch("manga_translator.desktop.messagebox.askyesno", return_value=False) as confirm:
-                app.library_delete_button.invoke()
+                menu.invoke(delete)
                 wait_until(lambda: confirm.called and not app.library_busy)
                 prompt = confirm.call_args.args[1]
                 self.assertIn("1 PDF-Datei und 1 Bilddatei", prompt)
