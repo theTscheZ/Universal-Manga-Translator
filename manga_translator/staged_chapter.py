@@ -16,7 +16,7 @@ from .providers import PROVIDERS
 from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage, replay_next_stage, replay_scope
 
 
-BATCH_SIZES = (4, 5, 3)  # Prefer four when equally efficient.
+BATCH_SIZES = (5, 4, 3, 2, 1)
 MAX_BATCH_BUBBLES = 48
 MAX_BATCH_SOURCE_CHARS = 5200
 
@@ -88,13 +88,13 @@ def _page_batches(items, analyses, pending):
     run = []
 
     def finish_run():
-        # Plan from the end so six pages become 3+3, not 4 plus two single requests.
+        # Fewest requests first. Break ties by avoiding singles, then pairs,
+        # then balancing the remaining sizes (e.g. 3+3 instead of 5+1).
         length = len(run)
-        scores = [(0, 0)] * (length + 1)
+        scores = [(0, 0, 0, 0)] * (length + 1)
         widths = [1] * length
         for start in range(length - 1, -1, -1):
-            singles, requests = scores[start + 1]
-            best = (singles + 1, requests + 1)
+            best = None
             for width in BATCH_SIZES:
                 stop = start + width
                 if stop > length:
@@ -103,9 +103,10 @@ def _page_batches(items, analyses, pending):
                 if (sum(entry[2] for entry in group) > MAX_BATCH_BUBBLES
                         or sum(entry[3] for entry in group) > MAX_BATCH_SOURCE_CHARS):
                     continue
-                singles, requests = scores[stop]
-                candidate = (singles, requests + 1)
-                if candidate < best:
+                requests, singles, pairs, imbalance = scores[stop]
+                candidate = (requests + 1, singles + (width == 1), pairs + (width == 2),
+                             imbalance + width * width)
+                if best is None or candidate < best:
                     best, widths[start] = candidate, width
             scores[start] = best
         start = 0

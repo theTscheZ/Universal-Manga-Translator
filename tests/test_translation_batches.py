@@ -67,15 +67,27 @@ class BatchTests(TestCase):
         data = {n: analysis(n, 24 if n < 4 else 2, "fr" if n >= 5 else "en") for n in range(1, 8)}
         data[4]["regions"][0]["original"] = "x" * 5201
         self.assertEqual(_page_batches([{"number": n} for n in data], data, lambda _: True),
-                         {5: (5, 6, 7)})
+                         {1: (1, 2), 5: (5, 6, 7)})
 
-    def test_short_tail_is_rebalanced_without_two_page_requests(self):
-        for count, expected in ((2, {}), (5, {1: (1, 2, 3, 4, 5)}),
-                                (6, {1: (1, 2, 3), 4: (4, 5, 6)})):
+    def test_fewest_requests_and_balanced_tail_with_pairs_when_needed(self):
+        expected = {1: [1], 2: [2], 5: [5], 6: [3, 3], 7: [4, 3], 8: [4, 4],
+                    9: [5, 4], 10: [5, 5], 11: [4, 4, 3], 20: [5, 5, 5, 5]}
+        for count, widths in expected.items():
             with self.subTest(count=count):
                 data = {n: analysis(n) for n in range(1, count + 1)}
-                self.assertEqual(_page_batches([{"number": n} for n in data], data, lambda _: True),
-                                 expected)
+                plan = _page_batches([{"number": n} for n in data], data, lambda _: True)
+                start = 1
+                for width in widths:
+                    self.assertEqual(plan.pop(start, (start,)), tuple(range(start, start + width)))
+                    start += width
+                self.assertFalse(plan)
+
+    def test_two_adjacent_selected_pages_share_one_request(self):
+        engine = Engine()
+        self.translate(engine, {2, 3})
+        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual([entry["page"] for entry in engine.calls[0]["pages"]], [2, 3])
+        self.assertEqual(self.queue.draft_numbers(self.job), {2, 3})
 
     def test_single_and_sparse_replay_scope_excludes_other_pages(self):
         engine = Engine()
