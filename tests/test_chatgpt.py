@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from manga_translator import __main__, chatgpt
 from manga_translator.context import ProviderUnavailable
+from manga_translator.desktop_service import DesktopService
+from manga_translator.jobs import Queue
 from scripts.make_demo import make_page
 
 
@@ -52,12 +54,21 @@ for line in sys.stdin:
     elif method == 'turn/start':
         assert mode != 'paid'
         turns += 1
-        assert mode != 'chapter' or turns == 1, 'A short page should use one model turn'
+        assert mode not in ('chapter', 'batch') or turns == 1, 'Expected one model turn'
         assert params['model'] == 'gpt-6-luna' and params['effort'] == 'low'
         assert params['serviceTier'] == 'default'
         assert params['outputSchema']['additionalProperties'] is False
         payload = json.loads(params['input'][0]['text'])
-        if payload.get('stage') == 'transcript':
+        if 'pages' in payload:
+            assert mode == 'batch'
+            assert [page['page'] for page in payload['pages']] == [1, 2, 3]
+            assert 'page' in params['outputSchema']['properties']['bubbles']['items']['required']
+            german = {1: 'Wir warten noch.', 2: 'Wir hoffen noch.', 3: 'Wir bleiben hier.'}
+            output = {'bubbles': [{'page': page['page'], 'index': entry['index'], 'source': '',
+                                   'continues_previous': False, 'uncertain': False, 'german': german[page['page']]}
+                                  for page in reversed(payload['pages']) for entry in reversed(page['bubble_layout'])]}
+        elif payload.get('stage') == 'transcript':
+            assert mode != 'batch'
             entries = payload['bubble_layout']
             output = {'bubbles': [{'index': entry['index'], 'source': entry['text'],
                                    'continues_previous': False, 'uncertain': False, 'german': 'Wir warten noch.'}
@@ -153,3 +164,23 @@ class ChatGPTTests(unittest.TestCase):
         self.assertEqual(report["totals"]["translated"], 2)
         self.assertEqual(len(report["pages"][0]["dialogue_transcript"]), 2)
         self.assertEqual((output / report["pdf"]).read_bytes()[:4], b"%PDF")
+
+    def test_desktop_chapter_batches_three_pages_and_typesets_each_correctly(self):
+        image, _ = make_page("en", None, 0)
+        source = self.directory / "chapter"
+        source.mkdir()
+        for number in (1, 2, 3):
+            image.save(source / f"{number}.png")
+        service = DesktopService(self.directory / "queue.sqlite3")
+        service.save({**service.settings(), "library": str(self.directory / "library"), "model": chatgpt.LABEL})
+        job = service.add_local(source, "Batch test", "en", False)
+        with self.launch("batch"), Queue(service.queue) as queue:
+            __main__._run(queue, queue.get(job))
+            output = Path(queue.get(job)["output"])
+            self.assertEqual(queue.draft_numbers(job), {1, 2, 3})
+        report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["totals"]["translated"], 6)
+        for record, german in zip(report["pages"], ("Wir warten noch.", "Wir hoffen noch.", "Wir bleiben hier."),
+                                  strict=True):
+            self.assertEqual([r["german"] for r in record["regions"] if r["status"] == "übersetzt"],
+                             [german, german])

@@ -141,12 +141,18 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
             print(f"Seite {number} · OCR fehlgeschlagen: {error}", file=sys.stderr, flush=True)
 
 
-def _draft_page(load, analysis, context, engine, number, settings, assets):
+def _draft_page(load, analysis, context, engine, number, settings, assets, *, prepared=None):
     if settings.get("passthrough"):
         return {"translations": [], "transcript": [], "timing": 0.0, "tight": False, "learned": []}
     started = perf_counter()
-    translations, transcript = context.translate(engine, number, analysis)
-    timing = page.seconds(started)
+    if prepared is None:
+        translations, transcript = context.translate(engine, number, analysis)
+        shared_time = 0.0
+    else:
+        raw, transcript, shared_time = prepared
+        translations = [context._apply_terms(engine, analysis["language"], item["source"], german)
+                        for item, german in zip(transcript, raw, strict=True)]
+    timing = shared_time + page.seconds(started)
     fonts = assets / "fonts"
     custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
     tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)

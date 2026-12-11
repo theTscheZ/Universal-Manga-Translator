@@ -10,10 +10,15 @@ from time import perf_counter
 from . import formats, ocr_language, page
 from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_pages, _report,
                       _retry, _typeset_page, _write_json, work_directory)
-from .context import ChapterContext
+from .context import ChapterContext, ContextualTranslator, InvalidPageBatch
 from .exports import chapter_filename, published_pdf
 from .providers import PROVIDERS
 from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage, replay_next_stage, replay_scope
+
+
+MAX_BATCH_PAGES = 4
+MAX_BATCH_BUBBLES = 48
+MAX_BATCH_SOURCE_CHARS = 5200
 
 
 def original_location(job, settings):
@@ -77,6 +82,49 @@ def _analyses(queue, identifier, settings, numbers=None):
     return analyses
 
 
+def _page_batches(items, analyses, pending):
+    """Plan small, consecutive groups without crossing cached or unselected pages."""
+    batches = {}
+    group = []
+    count = chars = 0
+    language = None
+    for item in items:
+        number = item["number"]
+        analysis = analyses.get(number) if pending(item) else None
+        records = [r for r in analysis["regions"] if r["status"] == "offen"] if analysis else []
+        size = sum(len(r["original"]) for r in records)
+        eligible = 0 < len(records) <= 24 and size <= MAX_BATCH_SOURCE_CHARS
+        if group and (not eligible or number != group[-1] + 1 or analysis["language"] != language
+                      or len(group) == MAX_BATCH_PAGES or count + len(records) > MAX_BATCH_BUBBLES
+                      or chars + size > MAX_BATCH_SOURCE_CHARS):
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+            group, count, chars = [], 0, 0
+        if eligible:
+            group.append(number)
+            count += len(records)
+            chars += size
+            language = analysis["language"]
+    if len(group) > 1:
+        batches[group[0]] = tuple(group)
+    return batches
+
+
+def _request_batch(context, translator, numbers):
+    started = perf_counter()
+    def request():
+        try:
+            return context.translate_pages(translator, numbers)
+        except InvalidPageBatch as error:
+            # Invalid IDs are not a transient service error: use the existing page path.
+            print(f"Seiten {numbers[0]}–{numbers[-1]} · {error} Übersetze einzeln.", file=sys.stderr)
+            return {}
+
+    translated = _retry(request, getattr(translator, "reset", None))
+    elapsed = (perf_counter() - started) / len(numbers)
+    return {number: (*result, elapsed) for number, result in translated.items()}
+
+
 def _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script, page_directory, numbers=None):
     analyses = _analyses(queue, identifier, settings, numbers)
     if not _active(queue, identifier):
@@ -101,6 +149,10 @@ def _translate(queue, identifier, descriptors, settings, preflight, assets, work
     series, chapter = settings["series"], settings["chapter"]
     context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
     with engine as translator:
+        batches = (_page_batches(items, analyses, lambda item: target(item) and not saved(item))
+                   if settings.get("chatgpt_model") and isinstance(translator, ContextualTranslator)
+                   and not settings.get("passthrough") else {})
+        prepared = {}
         for item, (_, load) in zip(items, descriptors, strict=True):
             if not _active(queue, identifier):
                 return
@@ -113,8 +165,17 @@ def _translate(queue, identifier, descriptors, settings, preflight, assets, work
                 continue
             draft = drafts.get(number)
             if draft is None:
-                draft = _retry(lambda: _draft_page(load, analysis, context, translator, number, settings, assets),
-                               getattr(translator, "reset", None))
+                if number in batches:
+                    prepared = _request_batch(context, translator, batches[number])
+                    if not _active(queue, identifier):
+                        return
+                raw = prepared.pop(number, None)
+                if raw is None:
+                    draft = _retry(lambda: _draft_page(load, analysis, context, translator, number, settings, assets),
+                                   getattr(translator, "reset", None))
+                else:
+                    draft = _retry(lambda: _draft_page(load, analysis, context, translator, number, settings, assets,
+                                                       prepared=raw), getattr(translator, "reset", None))
                 queue.store_draft(identifier, number, draft)
                 done += 1
                 queue.update_activity(identifier, "translate", done, total, item["name"])

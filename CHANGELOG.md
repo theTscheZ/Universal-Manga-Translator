@@ -1,5 +1,7 @@
 # Changelog
 
+- Die ChatGPT-Übersetzung in der Warteschlange bündelt bis zu vier benachbarte Seiten und ordnet Antworten über geprüfte Seiten- und Blasen-IDs zu. Einzeltests und gespeicherter Fortschritt bleiben erhalten.
+
 - Seitentests lassen sich in der Warteschlange direkt mit kompakter Seitenwahl und Schrittauswahl starten. Der Dialog aus dem Kontextmenü öffnet sich beim Mauszeiger und passt sich seinem Inhalt an.
 - Das Hauptfenster startet beim ersten Mal maximiert und stellt danach die zuletzt verwendete Fenstergröße, Position und den Maximierungszustand wieder her.
 
