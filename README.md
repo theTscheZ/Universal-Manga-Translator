@@ -24,6 +24,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 
 Bei einer manuellen Installation außerhalb der üblichen Pfade kannst du der CLI `--tesseract "C:\Pfad\tesseract.exe"` oder `--node "C:\Pfad\node.exe"` übergeben. Im Entwicklungsrechner wurden der PowerShell-Code, die Windows-Paketauflösung und der Einrichtungstest geprüft. Ein Lauf der Installer auf einem Windows-PC steht aus.
 
+### Verlauf und heruntergeladene Modelle
+
+- **Verlauf:** Nach Manga, Kapitel oder Status suchen. Einträge einzeln, gemeinsam oder alle angezeigten Einträge ausblenden. Unter **Ausgeblendete Einträge** lassen sie sich wiederherstellen. PDFs, Originale, Berichte und Übersetzungsgedächtnis bleiben unverändert.
+- **Modelle:** Vorhandene lokale Downloads samt Größe ansehen und nach Bestätigung löschen. Ollama-Modelle sind mit anderen Apps geteilt; die angezeigte Größe ist nicht zwingend der freigegebene Speicher (Modelle können Dateien teilen). Beim Öffnen der Ansicht werden keine Modelle geladen oder installiert.
+- **Warteschlange:** Ohne Auswahl pausiert **Pause** alle laufenden und eingereihten Aufträge, **Abbrechen** fragt nach Bestätigung für alle offenen Aufträge, und **Fortsetzen** nimmt den zuletzt bearbeiteten pausierten oder fehlgeschlagenen Auftrag. Mit Auswahl gilt die Aktion nur für diesen Auftrag. Ein laufender Verarbeitungs- oder Download-Schritt darf noch fertig werden; bestehende Checkpoints bleiben erhalten.
+
 ## Mit ChatGPT anmelden
 
 Installiere bei Bedarf einmalig die offizielle Codex CLI mit `winget install --id OpenAI.Codex --exact`. Öffne **Einstellungen → Mit ChatGPT anmelden** und schließe die Anmeldung im Browser ab. Die App verwendet die von Codex verwaltete Anmeldung. Wähle unter **ChatGPT-Modell** aus der Liste deines angemeldeten Kontos und klicke **Speichern**. **Liste laden** fragt nur den Modellkatalog ab. **Modell testen** prüft Zugriff und Kontingent mit einem englischen Beispielsatz und zeigt Ausgangstext und Übersetzung.

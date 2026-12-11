@@ -95,6 +95,10 @@ class DesktopService:
             return [dict(row, status=effective_status(row), options=json.loads(row["settings"]), activity=queue.activity(row["id"]),
                          progress=queue.progress(row["id"])) for row in queue.list()]
 
+    def archive_history(self, identifiers, archive):
+        with Queue(self.queue) as queue:
+            queue.archive_history(identifiers, archive)
+
     def _options(self, settings, sfx):
         model = settings["model"] or None
         cloud = model == chatgpt.LABEL
@@ -197,28 +201,27 @@ class DesktopService:
         return ids, skipped
 
     def change(self, job, action):
-        status, allowed = {
-            "pause": ("paused", ("running", "queued")),
-            "resume": ("queued", ("paused", "failed")),
-            "cancel": ("cancelled", ("queued", "running", "paused", "failed")),
-        }[action]
         with Queue(self.queue) as queue:
-            if not queue.move(job, status, allowed):
-                raise ValueError("Der Auftragsstatus hat sich bereits geändert.")
-        return status
+            return queue.change_selection(action, job)
 
-    def start_queue(self):
+    def start_queue(self, job=None):
         if self.process is not None and self.process.poll() is None:
-            return
+            return False
+        if job is not None:
+            with Queue(self.queue) as queue:
+                queue.next(job)
         self.queue.parent.mkdir(parents=True, exist_ok=True)
         environment = {**os.environ, "PYTHONUTF8": "1"}
+        arguments = [_python(), "-m", "manga_translator", "queue", "--queue-file", str(self.queue), "run"]
+        if job is not None:
+            arguments.append(str(job))
         with self.log.open("ab") as output:
             self.process = subprocess.Popen(
-                [_python(), "-m", "manga_translator", "queue", "--queue-file", str(self.queue), "run"],
-                cwd=Path(__file__).resolve().parents[1], env=environment,
+                arguments, cwd=Path(__file__).resolve().parents[1], env=environment,
                 stdin=subprocess.DEVNULL, stdout=output, stderr=output,
                 creationflags=models.NO_WINDOW, start_new_session=os.name != "nt",
             )
+        return True
 
     def cover(self, manga):
         folder = self.queue.parent / "covers"

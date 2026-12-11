@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+from time import time_ns
 from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
@@ -76,6 +77,13 @@ class Queue:
                 status TEXT NOT NULL DEFAULT 'queued',
                 fingerprint TEXT,
                 error TEXT
+            );
+            CREATE TABLE IF NOT EXISTS job_runs (
+                job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+                started_ns INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS archived_history (
+                job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE
             );
             CREATE TABLE IF NOT EXISTS pages (
                 job INTEGER NOT NULL REFERENCES jobs(id),
@@ -163,7 +171,22 @@ class Queue:
         return item
 
     def list(self):
-        return self.db.execute("SELECT * FROM jobs ORDER BY id").fetchall()
+        return self.db.execute("""
+            SELECT jobs.*, archived_history.job IS NOT NULL AS archived
+            FROM jobs LEFT JOIN archived_history ON archived_history.job=jobs.id ORDER BY jobs.id
+        """).fetchall()
+
+    def archive_history(self, identifiers, archive):
+        """Hide or restore finished history without touching work files or series memory."""
+        identifiers = tuple(dict.fromkeys(identifiers))
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rows = [self.get(identifier) for identifier in identifiers]
+            if archive and any(row["status"] in {"queued", "running", "paused"} for row in rows):
+                raise ValueError("Aktive oder pausierte Aufträge können nicht ausgeblendet werden.")
+            query = ("INSERT OR IGNORE INTO archived_history VALUES (?)" if archive else
+                     "DELETE FROM archived_history WHERE job=?")
+            self.db.executemany(query, ((identifier,) for identifier in identifiers))
 
     def progress(self, job):
         return self.db.execute("""
@@ -203,7 +226,38 @@ class Queue:
                 f"UPDATE jobs SET status=?, error=? WHERE id=? AND status IN ({placeholders})",
                 (status, error, job, *allowed),
             )
+            if result.rowcount and status == "running":
+                self.db.execute("""INSERT INTO job_runs VALUES (?, ?)
+                    ON CONFLICT(job) DO UPDATE SET started_ns=excluded.started_ns""", (job, time_ns()))
+            if result.rowcount and status in {"queued", "running", "paused"}:
+                self.db.execute("DELETE FROM archived_history WHERE job=?", (job,))
         return result.rowcount == 1
+
+    def change_selection(self, action, job=None):
+        """Apply one queue action atomically, including no-selection bulk actions."""
+        target, allowed = {
+            "pause": ("paused", ("running", "queued")),
+            "resume": ("queued", ("paused", "failed")),
+            "cancel": ("cancelled", ("queued", "running", "paused", "failed")),
+        }[action]
+        placeholders = ",".join("?" for _ in allowed)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            query = f"""SELECT jobs.id FROM jobs LEFT JOIN activity ON activity.job=jobs.id
+                LEFT JOIN job_runs ON job_runs.job=jobs.id
+                WHERE jobs.status IN ({placeholders}) AND
+                    NOT EXISTS (SELECT 1 FROM archived_history WHERE job=jobs.id)"""
+            args = allowed
+            if job is not None:
+                query += " AND jobs.id=?"
+                args += (job,)
+            elif action == "resume":
+                query += (" ORDER BY COALESCE(job_runs.started_ns, activity.since * 1000000000) DESC,"
+                          " jobs.id DESC LIMIT 1")
+            identifiers = [row["id"] for row in self.db.execute(query, args)]
+            self.db.executemany("UPDATE jobs SET status=?, error=NULL WHERE id=?",
+                                ((target, identifier) for identifier in identifiers))
+        return identifiers
 
     def prepare(self, job, fingerprint, names):
         with self.db:

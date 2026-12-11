@@ -13,9 +13,10 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import baberu, chatgpt, detector, formats, koharu, models, ocr_language, ocr_preview
+from . import baberu, chatgpt, detector, formats, koharu, model_inventory, models, ocr_language, ocr_preview
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
+from .jobs import worker_lock
 from .profile_dialog import ProfileDialog
 from .providers import LANGUAGES
 from .ui_widgets import Scrollable, SelectableLabel, copyable_tree, show_message
@@ -55,7 +56,7 @@ def _styles(root):
     style.configure("Accent.TButton", background=ACCENT, foreground=BG, font=(UI_FONT, 10, "bold"))
     style.map("Accent.TButton", background=[("active", "#a3f2d8"), ("disabled", FIELD)],
               foreground=[("disabled", MUTED)])
-    style.configure("Nav.TButton", background=PANEL, anchor="w", padding=(15, 11))
+    style.configure("Nav.TButton", background=PANEL, anchor="w", padding=(15, 8))
     style.configure("Selected.Nav.TButton", background=ACTIVE, foreground=ACCENT)
     style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=8)
     style.configure("TCombobox", fieldbackground=FIELD, foreground=TEXT, arrowcolor=TEXT, padding=6)
@@ -136,6 +137,8 @@ class Desktop:
         self._import_tab()
         self._library_tab()
         self._queue_tab()
+        self._history_tab()
+        self._models_tab()
         self._settings_tab()
         self.show("Entdecken")
         self._refresh()
@@ -151,8 +154,9 @@ class Desktop:
         sidebar.grid_propagate(False)
         sidebar.columnconfigure(0, weight=1)
         SelectableLabel(sidebar, text="Manga\nTranslator", style="Brand.TLabel", justify="left").grid(
-            row=0, column=0, sticky="w", padx=20, pady=(29, 32))
-        for index, name in enumerate(("Entdecken", "Dateiimport", "Bibliothek", "Warteschlange", "Einstellungen"), 1):
+            row=0, column=0, sticky="w", padx=20, pady=(22, 16))
+        names = ("Entdecken", "Dateiimport", "Bibliothek", "Warteschlange", "Verlauf", "Modelle", "Einstellungen")
+        for index, name in enumerate(names, 1):
             button = ttk.Button(sidebar, text=name, style="Nav.TButton", command=lambda name=name: self.show(name))
             button.grid(row=index, column=0, sticky="ew", padx=10, pady=3)
             self.nav[name] = button
@@ -178,6 +182,10 @@ class Desktop:
         self.tabs[key].tkraise()
         for name, button in self.nav.items():
             button.configure(style="Selected.Nav.TButton" if name == key else "Nav.TButton")
+        if key == "Modelle":
+            self._refresh_models()
+        elif key == "Verlauf":
+            self._refresh_history()
 
     def _task(self, action, success, failure=None):
         def work():
@@ -508,7 +516,7 @@ class Desktop:
             self.ocr_preview_button.configure(state="normal", text="Texterkennung prüfen")
 
     def _preview_ocr(self):
-        if self.ocr_preview_busy:
+        if self.ocr_preview_busy or getattr(self, "model_removal_busy", False):
             return
         chosen = self.import_path.get().strip()
         if not chosen:
@@ -607,12 +615,13 @@ class Desktop:
             self._error(str(error))
 
     def _queue_tab(self):
-        frame = self._tab("Warteschlange", "Warteschlange", "Aktive Aufträge und gespeicherter Fortschritt.")
+        frame = self._tab("Warteschlange", "Warteschlange", "Ohne Auswahl: alles pausieren oder abbrechen; zuletzt bearbeiteten Auftrag fortsetzen.")
         wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
                                                   ("status", "Status", 145, False),
                                                   ("step", "Verarbeitung", 220, True)))
         wrapped.pack(fill="both", expand=True)
         self.queue_tree.bind("<<TreeviewSelect>>", lambda _: self._queue_detail())
+        self.queue_tree.bind("<Escape>", lambda _: self.queue_tree.selection_remove(*self.queue_tree.selection()))
         self.queue_detail = tk.StringVar(value="")
         SelectableLabel(frame, textvariable=self.queue_detail, style="Muted.TLabel", wraplength=800).pack(
             anchor="w", pady=(9, 3))
@@ -623,6 +632,9 @@ class Desktop:
         ttk.Button(actions, text="Starten", style="Accent.TButton", command=self._start_queue).pack(side="left")
         for action, label in (("pause", "Pause"), ("resume", "Fortsetzen"), ("cancel", "Abbrechen")):
             ttk.Button(actions, text=label, command=lambda action=action: self._change(action)).pack(side="left", padx=(6, 0))
+        ttk.Button(actions, text="Auswahl aufheben",
+                   command=lambda: self.queue_tree.selection_remove(*self.queue_tree.selection())).pack(
+                       side="left", padx=(6, 0))
         ttk.Button(actions, text="Protokoll", command=lambda: self._open(self.service.log)).pack(side="right")
 
     def _queue_detail(self):
@@ -642,21 +654,54 @@ class Desktop:
         self.bar.configure(value=value)
 
     def _start_queue(self):
+        if self.model_removal_busy:
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
+        selected = self.queue_tree.selection()
         try:
-            self.service.start_queue()
-            self.status.set("Warteschlange gestartet.")
-        except OSError as error:
+            started = self.service.start_queue(int(selected[0]) if selected else None)
+            self.status.set(("Ausgewählten Auftrag gestartet." if selected else "Warteschlange gestartet.")
+                            if started else "Die Warteschlange wird bereits verarbeitet.")
+        except (OSError, ValueError, sqlite3.Error) as error:
             self._error(str(error))
 
     def _change(self, action):
+        if action == "resume" and self.model_removal_busy:
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         selected = self.queue_tree.selection()
-        if selected:
+        identifier = int(selected[0]) if selected else None
+        if action == "cancel" and identifier is None and not messagebox.askyesno(
+                "Warteschlange abbrechen", "Alle offenen Aufträge abbrechen? Fertige PDFs bleiben erhalten.",
+                parent=self.root):
+            return
+        try:
+            changed = self.service.change(identifier, action)
+            if not changed:
+                self.status.set("Kein passender Auftrag.")
+                return
+            if action == "resume":
+                # When a worker is winding down, it may consume the queued job itself.
+                # If it exits instead, restart this job only after it has actually exited.
+                self._start_resumed(changed[0])
+            else:
+                verb = "pausiert" if action == "pause" else "abgebrochen"
+                self.status.set(f"{len(changed)} Aufträge {verb}. Ein laufender Schritt darf noch fertig werden.")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+
+    def _start_resumed(self, identifier):
+        def start_if_queued():
             try:
-                self.service.change(int(selected[0]), action)
-                if action == "resume":
-                    self.service.start_queue()
+                job = next((row for row in self.service.jobs() if row["id"] == identifier), None)
+                if job and job["status"] == "queued":
+                    if not self.model_removal_busy and self.service.start_queue(identifier):
+                        self.status.set(f"Auftrag {identifier} wird fortgesetzt.")
+                    else:
+                        self.root.after(500, start_if_queued)
             except (OSError, ValueError, sqlite3.Error) as error:
                 self._error(str(error))
+        start_if_queued()
 
     def _refresh(self):
         try:
@@ -672,7 +717,8 @@ class Desktop:
                 progress = job["progress"]
                 detail = (progress_text(job["activity"]) if job["status"] == "running" else
                           f"{progress['rendered']}/{progress['pages']} Seiten" if progress["pages"] else "")
-                rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
+                if not job["archived"] and (job["status"] in {"queued", "running", "paused", "failed"}):
+                    rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
                 if job["status"] in FINISHED and published_pdf(Path(job["output"])):
                     provider = catalog.get("provider")
                     books.append((str(identifier), (manga, chapter or "Lokal",
@@ -681,9 +727,175 @@ class Desktop:
             _set_rows(self.queue_tree, rows)
             _set_rows(self.library_tree, books)
             self._queue_detail()
+            if self.current_tab == "Verlauf":
+                self._refresh_history()
         except (OSError, ValueError, sqlite3.Error) as error:
             self.status.set(f"Warteschlange: {error}")
         self.root.after(1100, self._refresh)
+
+    def _history_tab(self):
+        frame = self._tab("Verlauf", "Verlauf", "Abgeschlossene, fehlgeschlagene und abgebrochene Aufträge.")
+        controls = ttk.Frame(frame)
+        controls.pack(fill="x", pady=(0, 7))
+        self.history_search = tk.StringVar()
+        self.history_archived = tk.BooleanVar()
+        SelectableLabel(controls, text="Suchen").pack(side="left", padx=(0, 8))
+        ttk.Entry(controls, textvariable=self.history_search, width=22).pack(side="left", fill="x", expand=True)
+        ttk.Checkbutton(controls, text="Ausgeblendete Einträge", variable=self.history_archived,
+                        command=self._refresh_history).pack(side="left", padx=(12, 0))
+        wrapped, self.history_tree = _tree(frame, (("manga", "Manga / Kapitel", 260, True),
+                                                   ("status", "Status", 150, False),
+                                                   ("detail", "Hinweis", 180, True)), select="extended")
+        wrapped.pack(fill="both", expand=True)
+        self.history_tree.bind("<Double-1>", lambda _: self._open_history_pdf())
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(9, 0))
+        ttk.Button(actions, text="PDF öffnen", command=self._open_history_pdf).pack(side="left")
+        self.history_action = ttk.Button(actions, command=lambda: self._change_history(False))
+        self.history_action.pack(side="left", padx=6)
+        self.history_clear = ttk.Button(actions, text="Angezeigten Verlauf bereinigen",
+                                        command=lambda: self._change_history(True))
+        self.history_clear.pack(side="left")
+        self.history_hint = tk.StringVar()
+        SelectableLabel(frame, textvariable=self.history_hint, wraplength=680,
+                        style="Muted.TLabel").pack(anchor="w", pady=6)
+        self.history_search.trace_add("write", lambda *_: self._refresh_history())
+
+    def _refresh_history(self):
+        archived = self.history_archived.get()
+        needle = self.history_search.get().strip().casefold()
+        rows = []
+        for identifier, job in reversed(tuple(self.jobs.items())):
+            if bool(job["archived"]) != archived or job["status"] in {"queued", "running", "paused"}:
+                continue
+            catalog = job["options"].get("catalog") or {}
+            manga = catalog.get("manga") or Path(job["source"]).stem
+            title = " · ".join(filter(None, (manga, catalog.get("chapter"))))
+            status = STATUSES[job["status"]]
+            if needle in f"{title} {status}".casefold():
+                rows.append((str(identifier), (title, status, job["error"] or "")))
+        _set_rows(self.history_tree, rows)
+        # New entries are inserted in chronological order by the DB, newest first here.
+        for index, (identifier, _) in enumerate(rows):
+            if self.history_tree.index(identifier) != index:
+                self.history_tree.move(identifier, "", index)
+        self.history_action.configure(text="Auswahl wiederherstellen" if archived else "Auswahl ausblenden")
+        self.history_clear.configure(state="normal" if rows and not archived else "disabled")
+        self.history_hint.set(f"{len(rows)} Einträge · PDFs und Originale bleiben beim Bereinigen erhalten.")
+
+    def _open_history_pdf(self):
+        selected = self.history_tree.selection()
+        if len(selected) != 1:
+            self.status.set("Wähle genau einen Verlaufseintrag.")
+            return
+        job = self.jobs.get(int(selected[0]))
+        location = published_pdf(Path(job["output"])) if job else None
+        if not location:
+            self.status.set("Für diesen Eintrag ist keine PDF vorhanden.")
+        else:
+            self._open(location)
+
+    def _change_history(self, all_visible):
+        selected = self.history_tree.get_children() if all_visible else self.history_tree.selection()
+        archive = not self.history_archived.get()
+        if not selected or (all_visible and not archive):
+            self.status.set("Keine passenden Verlaufseinträge ausgewählt.")
+            return
+        if all_visible and not messagebox.askyesno(
+                "Verlauf bereinigen", f"Alle {len(selected)} angezeigten Einträge ausblenden? "
+                "Sie lassen sich wiederherstellen. PDFs und Originale bleiben erhalten.", parent=self.root):
+            return
+        try:
+            self.service.archive_history([int(identifier) for identifier in selected], archive)
+            self.jobs = {job["id"]: job for job in self.service.jobs()}
+            self._refresh_history()
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+        else:
+            self.status.set(f"{len(selected)} Einträge " + ("ausgeblendet." if archive else "wiederhergestellt."))
+
+    def _models_tab(self):
+        frame = self._tab("Modelle", "Heruntergeladene Modelle", "Lokale OCR-, Detektor- und Übersetzungsmodelle.")
+        wrapped, self.models_tree = _tree(frame, (("model", "Modell", 200, True), ("kind", "Verwendung", 192, True),
+                                                 ("size", "Größe", 95, False)))
+        wrapped.pack(fill="both", expand=True)
+        actions = ttk.Frame(frame)
+        actions.pack(fill="x", pady=(9, 0))
+        self.models_refresh_button = ttk.Button(actions, text="Aktualisieren", command=self._refresh_models)
+        self.models_refresh_button.pack(side="left")
+        self.models_delete_button = ttk.Button(actions, text="Modell löschen", state="disabled",
+                                               command=self._delete_model)
+        self.models_delete_button.pack(side="left", padx=6)
+        ttk.Button(actions, text="Zu Einstellungen", command=lambda: self.show("Einstellungen")).pack(side="left")
+        self.models_hint = tk.StringVar(value="Öffne diese Ansicht, um vorhandene Modelle zu prüfen.")
+        SelectableLabel(frame, textvariable=self.models_hint, wraplength=680,
+                        style="Muted.TLabel").pack(anchor="w", pady=6)
+        self.downloads = {}
+        self.models_scanning = self.model_removal_busy = False
+        self.models_tree.bind("<<TreeviewSelect>>", lambda _: self._model_buttons())
+
+    def _model_buttons(self):
+        busy = self.models_scanning or self.model_removal_busy
+        selected = self.models_tree.selection()
+        self.models_refresh_button.configure(state="disabled" if busy else "normal")
+        self.models_delete_button.configure(state="normal" if not busy and selected else "disabled")
+
+    def _refresh_models(self):
+        if self.models_scanning or self.model_removal_busy:
+            return
+        self.models_scanning = True
+        self.models_hint.set("Prüfe vorhandene Modelldateien …")
+        self._model_buttons()
+
+        def done(result):
+            items, message = result
+            self.models_scanning = False
+            self.downloads = {item.key: item for item in items}
+            _set_rows(self.models_tree, [(item.key, (item.name, item.kind, f"{item.size / 1e6:,.1f} MB"))
+                                         for item in items])
+            self.models_hint.set(f"{len(items)} Modelle gefunden. " + message)
+            self._model_buttons()
+        self._task(lambda: model_inventory.list_downloads(ASSETS), done, lambda error: done(([], error)))
+
+    def _delete_model(self):
+        selected = self.models_tree.selection()
+        if not selected or self.models_scanning or self.model_removal_busy:
+            return
+        if (self.ocr_preview_busy or self._ocr_check_installing or self.detector_installing
+                or self.ocr_baberu_install.instate(["disabled"]) or self.model_install.instate(["disabled"])
+                or any(isinstance(widget, tk.Toplevel) for widget in self.root.winfo_children())):
+            self.status.set("Schließe offene Vorschauen und warte, bis laufende Einrichtungen fertig sind.")
+            return
+        item = self.downloads.get(selected[0])
+        if not item:
+            return
+        shared = (" Auch andere Apps, die dieses lokale Ollama-Modell verwenden, verlieren den Zugriff."
+                  if item.key.startswith("ollama:") else "")
+        if not messagebox.askyesno("Modell löschen", f"{item.name} von diesem PC entfernen?{shared}\n\n"
+                                    f"Erneut einrichten: {item.restore}.", parent=self.root):
+            return
+        self.model_removal_busy = True
+        self._model_buttons()
+        self.models_hint.set(f"Entferne {item.name} …")
+
+        def remove():
+            with worker_lock(self.service.queue):
+                model_inventory.remove_download(ASSETS, item.key)
+
+        def finish(error):
+            self.model_removal_busy = False
+            if error:
+                self._error(error)
+            else:
+                self.status.set(f"{item.name} entfernt.")
+            self.ocr_baberu_hint.set("Baberu lokal verfügbar." if baberu.ready(ASSETS) else
+                                    "Baberu fehlt (ca. 122 MB).")
+            self._update_detector_hint()
+            self._update_ocr_check_hint()
+            self._queue_model_availability()
+            self._refresh_models()
+
+        self._task(remove, lambda _: finish(""), finish)
 
     def _settings_tab(self):
         frame = self._tab("Einstellungen", "Einstellungen", "Bibliothek, Ausgangssprache und lokales Übersetzungsmodell.")
@@ -949,6 +1161,9 @@ class Desktop:
         self._task(chatgpt.sign_in, finished, failed)
 
     def _install_model(self):
+        if getattr(self, "model_removal_busy", False):
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         model = self._selected_model()
         if model == chatgpt.LABEL:
             self._sign_in_chatgpt()
@@ -976,6 +1191,9 @@ class Desktop:
         self._task(lambda: models.pull(model, progress), finished, failed)
 
     def _install_baberu(self):
+        if getattr(self, "model_removal_busy", False):
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         self.ocr_baberu_install.configure(state="disabled")
         self.ocr_baberu_hint.set("Baberu wird eingerichtet …")
 
@@ -1005,6 +1223,9 @@ class Desktop:
         self._task(models.installed_models, finish, unavailable)
 
     def _install_ocr_check(self):
+        if getattr(self, "model_removal_busy", False):
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         self._ocr_check_installing = True
         self.ocr_check_install.configure(state="disabled")
         self.ocr_check_hint.set("Richte die lokale OCR-Sprachprüfung ein …")
@@ -1029,6 +1250,9 @@ class Desktop:
                    lambda error: done(f"OCR-Sprachprüfung nicht eingerichtet: {error}"))
 
     def _install_comic_detector(self):
+        if getattr(self, "model_removal_busy", False):
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         name = self.text_detector.get()
         if name == "Aus":
             self.status.set("Wähle zuerst einen Zusatzdetektor.")
@@ -1063,6 +1287,9 @@ class Desktop:
         self._task(lambda: installer(ASSETS, progress), success, failed)
 
     def _test_model(self):
+        if getattr(self, "model_removal_busy", False):
+            self.status.set("Warte, bis das Modell entfernt ist.")
+            return
         model = self._selected_model()
         if not model:
             self.model_hint.set("Bergamot wird beim Windows-Setup mit einer Testübersetzung geprüft.")

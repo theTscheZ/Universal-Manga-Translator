@@ -1,5 +1,9 @@
 # Changelog
 
+- Verlauf mit Suche, reversiblem Bereinigen und Wiederherstellen; die Bibliothek und ihre Dateien bleiben erhalten.
+- Lokale Downloads (Baberu, Textdetektoren, Bergamot und Ollama) mit Größe und einzeln bestätigtem Löschen.
+- Warteschlangen-Steuerung ohne Auswahl: alle pausieren/abbrechen oder den zuletzt bearbeiteten Auftrag fortsetzen.
+
 - Mehrzeilige englische Baberu-Lesungen werden bei Bedarf enger oder gruppiert erneut gelesen; der Bericht nennt angenommene Zweitlesungen.
 
 - Ansichten und Dialoge sind scrollbar. OCR-Ausgaben, Statusmeldungen und andere Infotexte sind mit der Maus markierbar und kopierbar.
