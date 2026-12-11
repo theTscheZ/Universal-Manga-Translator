@@ -69,7 +69,7 @@ def read(candidate, assets):
     y0, y1 = max(0, top-round(tall*.10)), min(candidate.image.shape[0], bottom+round(tall*.19))
     attempts = set()
 
-    def check(i, j):
+    def check(i, j, targets=None):
         if (i, j) in attempts:
             return
         attempts.add((i, j))
@@ -82,20 +82,43 @@ def read(candidate, assets):
         if len(texts[0]) != j-i or [w.casefold() for w in texts[0]] != [w.casefold() for w in texts[1]]:
             return
         for offset, token in enumerate(texts[0], i):
+            if targets is not None and offset not in targets:
+                continue
             key = token.casefold()
-            votes[offset].setdefault(key, token)
+            old, count = votes[offset].get(key, (token, 0))
+            votes[offset][key] = old, count + 1
+
+    def winner(index, minimum):
+        ranked = sorted(votes[index].values(), key=lambda item: -item[1])
+        if not ranked or ranked[0][1] < minimum:
+            return ""
+        if len(ranked) > 1 and ranked[0][1] <= ranked[1][1]:
+            return ""
+        return ranked[0][0]
 
     for i in range(0, len(words)-2, 2):
         check(i, i+3)
     check(len(words)-3, len(words))
-    if not all(votes):
-        for size in (3, 4, 2):
-            for i in range(len(words)-size+1):
-                if not all(votes[i:i+size]):
-                    check(i, i+size)
-    if not all(len(variants) == 1 for variants in votes):
-        return ""
-    return " ".join(next(iter(v.values())) for v in votes)
+    # Usually the first tightly spaced reading covers the strip. If one
+    # window agrees on the wrong string, a different word context gets a
+    # vote rather than discarding every word after that local disagreement.
+    contested = {i for i, variants in enumerate(votes) if len(variants) != 1}
+    if not contested:
+        return " ".join(winner(i, 1) for i in range(len(words)))
+    for size in (3, 2, 4, 1):
+        need = {i for i in contested if not winner(i, 2)}
+        if not need:
+            break
+        for i in range(len(words)-size+1):
+            if not any(j in need for j in range(i, i+size)):
+                continue
+            # A one-word view cannot establish an unknown word on its own.
+            # It may corroborate a word already seen in adjacent context.
+            if size == 1 and not votes[i]:
+                continue
+            check(i, i+size, need)
+    result = [winner(i, 2 if i in contested else 1) for i in range(len(words))]
+    return " ".join(result) if all(result) else ""
 
 
 def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False):

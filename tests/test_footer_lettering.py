@@ -35,7 +35,16 @@ class FooterLetteringTests(TestCase):
 
     def test_conflicting_image_reads_do_not_manufacture_text(self):
         candidate = footer_lettering.candidate_from_box(self.fixture(), (0, 0, 320, 28))
-        reads = ["There is a"] * 2 + ["a ship sailing"] * 2 + ["coming toward us!"] * 2
-        with patch.object(footer_lettering.baberu, "read", side_effect=reads):
+        reads = iter(["There is a"] * 2 + ["a ship sailing"] * 2 + ["coming toward us!"] * 2)
+        with patch.object(footer_lettering.baberu, "read", side_effect=lambda *args: next(reads, "")):
             result = footer_lettering.read(candidate, Path("."))
         self.assertEqual(result, "")
+
+    def test_independent_context_can_settle_one_conflict(self):
+        candidate = footer_lettering.candidate_from_box(self.fixture(), (0, 0, 320, 28))
+        reads = ["There is a"] * 2 + ["a ship sailing"] * 2 + ["coming toward us!"] * 2
+        # A new crop includes the disputed word in a different context.
+        reads += ["ship coming toward"] * 2
+        with patch.object(footer_lettering.baberu, "read", side_effect=reads):
+            result = footer_lettering.read(candidate, Path("."))
+        self.assertEqual(result, "There is a ship coming toward us!")

@@ -116,7 +116,7 @@ class QueueMenuTests(TestCase):
         for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_details", "bar",
                     "queue_gpu", "queue_gpu_label", "queue_progress", "queue_progress_label", "queue_count",
                     "queue_rail", "queue_compare",
-                    "queue_pages_entry", "queue_replay_button", "queue_pages"):
+                    "queue_pages_entry", "queue_replay_button", "queue_replay_choice", "queue_pages"):
             setattr(app, key, Mock())
         app._queue_page_job = None
         with patch.object(app, "_build_queue_menu") as build:

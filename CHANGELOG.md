@@ -1,5 +1,8 @@
 # Changelog
 
+- Seitentests lassen sich in der Warteschlange direkt mit kompakter Seitenwahl und Schrittauswahl starten. Der Dialog aus dem Kontextmenü öffnet sich beim Mauszeiger und passt sich seinem Inhalt an.
+- Das Hauptfenster startet beim ersten Mal maximiert und stellt danach die zuletzt verwendete Fenstergröße, Position und den Maximierungszustand wieder her.
+
 - „Text am Rand trotzdem einsetzen“ kann einen einzelnen fehlerhaften Buchstabenrahmen an einer ansonsten bestätigten Zeile korrigieren, ohne OCR und Übersetzung zu wiederholen.
 - Baberu prüft breite helle Schriftzüge auf farbigem Grund in überlappenden Wortgruppen. Unbestätigte Fehlablesungen werden nicht allein durch die Sprachprüfung freigegeben.
 

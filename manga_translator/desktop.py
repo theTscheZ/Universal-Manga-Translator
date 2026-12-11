@@ -28,6 +28,8 @@ from .queue_selection import QueueSelection
 from .staged_chapter import original_location
 from .table_order import TableOrder
 from .replay import REPLAY_STAGES, rendered_directory
+from .replay_dialog import dialog_origin, fitted_label
+from .window_geometry import WindowGeometry, work_areas
 from .workflow import STAGES, STAGE_LABELS
 from .providers import LANGUAGES
 from .ui_widgets import (AutoScrollbar, Choice, ColumnWidths, Scrollable, SelectableLabel, copyable_tree,
@@ -126,6 +128,15 @@ def _queue_title(job):
     manga = catalog.get("manga") or Path(job["source"]).stem
     chapter = catalog.get("chapter") or ""
     return f"{manga} · {chapter}" if chapter else manga
+
+
+def _replay_choices(job):
+    return tuple((step, STAGE_LABELS[step]) for step in REPLAY_STAGES
+                 if not job["options"].get("passthrough") or step not in {"ocr", "translate"})
+
+
+def _replay_default(job, choices):
+    return job["next_stage"] if any(step == job["next_stage"] for step, _ in choices) else choices[0][0]
 
 
 def _queue_page_spec(pages):
@@ -1205,14 +1216,17 @@ class Desktop:
         ttk.Separator(self.queue_card).pack(fill="x", pady=(13, 9))
         self.queue_replay = ttk.Frame(self.queue_card, style="Panel.TFrame")
         self.queue_replay.pack(fill="x")
+        self._replay_submission = False
         self.queue_pages = tk.StringVar()
-        SelectableLabel(self.queue_replay, text="Seitenbereich",
-                        style="Panel.TLabel").pack(side="left", padx=(0, 7))
-        self.queue_pages_entry = ttk.Entry(self.queue_replay, textvariable=self.queue_pages, width=10)
-        self.queue_pages_entry.pack(side="left", fill="x", expand=True)
-        self.queue_replay_button = ttk.Button(self.queue_replay, text="Schritt wiederholen",
+        self.queue_replay_step = tk.StringVar()
+        SelectableLabel(self.queue_replay, text="Seiten", style="Panel.TLabel").pack(side="left", padx=(0, 7))
+        self.queue_pages_entry = ttk.Entry(self.queue_replay, textvariable=self.queue_pages, width=8)
+        self.queue_pages_entry.pack(side="left")
+        self.queue_replay_choice = Choice(self.queue_replay, variable=self.queue_replay_step, placeholder="Schritt")
+        self.queue_replay_choice.pack(side="left", padx=8)
+        self.queue_replay_button = ttk.Button(self.queue_replay, text="Wiederholen",
                                                command=self._queue_open_preview_replay)
-        self.queue_replay_button.pack(side="left", padx=(8, 0))
+        self.queue_replay_button.pack(side="left")
         self.queue_pages_entry.bind("<Return>", lambda _: self.queue_replay_button.invoke())
         SelectableLabel(self.queue_card, text="z. B. 7-9 oder 8-. Leer: alle Seiten.",
                         style="PanelMuted.TLabel").pack(anchor="w", pady=(5, 0))
@@ -1260,7 +1274,7 @@ class Desktop:
         self._refresh_queue_rows()
         self._queue_detail()
 
-    def _build_queue_menu(self):
+    def _build_queue_menu(self, *, anchor=None):
         # Build a fresh, final snapshot before Windows displays it. No entry
         # labels, styles or states are modified while native paint is running.
         scope = self.queue_tree.selection()
@@ -1287,9 +1301,9 @@ class Desktop:
         actionable = action in {"next", "start"}
         add(label if actionable else "Weiter: Nächster Schritt", self._activate_queue_primary, actionable and selected)
         add("Seiten nebeneinander prüfen", self._open_compare, one)
-        add("Schritt wiederholen …", lambda: self._open_replay(pages_spec=(
-            self.queue_pages.get() if one and one["id"] == self._queue_preview else "")),
-            one and one["status"] not in QUEUE_PAUSABLE)
+        add("Schritt wiederholen …", lambda: self._open_replay(
+            pages_spec=self.queue_pages.get() if one and one["id"] == self._queue_preview else "",
+            anchor=anchor), one and one["status"] not in QUEUE_PAUSABLE)
         menu.add_separator()
         stages = popup_menu(menu)
         for step, title in STAGE_LABELS.items():
@@ -1322,7 +1336,7 @@ class Desktop:
 
     def _show_queue_context(self, x, y):
         self._queue_selection_changed()
-        post_popup(self._build_queue_menu(), x, y)
+        post_popup(self._build_queue_menu(anchor=(x, y)), x, y)
 
     def _queue_background_click(self, event):
         # Leave focus/selection intact when using controls or copying a text field.
@@ -1400,7 +1414,8 @@ class Desktop:
 
     def _queue_open_preview_replay(self):
         if self._queue_preview is not None:
-            self._open_replay(identifier=self._queue_preview, pages_spec=self.queue_pages.get())
+            if job := self._selected_stage_job(identifier=self._queue_preview):
+                self._submit_replay(job, self.queue_replay_step.get(), self.queue_pages.get())
 
     def _selected_queue_jobs(self):
         return [self.jobs[int(identifier)] for identifier in self.queue_tree.selection() if int(identifier) in self.jobs]
@@ -1537,58 +1552,96 @@ class Desktop:
 
         self._task(create_or_continue, queued, failed)
 
-    def _open_replay(self, tree=None, *, pages_spec="", identifier=None):
+    def _submit_replay(self, job, step, pages):
+        if self._replay_submission:
+            return False
+        if job["status"] in QUEUE_PAUSABLE or step not in dict(_replay_choices(job)):
+            self.status.set("Der gewählte Schritt ist für diesen Auftrag gerade nicht verfügbar.")
+            return False
+        self._replay_submission = True
+        revision, tab = self._queue_selection_revision, self.current_tab
+        self.status.set("Bereite Testkopie vor …")
+        self._queue_detail()
+
+        def failed(message):
+            self._replay_submission = False
+            self._queue_detail()
+            self._error(message)
+
+        def queued(identifier):
+            self._replay_submission = False
+            try:
+                self._follow_test_copy(identifier, revision, tab)
+                self._start_staged([identifier])
+                self.status.set(f"Testkopie {identifier} eingereiht. Ergebnisse findest du beim Testauftrag.")
+            except (OSError, ValueError, sqlite3.Error) as error:
+                failed(str(error))
+
+        self._task(lambda: self.service.replay_stage(job["id"], step, pages), queued, failed)
+        return True
+
+    def _open_replay(self, tree=None, *, pages_spec="", identifier=None, anchor=None):
         if not (job := self._selected_stage_job(tree, identifier=identifier)):
             return
-        if job["status"] in {"running", "queued"}:
+        if job["status"] in QUEUE_PAUSABLE or self._replay_submission:
             self.status.set("Warte, bis das Kapitel fertig ist oder pausiert wurde.")
             return
         dialog = tk.Toplevel(self.root)
-        dialog.title("Schritt testen / wiederholen")
+        dialog.withdraw()
+        dialog.title("Schritt wiederholen")
         dialog.transient(self.root)
-        dialog.geometry("520x320")
-        box = Scrollable(dialog, padding=12)
-        box.pack(fill="both", expand=True)
-        form = box.content
-        labels = {STAGE_LABELS[step]: step for step in REPLAY_STAGES
-                  if not job["options"].get("passthrough") or step not in {"ocr", "translate"}}
-        default = STAGE_LABELS.get(job["next_stage"], "")
-        selected = tk.StringVar(value=default if default in labels else next(iter(labels)))
-        pages = tk.StringVar(value=pages_spec)
+        dialog.resizable(False, False)
+        px = self.root._manga_theme.px
+        form = ttk.Frame(dialog, padding=px(14))
+        form.pack(fill="both", expand=True)
+        choices = _replay_choices(job)
+        pinned = tree is not self.library_tree and job["id"] == self._queue_preview
+        step = self.queue_replay_step.get() if pinned else ""
+        selected = tk.StringVar(dialog, value=step if step in dict(choices) else _replay_default(job, choices))
+        pages = tk.StringVar(dialog, value=pages_spec)
         options = self.service.settings()
         model = options["model"] or "Bergamot"
         if model == chatgpt.LABEL:
             model = f"ChatGPT · {options['chatgpt_model']}"
-        SelectableLabel(form, text="Schritt").pack(anchor="w")
-        Choice(form, variable=selected, values=labels).pack(anchor="w", pady=(3, 10))
-        SelectableLabel(form, text="Seiten, z. B. 2, 4–6 oder 8– (leer = alle)").pack(anchor="w")
-        ttk.Entry(form, textvariable=pages, width=25).pack(anchor="w", pady=(3, 10))
-        SelectableLabel(form, text=f"Übersetzung verwendet das gespeicherte Modell: {model}. "
-                        "Die Kopie übernimmt nur die nötigen Vorarbeiten für den gewählten Schritt. "
-                        "Für neue Texterkennung „Texterkennung“ wählen. Vorhandene PDFs bleiben gleich.",
-                        style="Muted.TLabel", wraplength=440).pack(anchor="w", pady=(0, 10))
+        controls = ttk.Frame(form)
+        controls.pack(anchor="w")
+        fitted_label(controls, "Seiten").grid(row=0, column=0, sticky="w")
+        fitted_label(controls, "Schritt").grid(row=0, column=1, padx=(px(12), 0), sticky="w")
+        entry = ttk.Entry(controls, textvariable=pages, width=11)
+        entry.grid(row=1, column=0, sticky="w", pady=(px(4), 0))
+        Choice(controls, variable=selected, values=choices).grid(row=1, column=1,
+                                                                  padx=(px(12), 0), sticky="w", pady=(px(4), 0))
+        fitted_label(form, "z. B. 2, 4–6 oder 8–. Leer: alle Seiten.",
+                     style="Muted.TLabel", limit=px(375)).pack(anchor="w", pady=(px(7), px(12)))
+        fitted_label(form, f"Übersetzungsmodell: {model}. Vorhandene PDFs bleiben unverändert.",
+                     style="Muted.TLabel", limit=px(375)).pack(anchor="w", pady=(0, px(12)))
 
-        def start():
-            action = labels[selected.get()]
-            page_spec = pages.get()
-            dialog.destroy()
-            revision = self._queue_selection_revision
-            tab = self.current_tab
-            self.status.set("Bereite Testkopie vor …")
+        def start(_event=None):
+            if self._submit_replay(job, selected.get(), pages.get()):
+                dialog.destroy()
+            return "break"
 
-            def queued(identifier):
-                try:
-                    self._follow_test_copy(identifier, revision, tab)
-                    self._start_staged([identifier])
-                    self.status.set(f"Testkopie {identifier} eingereiht. Ergebnisse findest du beim Testauftrag.")
-                except (OSError, ValueError, sqlite3.Error) as error:
-                    self._error(str(error))
-
-            self._task(lambda: self.service.replay_stage(job["id"], action, page_spec), queued)
         ttk.Button(form, text="Testkopie starten", style="Accent.TButton", command=start).pack(anchor="w")
+        entry.bind("<Return>", start)
         dialog.bind("<Escape>", lambda _: dialog.destroy())
-        dialog.wait_visibility()
-        dialog.grab_set()
+        dialog.update_idletasks()
+        point = anchor or self.root.winfo_pointerxy()
+        size = form.winfo_reqwidth(), form.winfo_reqheight()
+        x, y = dialog_origin(point, size, work_areas(self.root), gap=px(14), border=px(10), titlebar=px(34))
+        dialog.geometry(f"{size[0]}x{size[1]}+{x}+{y}")
+
+        # Defer the modal grab until the window is mapped, keeping the menu's
+        # own native dismissal/grab lifecycle separate from the dialog.
+        def focus(_event):
+            if dialog.winfo_viewable():
+                dialog.unbind("<Visibility>")
+                dialog.grab_set()
+                entry.focus_set()
+                entry.selection_range(0, "end")
+
+        dialog.bind("<Visibility>", focus)
+        dialog.deiconify()
+        return dialog
 
     def _open_rendered(self, tree=None):
         if job := self._selected_stage_job(tree):
@@ -1669,13 +1722,17 @@ class Desktop:
             self.queue_progress_label.pack_forget()
 
         self._queue_control(self.queue_compare, state="normal" if active_job else "disabled")
-        can_replay = bool(active_job and active_job["status"] not in QUEUE_PAUSABLE)
+        can_replay = bool(active_job and active_job["status"] not in QUEUE_PAUSABLE and not self._replay_submission)
         self._queue_control(self.queue_pages_entry, state="normal" if can_replay else "disabled")
+        self._queue_control(self.queue_replay_choice, state="normal" if can_replay else "disabled")
         self._queue_control(self.queue_replay_button, state="normal" if can_replay else "disabled")
         identifier = active_job["id"] if active_job else None
         if self._queue_page_job != identifier:
             self._queue_page_job = identifier
             self.queue_pages.set(_queue_page_spec(active_job["options"].get("replay_pages")) if active_job else "")
+            choices = _replay_choices(active_job) if active_job else ()
+            self.queue_replay_choice.set_values(choices)
+            self.queue_replay_step.set(_replay_default(active_job, choices) if choices else "")
 
     @staticmethod
     def _queue_control(widget, **options):
@@ -2574,8 +2631,8 @@ def main():
     enable_system_dpi_awareness()
     root = tk.Tk()
     root.withdraw()
-    Desktop(root)
-    root.deiconify()
+    app = Desktop(root)
+    WindowGeometry(root, app.service.settings_path.with_name("desktop-window.json")).show()
     root.mainloop()
 
 
