@@ -46,30 +46,65 @@ def show(parent, name, image, result):
     window.geometry(f"{width}x{height}")
     frame = ttk.Frame(window, padding=12)
     frame.pack(fill="both", expand=True)
-    regions = result["regions"]
-    green = sum(region["status"] == "offen" for region in regions)
-    ttk.Label(frame, text=f"{len(regions)} Regionen · Grün: {green} lesbar · "
-                        f"Gelb: {len(regions) - green} unsicher oder übersprungen").pack(anchor="w")
-    details = tk.StringVar(value="Klicke auf einen Rahmen für den gelesenen Text." if regions
-                           else "Keine Textregion gefunden.")
+    ocr_regions = result["regions"]
+    detector_regions = result.get("comic_detector_trace")
+    layer = tk.StringVar(value="ocr")
+    controls = ttk.Frame(frame)
+    controls.pack(anchor="w", fill="x")
+    ttk.Radiobutton(controls, text="OCR-Ergebnis", variable=layer, value="ocr",
+                    command=lambda: switch()).pack(side="left", padx=(0, 12))
+    ttk.Radiobutton(controls, text="Comic-Detektor vor Filtern", variable=layer, value="detector",
+                    command=lambda: switch()).pack(side="left")
+    summary = tk.StringVar()
+    details = tk.StringVar()
+    ttk.Label(frame, textvariable=summary, wraplength=max(200, width - 45)).pack(anchor="w", pady=(5, 0))
     canvas = tk.Canvas(frame, background="#192233", highlightthickness=0)
     canvas.pack(fill="both", expand=True, pady=8)
     ttk.Label(frame, textvariable=details, wraplength=max(200, width - 45),
               justify="left").pack(anchor="w", fill="x")
+    regions = ocr_regions
     selected = None
+
+    def switch():
+        nonlocal regions, selected
+        selected = None
+        if layer.get() == "detector":
+            regions = detector_regions or []
+            if detector_regions is None:
+                summary.set("Der Comic-Textdetektor war für diesen Lauf nicht aktiv.")
+            else:
+                summary.set(f"{len(regions)} Modellvorschläge ab 10 % · Blau: an OCR weitergegeben · "
+                            "Orange: verworfen · Schwächere Vorschläge werden nicht angezeigt.")
+        else:
+            regions = ocr_regions
+            green = sum(region["status"] == "offen" for region in regions)
+            summary.set(f"{len(regions)} Regionen · Grün: {green} lesbar · "
+                        f"Gelb: {len(regions) - green} unsicher oder übersprungen")
+        details.set("Klick auf einen Rahmen für Details. Mehrfachklick wechselt bei Überlappungen."
+                    if regions else "In dieser Ebene sind keine Rahmen sichtbar.")
+        draw()
 
     def draw(_event=None):
         canvas.delete("all")
         scale = min(canvas.winfo_width() / image.width, canvas.winfo_height() / image.height)
         size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
-        preview = image.resize(size, Image.Resampling.LANCZOS)
-        canvas.preview = ImageTk.PhotoImage(preview, master=window)
+        if getattr(canvas, "preview_size", None) != size:
+            preview = image.resize(size, Image.Resampling.LANCZOS)
+            canvas.preview = ImageTk.PhotoImage(preview, master=window)
+            canvas.preview_size = size
         x0 = (canvas.winfo_width() - size[0]) / 2
         y0 = (canvas.winfo_height() - size[1]) / 2
         canvas.create_image(x0, y0, anchor="nw", image=canvas.preview)
-        for index, region in enumerate(regions):
+        draw_order = [i for i in range(len(regions)) if i != selected]
+        if selected is not None:
+            draw_order.append(selected)
+        for index in draw_order:
+            region = regions[index]
             x, y, w, h = region["box"]
-            color = "#16c273" if region["status"] == "offen" else "#ffbf24"
+            if layer.get() == "detector":
+                color = "#40a9ff" if region["accepted"] else "#ff8b38"
+            else:
+                color = "#16c273" if region["status"] == "offen" else "#ffbf24"
             canvas.create_rectangle(x0 + x * scale, y0 + y * scale,
                                     x0 + (x + w) * scale, y0 + (y + h) * scale,
                                     outline=color, width=3 if index == selected else 2)
@@ -82,7 +117,8 @@ def show(parent, name, image, result):
                 if x - 2 <= px <= x + w + 2 and y - 2 <= py <= y + h + 2:
                     matches.append((w * h, index))
             if matches:
-                choose(min(matches)[1])
+                ordered = [index for _, index in sorted(matches)]
+                choose(ordered[(ordered.index(selected) + 1) % len(ordered)] if selected in ordered else ordered[0])
 
         canvas.bind("<Button-1>", hit)
 
@@ -90,10 +126,14 @@ def show(parent, name, image, result):
         nonlocal selected
         selected = index
         region = regions[index]
-        reason = region.get("reason", "OCR akzeptiert")
-        confidence = f" · Konfidenz {region['confidence']:g}" if "confidence" in region else ""
-        details.set(f"Region {index + 1} · {reason}{confidence}\n"
-                    f"{region.get('original') or '(kein Text gelesen)'}")
+        if layer.get() == "detector":
+            details.set(f"Vorschlag {index + 1} · Modellwert {region['score']:.1%} · {region['reason']}")
+        else:
+            reason = region.get("reason", "OCR akzeptiert")
+            confidence = f" · Konfidenz {region['confidence']:g}" if "confidence" in region else ""
+            details.set(f"Region {index + 1} · {reason}{confidence}\n"
+                        f"{region.get('original') or '(kein Text gelesen)'}")
         draw()
 
     canvas.bind("<Configure>", draw)
+    switch()

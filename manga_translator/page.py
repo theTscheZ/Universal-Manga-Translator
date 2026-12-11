@@ -48,8 +48,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     _, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
+    detector_trace = [] if comic_detector and diagnostics else None
     if comic_detector:
-        regions = ocr.sort_regions(regions + detector.proposals(gray, regions, assets), right_to_left)
+        extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
+        regions = ocr.sort_regions(regions + extra, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
     regions = [region for _, region in ordered]
     detection_time = seconds(start)
@@ -100,8 +102,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                                     f"OCR-Konfidenz unter {threshold}")
         records.append(record)
 
-    return {"language": language, "regions": records, "extended": extended,
-            "seconds": {"detection": detection_time, "ocr": seconds(start)}}
+    result = {"language": language, "regions": records, "extended": extended,
+              "seconds": {"detection": detection_time, "ocr": seconds(start)}}
+    if diagnostics:
+        result["comic_detector_trace"] = detector_trace
+    return result
 
 
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None):
