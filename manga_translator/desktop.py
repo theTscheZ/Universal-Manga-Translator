@@ -480,10 +480,28 @@ class Desktop:
         ttk.Button(frame, text="Importieren und verarbeiten", style="Accent.TButton",
                    command=self._enqueue_import).pack(anchor="w", pady=12)
 
-        self.ocr_preview_button = ttk.Button(frame, text="Texterkennung prüfen", command=self._preview_ocr)
-        self.ocr_preview_button.pack(anchor="w")
+        preview_actions = ttk.Frame(frame)
+        preview_actions.pack(anchor="w")
+        self.ocr_preview_button = ttk.Button(preview_actions, text="Texterkennung prüfen",
+                                             command=self._preview_ocr)
+        self.ocr_preview_button.pack(side="left")
+        self.ocr_preview_progress = ttk.Progressbar(preview_actions, mode="indeterminate", length=90)
+        self.ocr_preview_busy = False
+
+    def _set_ocr_preview_busy(self, busy):
+        self.ocr_preview_busy = busy
+        if busy:
+            self.ocr_preview_button.configure(state="disabled", text="Texterkennung läuft …")
+            self.ocr_preview_progress.pack(side="left", padx=(10, 0))
+            self.ocr_preview_progress.start(12)
+        else:
+            self.ocr_preview_progress.stop()
+            self.ocr_preview_progress.pack_forget()
+            self.ocr_preview_button.configure(state="normal", text="Texterkennung prüfen")
 
     def _preview_ocr(self):
+        if self.ocr_preview_busy:
+            return
         chosen = self.import_path.get().strip()
         if not chosen:
             chosen = filedialog.askopenfilename(parent=self.root, title="Originalseite oder Kapitel wählen",
@@ -500,16 +518,16 @@ class Desktop:
                 return
         source = next(code for code, label in SOURCES.items() if label == self.import_source.get())
         use_detector = self.service.settings().get("comic_detector", False)
-        self.ocr_preview_button.configure(state="disabled")
+        self._set_ocr_preview_busy(True)
         self.status.set("Prüfe Texterkennung lokal …")
 
         def finished(result):
-            self.ocr_preview_button.configure(state="normal")
+            self._set_ocr_preview_busy(False)
             self.status.set("OCR-Vorschau fertig.")
             ocr_preview.show(self.root, *result)
 
         def failed(message):
-            self.ocr_preview_button.configure(state="normal")
+            self._set_ocr_preview_busy(False)
             self._error(message)
 
         self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector), finished, failed)
