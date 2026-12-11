@@ -1,0 +1,130 @@
+"""Protect separated background marks around dark open lettering."""
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw
+
+from . import render
+from .outlined_text import _kernel, read
+
+
+@dataclass
+class Candidate:
+    box: tuple[int, int, int, int]
+    ocr_image: Image.Image
+    erase: np.ndarray
+    safe: np.ndarray
+    glyph_height: int
+
+
+def candidate_from_box(rgb, box):
+    """Validate a detector proposal locally, dropping rays and unaligned components."""
+    x, y, w, h = map(int, box)
+    if x < 0 or y < 0 or min(w, h) < 24 or x + w > rgb.shape[1] or y + h > rgb.shape[0]:
+        return None
+    gray = cv2.cvtColor(rgb[y:y+h, x:x+w], cv2.COLOR_RGB2GRAY)
+    if np.mean(gray >= 224) < .63:
+        return None
+    if np.mean(np.ptp(rgb[y:y+h, x:x+w], axis=2) > 24) > .12:
+        return None
+
+    _, labels, stats, centers = cv2.connectedComponentsWithStats((gray < 118).astype(np.uint8), connectivity=8)
+    letters = []
+    for index, (left, top, width, height, area) in enumerate(stats[1:], 1):
+        cx, cy = centers[index]
+        if (height >= 6 and height <= min(44, max(10, h * .30)) and 2 <= width <= height * 2.45
+                and area >= height and .30 <= area / (width * height) <= .74
+                and left > 1 and top > 1 and left + width < w-1 and top + height < h-1):
+            letters.append((index, left, top, width, height, cx, cy))
+    if not 9 <= len(letters) <= 460:
+        return None
+    rows = []
+    for letter in sorted(letters, key=lambda a: a[6]):
+        _, left, top, width, height, cx, cy = letter
+        if rows and abs(rows[-1][0] - cy) <= max(1.7, min(height, rows[-1][1]) * .29):
+            row = rows[-1]
+            row[2].append(letter)
+            row[0] = float(np.median([item[6] for item in row[2]]))
+        else:
+            rows.append([cy, height, [letter]])
+    lines = []
+    for cy, _, row in rows:
+        height = float(np.median([item[4] for item in row]))
+        comparable = [item for item in row if .75 * height <= item[4] <= 1.33 * height]
+        runs = []
+        for glyph in sorted(comparable, key=lambda item: item[1]):
+            if runs and glyph[1] <= runs[-1][-1][1] + runs[-1][-1][3] + 1.25 * height:
+                runs[-1].append(glyph)
+            else:
+                runs.append([glyph])
+        for run in runs:
+            if len(run) >= 3:
+                lines.append((cy, height, run[0][1], max(g[1] + g[3] for g in run), run))
+
+    # Require at least three mutually aligned lines of one size; a model box by
+    # itself is not enough to paint pixels on the page.
+    chains = []
+    for line in lines:
+        cy, height, left, right, run = line
+        best = None
+        for chain in chains:
+            py, ph, pl, pr, _ = chain[-1]
+            overlap = min(pr, right) - max(pl, left)
+            if (.78 * ph <= height <= 1.28 * ph and .90 * ph <= cy-py <= 1.96 * ph
+                    and overlap >= .48 * min(right-left, pr-pl)):
+                if best is None or sum(len(row[-1]) for row in chain) > sum(len(row[-1]) for row in best):
+                    best = chain
+        chains.append((best or []) + [line])
+    chain = max(chains, key=lambda rows: sum(len(row[-1]) for row in rows), default=[])
+    if len(chain) < 3 or sum(len(row[-1]) for row in chain) < 14:
+        return None
+    chosen = [glyph for row in chain for glyph in row[-1]]
+    size = int(round(np.median([row[1] for row in chain])))
+    picked = {row[0] for row in chosen}
+
+    # Keep punctuation adjacent to the text, but not long thin marks or art.
+    for index, (left, top, width, height, area) in enumerate(stats[1:], 1):
+        if not (1 <= width <= size*.65 and 1 <= height <= size*.75 and 2 <= area <= size * 2):
+            continue
+        cx, cy = centers[index]
+        for _, _, lo, hi, glyphs in chain:
+            baseline = float(np.median([glyph[2] + glyph[4] for glyph in glyphs]))
+            if lo <= cx <= hi + .7*size and -.45*size <= cy-baseline <= .32*size:
+                picked.add(index)
+                break
+    ink = np.isin(labels, list(picked))
+    other = (labels != 0) & ~ink
+    fringe = (cv2.dilate(ink.astype(np.uint8), _kernel(1)) > 0) & (gray < 235) & ~other
+    erase = ink | fringe
+    # An unlabeled soft antialias pixel can be included next to a selected
+    # letter, but an independent mark is never erased.
+    if np.mean(erase) > .30 or not ink.any():
+        return None
+    safe = cv2.dilate(other.astype(np.uint8), _kernel(1)) == 0
+    safe[:2] = safe[-2:] = safe[:, :2] = safe[:, -2:] = False
+    ocr = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
+    return Candidate((x, y, w, h), ocr, erase, safe.astype(np.uint8) * 255, size)
+
+
+def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
+    """Draw only inside the available light area, protecting line art."""
+    x, y, w, h = candidate.box
+    source = rgb[y:y+h, x:x+w]
+    font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
+    maximum = max(11, min(38, round(candidate.glyph_height * 1.65)))
+    minimum = max(8, round(candidate.glyph_height * .68))
+    layout = render._layout(render._words(text), candidate.safe, (font, font), maximum, min_size=minimum)
+    if layout is None:
+        return "text_passt_nicht", "BoldItalic", None
+    if not dry_run:
+        restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
+        source[candidate.erase] = restored[candidate.erase]
+        glyphs = Image.new("L", (w, h))
+        render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+        alpha = np.asarray(glyphs).astype(np.float32) / 255
+        visible = alpha > 0
+        blend = np.round(source * (1 - alpha[..., None]) + 27 * alpha[..., None]).astype(np.uint8)
+        source[visible] = blend[visible]
+    return "übersetzt", "BoldItalic", "schwarze_glyphenmaske"

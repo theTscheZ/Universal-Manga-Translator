@@ -1,0 +1,80 @@
+"""Detect chromatic outline lettering without ordinary art or balloons."""
+
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from manga_translator import ocr, outlined_text, page
+
+ASSETS = Path(__file__).resolve().parents[1] / ".assets"
+
+
+class OutlineTests(TestCase):
+    def fixture(self):
+        if not (ASSETS / "fonts" / "ComicNeue-Bold.ttf").is_file():
+            self.skipTest("Project fonts are not installed.")
+        image = Image.new("RGB", (380, 420), (74, 163, 183))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 0, 100, 200), fill=(147, 30, 35))
+        draw.ellipse((220, 22, 234, 40), fill=(250, 250, 250), outline=(25, 45, 93), width=4)
+        draw.rectangle((291, 133, 320, 247), fill=(251, 250, 245))
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-Bold.ttf"), 30)
+        draw.text((43, 58), "THIS IS", fill="white", font=font, stroke_width=4, stroke_fill=(25, 45, 93))
+        draw.text((56, 88), "A TEST", fill="white", font=font, stroke_width=4, stroke_fill=(25, 45, 93))
+        return np.array(image)
+
+    def test_detects_outline_cluster_but_not_graphics(self):
+        rgb = self.fixture()
+        [candidate] = outlined_text.detect(rgb)
+        x, y, w, h = candidate.box
+        self.assertTrue(x < 43 < x + w and y < 72 < y + h)
+        self.assertEqual(candidate.erase.shape, (h, w))
+        self.assertGreater(candidate.erase.sum(), 500)
+        self.assertLess(float(candidate.erase.mean()), .6)
+        self.assertFalse(candidate.erase[0].any())
+        self.assertFalse(candidate.erase[:, -1].any())
+        self.assertEqual(outlined_text.detect(rgb, [ocr.Region(candidate.box, candidate.erase)]), [])
+
+    def test_requires_two_independent_baberu_transcriptions(self):
+        [candidate] = outlined_text.detect(self.fixture())
+        with patch.object(outlined_text.baberu, "read", side_effect=["THIS IS A TEST", "THAT IS A TEST"]):
+            self.assertEqual(outlined_text.read(candidate, ASSETS), "")
+        with patch.object(outlined_text.baberu, "read", side_effect=["THIS IS A TEST.", "This is a test"]):
+            self.assertEqual(outlined_text.read(candidate, ASSETS), "THIS IS A TEST.")
+
+    def test_masks_background_cleanup_and_new_strokes(self):
+        rgb = self.fixture()
+        before = rgb.copy()
+        [candidate] = outlined_text.detect(rgb)
+        args = (rgb, candidate, "Ein Test!", ASSETS / "fonts")
+        self.assertEqual(outlined_text.replace(*args, dry_run=True)[0], "übersetzt")
+        np.testing.assert_array_equal(rgb, before)
+        self.assertEqual(outlined_text.replace(*args), ("übersetzt", "Bold", "kontur_maske"))
+        x, y, w, h = candidate.box
+        changed = np.any(rgb != before, axis=2)
+        outside = changed.copy()
+        outside[y:y+h, x:x+w] = False
+        self.assertFalse(outside.any())
+        self.assertTrue(changed.any())
+        # Pixels changed outside the erase mask must be German lettering, not cleanup.
+        outline = np.array(candidate.outline)
+        untouched_strokes = rgb[y:y+h, x:x+w][changed[y:y+h, x:x+w] & ~candidate.erase]
+        gray_distance = np.max(np.abs(untouched_strokes - outline), axis=1)
+        self.assertGreater(np.count_nonzero(gray_distance == 0), 0)
+
+
+    def test_outlined_letters_flow_through_page_ocr_and_typesetting_without_tesseract_text(self):
+        image = Image.fromarray(self.fixture())
+        with (patch.object(outlined_text, "read", return_value="THIS IS A TEST."),
+              patch.object(ocr, "detect", return_value=[]),
+              patch.object(ocr, "positions", side_effect=AssertionError("position OCR not needed here"))):
+            analysis = page.recognize(image, "auto", True, "", ASSETS, False, extended=True)
+            selected = [record for record in analysis["regions"] if record.get("detector") == "outlined"]
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["status"], "offen")
+            result, records, _ = page.typeset(image, analysis, ["Ein Test!"], True, ASSETS / "fonts")
+        self.assertEqual(records[0]["status"], "übersetzt")
+        self.assertNotEqual(result.tobytes(), image.tobytes())

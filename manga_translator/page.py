@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, baberu_retry, detector, koharu, ocr, panels, render
+from . import baberu, baberu_retry, dark_lettering, detector, koharu, ocr, outlined_text, panels, render
 
 
 def _german_text(text):
@@ -95,6 +95,82 @@ def _clear_first_read(raw, original, language, region, boxes, vertical, coverage
     return True
 
 
+def _slice_region(region, box):
+    x, y, width, height = box
+    parent_x, parent_y, parent_w, parent_h = region.box
+    left, top = x - parent_x, y - parent_y
+    if not (0 <= left < left + width <= parent_w and 0 <= top < top + height <= parent_h):
+        raise ValueError("Der gespeicherte Teilausschnitt liegt nicht in seiner Originalregion.")
+    return ocr.Region(tuple(box), region.mask[top:top + height, left:left + width].copy(),
+                      extra_outline=True)
+
+
+def _recover_clipped_dialogue(image, gray, region, boxes, assets):
+    """Retry isolated rows when other glyphs touch the artwork or bubble edge."""
+    crop = region.crop(gray)
+    raw = (crop < ocr.ink_threshold(crop, region.mask, True)) & (region.mask > 0)
+    interior = cv2.erode(region.mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT,
+                         borderValue=0) > 0
+    boundary_ink = raw & ~interior
+    if not boundary_ink.any():
+        return None
+    # Match the renderer's failure condition: incidental contour ink in the
+    # same line is not enough. An actual OCR word box must touch edge ink.
+    word_area = np.zeros_like(region.mask)
+    for left, top, width, height in boxes:
+        cv2.rectangle(word_area, (left, top), (left + width - 1, top + height - 1), 255, cv2.FILLED)
+    if not np.any(boundary_ink & (word_area > 0)):
+        return None
+    h, w = crop.shape
+    rows = []
+    for left, top, width, height in sorted(boxes, key=lambda box: box[1] + box[3] / 2):
+        center = top + height / 2
+        if rows and abs(rows[-1][0] - center) < min(rows[-1][1], height) * .55:
+            rows[-1][2].append((left, top, width, height))
+        else:
+            rows.append((center, height, [(left, top, width, height)]))
+    if len(rows) < 3 or len(rows) > 12:
+        return None
+    bounds = [(max(0, min(b[1] for b in group)), min(h, max(b[1] + b[3] for b in group)))
+              for _, _, group in rows]
+    if not any(boundary_ink[y1:y2].any() for y1, y2 in bounds):
+        return None
+    clean = [not boundary_ink[y1:y2].any() for y1, y2 in bounds]
+    segments = [list(group) for group in np.split(np.arange(len(rows)), np.flatnonzero(np.diff(clean)) + 1)
+                if len(group) >= 2 and clean[group[0]]]
+    for group in sorted(segments, key=len, reverse=True):
+        first, last = group[0], group[-1]
+        nominal = int(np.median([rows[index][1] for index in group]))
+        margin = max(3, round(nominal * .6))
+        top = max(0, bounds[first][0] - margin, bounds[first - 1][1] + 1 if first else 0)
+        bottom = min(h, bounds[last][1] + margin, bounds[last + 1][0] - 1 if last + 1 < len(rows) else h)
+        if bottom <= top or boundary_ink[top:bottom].any():
+            continue
+        x, y, _, _ = region.box
+        clipped = _slice_region(region, (x, y + top, w, bottom - top))
+        words = [(left, yy - top, width, height) for index in group for left, yy, width, height in rows[index][2]]
+        candidate_ink = ocr.positioning_ink(gray, clipped, True)
+        if not candidate_ink.any():
+            continue
+        reading = ocr.Reading("en", "", 0., words, False)
+        coverage = np.count_nonzero(candidate_ink & (render._word_areas(clipped, reading) > 0))
+        if coverage < .90 * np.count_nonzero(candidate_ink):
+            continue
+        visible = _reader_crop(image, clipped)
+        candidate = " ".join(baberu.read(visible, assets).split())
+        if len(_ocr_key(candidate)) < 6 or not ocr.SCRIPT["en"].search(candidate):
+            continue
+        repeated = baberu.read(ImageOps.expand(visible, border=4, fill="white"), assets)
+        if _ocr_key(candidate) != _ocr_key(repeated):
+            continue
+        candidate = re.sub(r"(?<=[!?.,])(?=[A-Za-z])", " ", candidate)
+        reading.text = candidate
+        if len(candidate.split()) == len(words):
+            reading.word_texts = candidate.split()
+        return clipped, reading
+    return None
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
               baberu_plausibility=None, exhaustive=False):
@@ -103,6 +179,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     pixels, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
+    outlined = ({candidate.box: candidate for candidate in outlined_text.detect(pixels, regions)}
+                if extended and source in {"auto", "en"} else {})
+    if outlined:
+        regions = [*regions, *(detector.rectangle(box) for box in outlined)]
     detector_trace = [] if (comic_detector or koharu_detector) and diagnostics else None
     if koharu_detector:
         extra = koharu.proposals(pixels, regions, assets, diagnostics=detector_trace, translate_sfx=translate_sfx)
@@ -114,13 +194,25 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     detection_time = seconds(start)
     start = perf_counter()
     samples = []
+    dark = set()
     for panel_number, region in ordered:
+        if candidate := outlined.get(region.box):
+            raw = outlined_text.read(candidate, assets)
+            samples.append((panel_number, region, None, None, raw, " ".join(raw.split())))
+            continue
         ink = ocr.positioning_ink(gray, region, extended)
         crop = None
         raw = ""
         if ink.any() and (translate_sfx or not region.known_sound_effect):
             crop = _reader_crop(image, region)
             raw = baberu.read(crop, assets)
+        if extended and raw and region.detected_text and not region.known_sound_effect and source in {"auto", "en"}:
+            candidate = dark_lettering.candidate_from_box(pixels, region.box)
+            if candidate and (masked := dark_lettering.read(candidate, assets)):
+                original_key, masked_key = _ocr_key(raw), _ocr_key(masked)
+                if (original_key and .89 <= len(masked_key) / len(original_key) <= 1.12
+                        and _text_agrees(original_key, masked_key, .91)):
+                    dark.add(region.box)
         samples.append((panel_number, region, ink, crop, raw, " ".join(raw.split())))
     language = ocr.preferred_language([sample[-1] for sample in samples]) if source == "auto" else source
 
@@ -129,6 +221,23 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         record = {"box": list(region.box), "status": "ocr_unsicher"}
         if panel_number is not None:
             record["panel"] = panel_number
+        if region.box in outlined or region.box in dark:
+            color_outline = region.box in outlined
+            detector_name = "outlined" if color_outline else "koharu" if koharu_detector else "comic"
+            sound_effect = ocr.is_sound_effect(original)
+            if language == "en" and len(_ocr_key(original)) >= 5 and ocr.SCRIPT["en"].search(original):
+                reason = ("Freistehender Text mit getrennt lokalisierter Kontur" if color_outline else
+                          "Freistehende Buchstaben von benachbarter Zeichnung getrennt")
+                record.update(original=original, reader="baberu", detector=detector_name, text_confirmed=True,
+                              reason=reason, glyph_mask="outline" if color_outline else "dark")
+                if sound_effect:
+                    record["sound_effect"] = True
+                record["status"] = "soundeffekt" if sound_effect and not translate_sfx else "offen"
+                records.append(record)
+            elif diagnostics:
+                record.update(detector=detector_name, reason="Freistehender Vorschlag ohne sichere Lesung")
+                records.append(record)
+            continue
         if region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
         if original:
@@ -152,6 +261,17 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 safe = coverage >= .80
             else:
                 safe = False
+            piece = (_recover_clipped_dialogue(image, gray, region, boxes, assets)
+                     if extended and language == "en" and boxes and not vertical and
+                     not region.detected_text and region.extra_outline else None)
+            if piece:
+                clipped, reading = piece
+                reason = "Nur sicher lokalisierte Zeilen erkannt; mit Zeichnung verbundene Tinte bleibt stehen"
+                record.update(box=list(clipped.box), region_slice=list(region.box), original=reading.text,
+                              text_confirmed=True, status="offen", reason=reason,
+                              reading=asdict(reading), vertical=False)
+                records.append(record)
+                continue
             first_pass = not exhaustive and _clear_first_read(raw, original, language, region, boxes,
                                                                 vertical, coverage)
             stable = first_pass or _baberu_stable(crop, original, assets)
@@ -237,12 +357,19 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
     extended = analysis.get("extended", False)
     regions = {tuple(region.box): region for region in ocr.detect(gray, right_to_left, extended)}
     previous_regions = None
+    outlined = ({candidate.box: candidate for candidate in outlined_text.detect(pixels, regions.values())}
+                if any(proposal.get("detector") == "outlined" and proposal["status"] == "offen"
+                       for proposal in analysis["regions"]) else {})
+    dark = {}
+    for proposal in analysis["regions"]:
+        if proposal.get("glyph_mask") == "dark" and proposal["status"] == "offen":
+            box = tuple(proposal["box"])
+            dark[box] = dark_lettering.candidate_from_box(pixels, box)
     records = []
     results = iter(translations)
     for proposal in analysis["regions"]:
         record = {key: value for key, value in proposal.items() if key != "reading"}
         if proposal["status"] == "offen":
-            reading = ocr.Reading(**proposal["reading"])
             raw = next(results)
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
@@ -252,11 +379,31 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 record["status"] = "übersetzung_leer"
             elif not ocr.SCRIPT["en"].search(plain):
                 record["status"] = "übersetzung_unplausibel"
-            elif record.get("sound_effect") and _letters(plain) == _letters(reading.text):
+            elif record.get("sound_effect") and _letters(plain) == _letters(proposal["original"]):
                 record["status"] = "soundeffekt"
             else:
                 box = tuple(proposal["box"])
+                if proposal.get("detector") == "outlined" or proposal.get("glyph_mask") == "dark":
+                    colored = proposal.get("detector") == "outlined"
+                    candidate = (outlined if colored else dark).get(box)
+                    replacement = outlined_text.replace if colored else dark_lettering.replace
+                    status, style, method = (replacement(pixels, candidate, text, fonts,
+                                                         custom_fonts=custom_fonts, dry_run=dry_run)
+                                             if candidate else ("keine_tintenmaske", None, None))
+                    record.update(status=status, german=plain, font=style, cleanup=method)
+                    if text != plain:
+                        record["formatted_german"] = text
+                    records.append(record)
+                    continue
+                reading = ocr.Reading(**proposal["reading"])
                 region = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
+                if source_box := proposal.get("region_slice"):
+                    parent = regions.get(tuple(source_box))
+                    if parent is None:
+                        if previous_regions is None:
+                            previous_regions = {item.box: item for item in ocr.detect(gray, right_to_left, extended, split=False)}
+                        parent = previous_regions.get(tuple(source_box))
+                    region = _slice_region(parent, box) if parent else None
                 if region is None:
                     if previous_regions is None:
                         previous_regions = {item.box: item for item in ocr.detect(gray, right_to_left, extended, split=False)}

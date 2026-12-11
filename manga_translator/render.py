@@ -174,13 +174,49 @@ def _line_options(words, breaks, first):
         yield tuple(complete), (i + 1, 0), False
 
 
-def _layout(words, safe_region, paths, max_size, min_size=11):
+def _stepped_caption(mask):
+    """Recognize joined rectangular captions with the upper lobe on the right."""
+    ys = np.flatnonzero(np.any(mask != 0, axis=1))
+    if len(ys) < 30:
+        return False
+    top, height = ys[0], ys[-1] - ys[0] + 1
+    width = mask.shape[1]
+    tolerance = max(2, round(width * .018))
+
+    def band(start, end):
+        spans = []
+        for row in mask[top + round(height * start):top + round(height * end)]:
+            active = np.flatnonzero(row)
+            if not len(active) or len(active) < active[-1] - active[0] + 1 - tolerance:
+                return None
+            spans.append((active[0], active[-1]))
+        left, right = np.array(spans).T
+        if np.ptp(left) > tolerance or np.ptp(right) > tolerance:
+            return None
+        return float(np.median(left)), float(np.median(right))
+
+    upper, middle, lower = band(.12, .24), band(.43, .57), band(.77, .89)
+    if any(part is None for part in (upper, middle, lower)):
+        return False
+    left_top, right_top = upper
+    left_mid, right_mid = middle
+    left_bottom, right_bottom = lower
+    return (abs(left_mid - left_bottom) <= tolerance and abs(right_mid - right_top) <= tolerance
+            and left_top - left_bottom >= width * .19 and right_top - right_bottom >= width * .19
+            and right_bottom - left_top >= max(6, width * .07)
+            and right_top - left_top >= width * .25 and right_bottom - left_bottom >= width * .25)
+
+
+def _layout(words, safe_region, paths, max_size, min_size=11, *, top_right=False, top_offset=0):
     height, width = safe_region.shape
     if not words or len(words) > 160:
         return None
 
     # Integral sum checks the full text bounding box, including ascenders and descenders.
     blocked = cv2.integral((safe_region == 0).astype(np.uint8))
+    occupied_rows = np.flatnonzero(np.any(safe_region, axis=1)) if top_right else ()
+    if top_right and not len(occupied_rows):
+        return None
     whole_words = ((),) * len(words)
     hyphenated = None
     end = (len(words), 0)
@@ -201,13 +237,20 @@ def _layout(words, safe_region, paths, max_size, min_size=11):
             y1, y2 = baseline + top, baseline + bottom + 1
             if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
                 return None
-            if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
+            if top_right or blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
                 columns = blocked[y2] - blocked[y1]
                 span = x2 - x1
                 starts = np.flatnonzero(columns[span:] == columns[:-span])
                 if not len(starts):
                     return None
-                x = int(starts[np.argmin(abs(starts - x1))]) - left
+                if top_right:
+                    # Each line belongs to the available span of its own lobe,
+                    # not to the center of the overall bounding rectangle.
+                    runs = np.split(starts, np.flatnonzero(np.diff(starts) > 1) + 1)
+                    run = max(runs, key=lambda group: (len(group), group[-1]))
+                    x = int((run[0] + run[-1]) // 2) - left
+                else:
+                    x = int(starts[np.argmin(abs(starts - x1))]) - left
             return x
 
         # Prefer natural word spacing at the same size, but allow dictionary
@@ -235,7 +278,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11):
                 return options
 
             for lines in range(1, max_lines + 1):
-                start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
+                if top_right:
+                    start = int(occupied_rows[0]) + ascent + top_offset
+                    if start + (lines - 1) * stride + descent > occupied_rows[-1] + 1:
+                        break
+                else:
+                    start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
                 target = target_width / lines
 
                 @lru_cache(maxsize=None)
@@ -325,12 +373,25 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     original_size = np.median([word[glyph_axis] for word in reading.words])
     maximum = min(maximum, max(14, int(original_size * 1.55)))
     minimum = min(maximum, max(11, round(original_size * .85)))
-    layout = _layout(words, safe, paths, maximum, min_size=minimum)
+    stepped = not region.detected_text and _stepped_caption(region.mask)
+
+    def layout_in(mask):
+        if stepped:
+            # A long indivisible word may need the wider middle band on its
+            # second line. A small drop still starts in the upper-right lobe.
+            for fraction in (0, .10, .17):
+                fitted = _layout(words, mask, paths, maximum, min_size=minimum, top_right=True,
+                                 top_offset=round(mask.shape[0] * fraction))
+                if fitted is not None:
+                    return fitted
+        return _layout(words, mask, paths, maximum, min_size=minimum)
+
+    layout = layout_in(safe)
     tighter = layout is None and tight and not region.detected_text
     if tighter:
         narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        layout = _layout(words, narrow, paths, maximum, min_size=minimum)
+        layout = layout_in(narrow)
     if layout is None:
         return "text_passt_nicht", style, None
 

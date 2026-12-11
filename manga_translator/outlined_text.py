@@ -1,0 +1,182 @@
+"""Conservative detector for pale glyphs with a dark, chromatic outline."""
+
+from dataclasses import dataclass
+import re
+import unicodedata
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageOps
+
+from . import baberu, render
+from .ocr import covered
+
+
+@dataclass
+class Candidate:
+    box: tuple[int, int, int, int]
+    ocr_image: Image.Image
+    erase: np.ndarray
+    outline: tuple[int, int, int]
+    glyph_height: int
+
+
+def _hue_gap(a, b):
+    delta = abs(a - b)
+    return np.minimum(delta, 180 - delta)
+
+
+def _kernel(radius):
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+
+
+def detect(rgb, existing=()):
+    """Group adjacent, similarly styled outlined glyphs outside known balloons."""
+    h, w = rgb.shape[:2]
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    hue, saturation, light = cv2.split(hsv)
+    if np.count_nonzero(saturation > 65) < .02 * h * w:
+        return []
+    bright = ((light >= 196) & (saturation < 59)).astype(np.uint8)
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(bright, connectivity=8)
+    dark_color = (saturation >= 53) & (light <= 165)
+    groups = []
+    for index, (x, y, width, height, area) in enumerate(stats[1:], 1):
+        if not (area >= 4 and 2 <= width <= min(90, w * .12) and 2 <= height <= min(90, h * .09)):
+            continue
+        if not .13 <= area / (width * height) <= 1:
+            continue
+        left, top = max(0, x - 2), max(0, y - 2)
+        right, bottom = min(w, x + width + 2), min(h, y + height + 2)
+        part = np.s_[top:bottom, left:right]
+        fill = labels[part] == index
+        rim = (cv2.dilate(fill.astype(np.uint8), _kernel(2)) > 0) & ~fill
+        colored = rim & dark_color[part]
+        if np.count_nonzero(colored) <= .51 * np.count_nonzero(rim):
+            continue
+        samples = hue[part][colored].astype(int)
+        center_hue = int(np.argmax(np.bincount(samples // 12, minlength=15))) * 12 + 6
+        if np.count_nonzero(_hue_gap(samples, center_hue) <= 16) < .72 * len(samples):
+            continue
+        groups.append((index, x, y, width, height, center_hue))
+
+    # Link letters using both height-scaled distance and shared outline color.
+    # Big logos, eyes or isolated shapes cannot qualify individually.
+    if len(groups) > 1600:
+        return []
+    pending = set(range(len(groups)))
+    output = []
+    while pending:
+        cluster = [pending.pop()]
+        for current in cluster:
+            i, x, y, width, height, color = groups[current]
+            joins = []
+            for other in pending:
+                j, xx, yy, ww, hh, cc = groups[other]
+                size = max(height, hh)
+                if _hue_gap(color, cc) > 24 or min(height, hh) * 3 < size:
+                    continue
+                dx, dy = np.abs(centers[i] - centers[j])
+                if dx <= size * 2.15 and dy <= size * 1.65:
+                    joins.append(other)
+            pending.difference_update(joins)
+            cluster.extend(joins)
+        if len(cluster) < 5:
+            continue
+        items = [groups[i] for i in cluster]
+        tall = [height for _, _, _, _, height, _ in items if height >= 6]
+        if len(tall) < 5:
+            continue
+        size = int(np.median(tall))
+        if sum(.60 * size <= height <= 1.65 * size for height in tall) < .78 * len(tall):
+            continue
+        left, top = min(item[1] for item in items), min(item[2] for item in items)
+        right = max(x + width for _, x, _, width, _, _ in items)
+        bottom = max(y + height for _, _, y, _, height, _ in items)
+        # Reattach small punctuation after building the equal-height main cluster.
+        color = sorted(item[-1] for item in items)[len(items) // 2]
+        ids = {item[0] for item in items}
+        for item, x, y, width, height, cc in groups:
+            if height <= size * .5 and left <= x + width and x <= right + size and top <= y and y + height <= bottom:
+                if _hue_gap(color, cc) <= 24:
+                    ids.add(item)
+                    right = max(right, x + width)
+        if (right - left < 2 * size or bottom - top > 9 * size or right - left > 27 * size
+                or (right - left) * (bottom - top) > .085 * w * h):
+            continue
+        pad_x, pad_y = max(6, round(.7 * size)), max(6, round(.6 * size))
+        x, y = max(0, left - pad_x), max(0, top - pad_y)
+        r, b = min(w, right + pad_x), min(h, bottom + pad_y)
+        box = tuple(map(int, (x, y, r - x, b - y)))
+        if covered(box, existing, .54):
+            continue
+        part = np.s_[y:b, x:r]
+        ink = np.isin(labels[part], list(ids))
+        near = cv2.dilate(ink.astype(np.uint8), _kernel(2)) > 0
+        shared_hue = _hue_gap(hue[part].astype(int), color) <= 19
+        border_samples = near & ~ink & dark_color[part] & shared_hue
+        if not border_samples.any():
+            continue
+        value_limit = min(204, int(np.median(light[part][border_samples])) + 55)
+        inner = cv2.dilate(ink.astype(np.uint8), _kernel(max(2, round(size * .42)))) > 0
+        chroma = (saturation[part] > 28) & (light[part] < value_limit) & shared_hue
+        stroke = inner & chroma & ~ink
+        if np.count_nonzero(stroke) < .25 * np.count_nonzero(ink):
+            continue
+        erase = cv2.dilate((ink | stroke).astype(np.uint8), _kernel(1)) > 0
+        if np.mean(erase) > .60 or erase[0].any() or erase[-1].any() or erase[:, 0].any() or erase[:, -1].any():
+            continue
+        outline = tuple(map(int, np.median(rgb[part][stroke], axis=0)))
+        ocr_crop = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
+        output.append(Candidate(box, ocr_crop, erase, outline, size))
+    return sorted(output, key=lambda item: (item.box[1], item.box[0]))
+
+
+def read(candidate, assets):
+    """Use only the two Baberu reads; the geometric mask cannot validate wording."""
+    crop = candidate.ocr_image
+    first = " ".join(baberu.read(crop, assets).split())
+    if not first:
+        return ""
+    second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
+
+    def normalize(text):
+        return "".join(char for char in unicodedata.normalize("NFKC", text).casefold() if char.isalnum())
+    key = normalize(first)
+    if len(key) < 7 or key != normalize(second) or len(set(key)) < 4:
+        return ""
+    if not re.search(r"[^\W\d_]", first):
+        return ""
+    return first
+
+
+def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
+    """Replace only the inferred glyphs; render upright German with a contrast stroke."""
+    x, y, w, h = candidate.box
+    source = rgb[y:y+h, x:x+w]
+    allowed = np.full((h, w), 255, dtype=np.uint8)
+    allowed[:3] = allowed[-3:] = allowed[:, :3] = allowed[:, -3:] = 0
+    font = custom_fonts / "Bold.ttf" if custom_fonts else fonts / "ComicNeue-Bold.ttf"
+    maximum = max(12, min(64, round(candidate.glyph_height * 1.38)))
+    minimum = max(9, round(candidate.glyph_height * .64))
+    layout = render._layout(render._words(text), allowed, (font, font), maximum, min_size=minimum)
+    if layout is None:
+        return "text_passt_nicht", "Bold", None
+    if dry_run:
+        return "übersetzt", "Bold", "kontur_maske"
+
+    # Inpainting changes only the identified original glyph/outline pixels.
+    restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 3, cv2.INPAINT_NS)
+    source[candidate.erase] = restored[candidate.erase]
+    glyphs = Image.new("L", (w, h))
+    render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+    white = np.asarray(glyphs).astype(np.float32) / 255
+    edge = cv2.dilate(white, _kernel(max(1, round(candidate.glyph_height * .12))))
+    visible = edge > 0
+    colors = np.array(candidate.outline)
+    if np.mean(colors) > 115:
+        colors = np.array([25, 28, 38])
+    composite = source * (1 - edge[..., None]) + colors * edge[..., None]
+    composite = composite * (1 - white[..., None]) + 255 * white[..., None]
+    source[visible] = np.round(composite[visible]).astype(np.uint8)
+    return "übersetzt", "Bold", "kontur_maske"

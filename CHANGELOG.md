@@ -1,5 +1,7 @@
 # Changelog
 
+- Sicher lokalisierte Zeilen an problematischen Blasenrändern sowie helle freistehende Umrisstexte verarbeiten; stufenförmig verbundene Kästen von rechts oben beginnen.
+
 - Einzelne Verarbeitungsschritte auf ausgewählten Seiten in nicht destruktiven Testkopien wiederholen.
 - Deutschen Satz mit lokalem Trennwörterbuch besser an schmale Sprechblasen anpassen.
 
