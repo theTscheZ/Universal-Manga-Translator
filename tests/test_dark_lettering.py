@@ -44,3 +44,28 @@ class DarkLetteringTests(TestCase):
         rgb, box = self.fixture()
         rgb[:, :170] = 255
         self.assertIsNone(dark_lettering.candidate_from_box(rgb, box))
+
+    def test_compact_two_line_caption_preserves_border_and_rays(self):
+        font_file = ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"
+        if not font_file.is_file():
+            self.skipTest("Project fonts are not installed.")
+        image = Image.new("RGB", (380, 420), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype(str(font_file), 16)
+        draw.text((40, 54), "THE STORM", fill="black", font=font)
+        draw.text((57, 68), "CLOSER...!!", fill="black", font=font)
+        for i in range(6):
+            draw.line(((140, 49 + i * 6), (135, 44 + i * 6)), fill="black", width=1)
+        rgb = np.array(image)
+        before = rgb.copy()
+        candidate = dark_lettering.candidate_from_box(rgb, (33, 49, 106, 39))
+        self.assertIsNotNone(candidate)
+        self.assertFalse(candidate.erase[:, -6:].any())
+        self.assertEqual(dark_lettering.replace(rgb, candidate, "Ein Sturm?!", ASSETS / "fonts")[0],
+                         "übersetzt")
+        np.testing.assert_array_equal(rgb[:, 134:], before[:, 134:])
+
+    def test_does_not_accept_an_arbitrary_two_line_subset_in_a_tall_box(self):
+        rgb, _ = self.fixture()
+        rgb[92:140, :150] = 255
+        self.assertIsNone(dark_lettering.candidate_from_box(rgb, (36, 47, 159, 110)))

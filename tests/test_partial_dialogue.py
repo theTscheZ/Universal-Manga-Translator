@@ -40,3 +40,45 @@ class PartialDialogueTests(TestCase):
         with patch.object(page.baberu, "read") as read:
             self.assertIsNone(page._recover_clipped_dialogue(image, gray, region, boxes, Path(".")))
         read.assert_not_called()
+
+
+class MinorEdgeOverlapTests(TestCase):
+    def fixture(self, broad=False):
+        image = Image.new("RGB", (110, 108), "white")
+        draw = ImageDraw.Draw(image)
+        for y in (22, 43, 64):
+            draw.rectangle((30, y + 10, 63, y + 20), fill="black")
+        draw.rectangle((11, 33, 11, 49 if broad else 33), fill="black")
+        gray = np.asarray(image.convert("L"))
+        region = ocr.Region((10, 10, 90, 90), np.full((90, 90), 255, np.uint8), extra_outline=True)
+        words = [(1, 21, 54, 20 if broad else 13), (20, 42, 34, 13), (20, 63, 34, 13)]
+        return image, gray, region, ocr.Reading("en", "Wait, okay, I give!", 0., words, False)
+
+    def test_tiny_intrusion_keeps_all_three_lines_in_the_tighter_crop(self):
+        image, gray, region, reading = self.fixture()
+        with patch.object(page.baberu, "read", return_value=reading.text) as read:
+            clipped, updated = page._recover_minor_rim_dialogue(image, gray, region, reading, Path("."))
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(updated.text, reading.text)
+        self.assertEqual(len(updated.words), len(reading.words))
+        self.assertLess(clipped.box[1], 32)
+
+    def test_render_preserves_rim_and_still_rejects_larger_intrusions(self):
+        from manga_translator import render
+        fonts = Path(__file__).resolve().parents[1] / ".assets" / "fonts"
+        if not (fonts / "ComicNeue-Regular.ttf").is_file():
+            self.skipTest("Project fonts are not installed.")
+        image, gray, region, reading = self.fixture()
+        original = np.array(image)
+        pixels = original.copy()
+        self.assertEqual(render.replace(pixels, gray, region, reading, "Ich gebe auf!", fonts)[0],
+                         "tinte_am_rand")
+        self.assertEqual(render.replace(pixels, gray, region, reading, "Ich gebe auf!", fonts,
+                                        allow_edge_sliver=True)[0], "übersetzt")
+        np.testing.assert_array_equal(pixels[:, :12], original[:, :12])
+        self.assertFalse(np.array_equal(pixels, original))
+        broad, broad_gray, region, reading = self.fixture(broad=True)
+        pixels = np.array(broad)
+        self.assertEqual(render.replace(pixels, broad_gray, region, reading, "Ich gebe auf!", fonts,
+                                        allow_edge_sliver=True)[0], "tinte_am_rand")
+        np.testing.assert_array_equal(pixels, np.array(broad))

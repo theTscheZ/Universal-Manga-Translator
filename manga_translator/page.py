@@ -105,6 +105,39 @@ def _slice_region(region, box):
                       extra_outline=True)
 
 
+def _recover_minor_rim_dialogue(image, gray, region, reading, assets):
+    """Keep all the text rows when only a tiny part of the word geometry hits the rim."""
+    crop = region.crop(gray)
+    raw = (crop < ocr.ink_threshold(crop, region.mask, True)) & (region.mask > 0)
+    interior = cv2.erode(region.mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT,
+                         borderValue=0) > 0
+    if not render._small_rim_overlap(raw, interior, reading.words):
+        return None
+    h, w = crop.shape
+    margin = max(6, round(np.median([word[3] for word in reading.words]) * .72))
+    left = max(0, min(word[0] for word in reading.words) - margin)
+    top = max(0, min(word[1] for word in reading.words) - margin)
+    right = min(w, max(x + width for x, _, width, _ in reading.words) + margin)
+    bottom = min(h, max(y + height for _, y, _, height in reading.words) + margin)
+    if not (left < right and top < bottom):
+        return None
+    # Crop vertically for layout without skipping any of the original lines.
+    # OCR gets a tighter crop in both directions so the actual text is larger.
+    x, y, _, _ = region.box
+    clipped = _slice_region(region, (x, y + top, w, bottom - top))
+    label = _reader_crop(image, region).crop((left, top, right, bottom))
+    first = " ".join(baberu.read(label, assets).split())
+    second = baberu.read(ImageOps.expand(label, border=5, fill="white"), assets)
+    key, old = _ocr_key(first), _ocr_key(reading.text)
+    if (len(key) < 6 or key != _ocr_key(second) or
+            not _text_agrees(key, old, .82) or len(key) < len(old)):
+        return None
+    words = [(xx, yy - top, width, height) for xx, yy, width, height in reading.words]
+    text = re.sub(r"(?<=[!?.,])(?=[A-Za-z])", " ", first)
+    refined = ocr.Reading("en", text, 0., words, False, text.split() if len(text.split()) == len(words) else None)
+    return clipped, refined
+
+
 def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     """Retry isolated rows when other glyphs touch the artwork or bubble edge."""
     crop = region.crop(gray)
@@ -261,17 +294,21 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 safe = coverage >= .80
             else:
                 safe = False
-            piece = (_recover_clipped_dialogue(image, gray, region, boxes, assets)
-                     if extended and language == "en" and boxes and not vertical and
-                     not region.detected_text and region.extra_outline else None)
-            if piece:
-                clipped, reading = piece
-                reason = "Nur sicher lokalisierte Zeilen erkannt; mit Zeichnung verbundene Tinte bleibt stehen"
-                record.update(box=list(clipped.box), region_slice=list(region.box), original=reading.text,
-                              text_confirmed=True, status="offen", reason=reason,
-                              reading=asdict(reading), vertical=False)
-                records.append(record)
-                continue
+            if (extended and language == "en" and boxes and not vertical
+                    and not region.detected_text and region.extra_outline):
+                minor_rim = _recover_minor_rim_dialogue(image, gray, region, reading, assets) if safe else None
+                piece = minor_rim or _recover_clipped_dialogue(image, gray, region, boxes, assets)
+                if piece:
+                    clipped, reading = piece
+                    reason = ("Alle Textzeilen gelesen; einzelne Randpixel bleiben erhalten" if minor_rim else
+                              "Nur sicher lokalisierte Zeilen erkannt; Randtinte bleibt stehen")
+                    record.update(box=list(clipped.box), region_slice=list(region.box), original=reading.text,
+                                  text_confirmed=True, status="offen", reason=reason,
+                                  reading=asdict(reading), vertical=False)
+                    if minor_rim:
+                        record["edge_sliver"] = True
+                    records.append(record)
+                    continue
             first_pass = not exhaustive and _clear_first_read(raw, original, language, region, boxes,
                                                                 vertical, coverage)
             stable = first_pass or _baberu_stable(crop, original, assets)
@@ -412,7 +449,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 status, style, method = render.replace(pixels, gray, region, reading, text, fonts, threshold,
-                                                       tight=tight, custom_fonts=custom_fonts, dry_run=dry_run)
+                                                       tight=tight, custom_fonts=custom_fonts, dry_run=dry_run,
+                                                       allow_edge_sliver=bool(proposal.get("edge_sliver")))
                 if method and method.endswith("+enger_satz"):
                     method = method.removesuffix("+enger_satz")
                     record["tight_typesetting"] = True

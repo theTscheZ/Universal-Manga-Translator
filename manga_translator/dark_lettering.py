@@ -63,8 +63,8 @@ def candidate_from_box(rgb, box):
             if len(run) >= 3:
                 lines.append((cy, height, run[0][1], max(g[1] + g[3] for g in run), run))
 
-    # Require at least three mutually aligned lines of one size; a model box by
-    # itself is not enough to paint pixels on the page.
+    # Require regular mutually aligned lines of one size; a model box by itself
+    # is not enough to paint pixels on the page.
     chains = []
     for line in lines:
         cy, height, left, right, run = line
@@ -78,25 +78,42 @@ def candidate_from_box(rgb, box):
                     best = chain
         chains.append((best or []) + [line])
     chain = max(chains, key=lambda rows: sum(len(row[-1]) for row in rows), default=[])
-    if len(chain) < 3 or sum(len(row[-1]) for row in chain) < 14:
+    glyph_count = sum(len(row[-1]) for row in chain)
+    if len(chain) < 2:
+        return None
+    size = int(round(np.median([row[1] for row in chain])))
+    compact = (len(chain) == 2 and h <= 4.5 * size and glyph_count >= 12
+               and min(len(row[-1]) for row in chain) >= 3
+               and max(len(row[-1]) for row in chain) >= 7
+               and np.mean(gray >= 224) >= .73
+               and all(abs(h / 2 - row[0]) <= 1.65 * size for row in chain))
+    if not compact and (len(chain) < 3 or glyph_count < 14):
         return None
     chosen = [glyph for row in chain for glyph in row[-1]]
-    size = int(round(np.median([row[1] for row in chain])))
     picked = {row[0] for row in chosen}
 
     # Keep punctuation adjacent to the text, but not long thin marks or art.
     for index, (left, top, width, height, area) in enumerate(stats[1:], 1):
-        if not (1 <= width <= size*.65 and 1 <= height <= size*.75 and 2 <= area <= size * 2):
+        if not (1 <= width <= size * .65 and 1 <= height <= size and 1 <= area <= size * 2):
             continue
         cx, cy = centers[index]
         for _, _, lo, hi, glyphs in chain:
             baseline = float(np.median([glyph[2] + glyph[4] for glyph in glyphs]))
-            if lo <= cx <= hi + .7*size and -.45*size <= cy-baseline <= .32*size:
+            small = height <= size * .75 and area >= 2
+            if small and lo <= cx <= hi + .7 * size and -.45 * size <= cy - baseline <= .32 * size:
+                picked.add(index)
+                break
+            # The ellipsis and exclamation stems in compact comic dialogue
+            # can be spaced apart from the last word. A crop-edge mark is art.
+            interior = left > 1 and top > 1 and left + width < w - 1 and top + height < h - 1
+            if (compact and interior and hi - .65 * size <= cx <= hi + 2.5 * size
+                    and -.8 * size <= cy - baseline <= .35 * size):
                 picked.add(index)
                 break
     ink = np.isin(labels, list(picked))
     other = (labels != 0) & ~ink
-    fringe = (cv2.dilate(ink.astype(np.uint8), _kernel(1)) > 0) & (gray < 235) & ~other
+    antialias = np.ones((3, 3), dtype=np.uint8) if compact else _kernel(1)
+    fringe = (cv2.dilate(ink.astype(np.uint8), antialias) > 0) & (gray < 235) & ~other
     erase = ink | fringe
     # An unlabeled soft antialias pixel can be included next to a selected
     # letter, but an independent mark is never erased.

@@ -348,7 +348,22 @@ def _nearby_letters(raw, ink, interior, glyph_size, vertical):
     return out
 
 
-def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *, dry_run=False):
+def _exact_word_area(shape, words):
+    area = np.zeros(shape, np.uint8)
+    for x, y, w, h in words:
+        cv2.rectangle(area, (x, y), (x + w - 1, y + h - 1), 255, cv2.FILLED)
+    return area > 0
+
+
+def _small_rim_overlap(raw, safe, words):
+    confirmed = raw & _exact_word_area(raw.shape, words)
+    outside = np.count_nonzero(confirmed & ~safe)
+    inside = np.count_nonzero(confirmed & safe)
+    return 0 < outside <= 12 and outside <= .014 * inside
+
+
+def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
+            dry_run=False, allow_edge_sliver=False):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
@@ -403,14 +418,14 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
         raw = (grayscale < threshold) & (region.mask > 0)
         if np.any(ink & (erase_area == 0)):
-            # Padding can pick up the contour beside a letter. Preserve it,
-            # but keep the failure if actual OCR glyphs reach the edge.
-            word_boxes = np.zeros_like(erase_area)
-            for x, y, w, h in reading.words:
-                cv2.rectangle(word_boxes, (x, y), (x + w - 1, y + h - 1), 255, cv2.FILLED)
-            if np.any(ink & (erase_area == 0) & (word_boxes > 0)):
+            # Preserve the rim. A verified tiny intrusion must not invalidate
+            # all the other letters; larger overlaps still stop the erase.
+            touches_word = np.any(ink & (erase_area == 0) & _exact_word_area(ink.shape, reading.words))
+            if touches_word and not (allow_edge_sliver and _small_rim_overlap(raw, erase_area > 0, reading.words)):
                 return "tinte_am_rand", style, None
             ink &= erase_area > 0
+            if not np.any(ink):
+                return "keine_tintenmaske", None, None
         ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
     erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     erase &= erase_area > 0
