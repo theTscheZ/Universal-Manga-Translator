@@ -15,7 +15,7 @@ from .exports import chapter_filename, local_metadata, safe_name
 from .jobs import Queue, default_queue, effective_status, job_settings
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
 from .replay import create_test
-from .workflow import STAGES, first_stage
+from .workflow import STAGES, first_stage, replay_next_stage, replay_scope
 from .render import plain_text
 
 
@@ -101,9 +101,20 @@ class DesktopService:
             jobs = []
             for row in queue.list():
                 options = json.loads(row["settings"])
-                jobs.append(dict(row, status=effective_status(row), options=options,
-                                 next_stage=row["stage"] or first_stage(options),
-                                 activity=queue.activity(row["id"]), progress=queue.progress(row["id"])))
+                status = effective_status(row)
+                stage = row["stage"] or first_stage(options)
+                if scope := replay_scope(options):
+                    pages = queue.checkpoints(row["id"])
+                    if status in {"queued", "waiting", "paused", "failed"}:
+                        stage = replay_next_stage(queue, row, options, pages)
+                    picked = [item for item in pages if item["number"] in scope]
+                    progress = {"pages": len(picked), "recognized": sum(bool(item["analysis"]) for item in picked),
+                                "rendered": sum(bool(item["result"]) for item in picked),
+                                "errors": sum(bool(item["error"]) for item in picked)}
+                else:
+                    progress = queue.progress(row["id"])
+                jobs.append(dict(row, status=status, options=options, next_stage=stage,
+                                 activity=queue.activity(row["id"]), progress=progress))
             return jobs
 
     def schedule_stage(self, identifiers, action):

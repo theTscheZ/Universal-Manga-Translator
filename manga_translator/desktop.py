@@ -119,6 +119,61 @@ def _set_rows(tree, rows):
         tree.selection_set(selection)
 
 
+QUEUE_VISIBLE = frozenset({"queued", "running", "paused", "failed", "waiting"})
+QUEUE_RESUMABLE = frozenset({"paused", "failed"})
+QUEUE_PAUSABLE = frozenset({"queued", "running"})
+
+
+def _queue_title(job):
+    catalog = job["options"].get("catalog") or {}
+    manga = catalog.get("manga") or Path(job["source"]).stem
+    chapter = catalog.get("chapter") or ""
+    return f"{manga} · {chapter}" if chapter else manga
+
+
+def _queue_scope(job):
+    options = job["options"]
+    pages = sorted(set(options.get("replay_pages") or ()))
+    if not pages:
+        return "Testkopie · Ganzes Kapitel" if options.get("replay_origin") is not None else "Ganzes Kapitel"
+    spans = []
+    first = last = pages[0]
+    for number in pages[1:]:
+        if number == last + 1:
+            last = number
+        else:
+            spans.append(str(first) if first == last else f"{first}–{last}")
+            first = last = number
+    spans.append(str(first) if first == last else f"{first}–{last}")
+    return ("Testkopie · Seite " if len(pages) == 1 else "Testkopie · Seiten ") + ", ".join(spans)
+
+
+def _queue_next(job):
+    return STAGE_LABELS.get(job["next_stage"], "Verarbeiten")
+
+
+def _queue_primary_action(selected, available):
+    waiting = [job for job in selected if job["status"] == "waiting"]
+    if waiting:
+        stages = {_queue_next(job) for job in waiting}
+        step = next(iter(stages)) if len(stages) == 1 else "Nächste Schritte"
+        return f"Weiter: {step}", "next"
+    scope = selected or available
+    if any(job["status"] == "queued" for job in scope):
+        label = ("Warteschlange starten" if not selected else
+                 "Auftrag starten" if len(selected) == 1 else "Eingereihte starten")
+        return label, "start"
+    if any(job["status"] in QUEUE_RESUMABLE for job in scope):
+        label = ("Letzten Auftrag fortsetzen" if not selected else "Erneut versuchen"
+                 if all(job["status"] == "failed" for job in selected) else "Fortsetzen")
+        return label, "resume"
+    if any(job["status"] == "running" for job in scope):
+        return "Wird verarbeitet …", None
+    if len(selected) == 1:
+        return STATUSES[selected[0]["status"]], None
+    return "Auftrag auswählen", None
+
+
 class Desktop:
     def __init__(self, root, service=None):
         self.root = root
@@ -635,60 +690,107 @@ class Desktop:
             self._error(str(error))
 
     def _queue_tab(self):
-        frame = self._tab("Warteschlange", "Warteschlange", "Ohne Auswahl: alles pausieren oder abbrechen; zuletzt bearbeiteten Auftrag fortsetzen.")
-        wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
-                                                  ("status", "Status", 145, False),
-                                                  ("step", "Verarbeitung / nächster Schritt", 240, True)), select="extended")
-        wrapped.pack(fill="both", expand=True)
-        self.queue_tree.bind("<<TreeviewSelect>>", lambda _: self._queue_detail())
-        self.queue_tree.bind("<Escape>", lambda _: self.queue_tree.selection_remove(*self.queue_tree.selection()))
+        frame = self._tab("Warteschlange", "Warteschlange", "Wähle einen Auftrag aus und starte seinen nächsten Schritt.")
+        self._queue_selection_seen = ()
+        self._queue_selection_revision = 0
+        self._queue_follow_replay = None
+        self.queue_title = tk.StringVar(value="Keine Auswahl")
         self.queue_detail = tk.StringVar(value="")
-        SelectableLabel(frame, textvariable=self.queue_detail, style="Muted.TLabel", wraplength=800).pack(
-            anchor="w", pady=(9, 3))
-        self.bar = ttk.Progressbar(frame, mode="determinate", maximum=100)
-        self.bar.pack(fill="x", pady=(3, 10))
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x")
-        ttk.Button(actions, text="Starten", style="Accent.TButton", command=self._start_queue).pack(side="left")
-        for action, label in (("pause", "Pause"), ("resume", "Fortsetzen"), ("cancel", "Abbrechen")):
-            ttk.Button(actions, text=label, command=lambda action=action: self._change(action)).pack(side="left", padx=(6, 0))
-        ttk.Button(actions, text="Auswahl aufheben",
-                   command=lambda: self.queue_tree.selection_remove(*self.queue_tree.selection())).pack(
-                       side="left", padx=(6, 0))
-        ttk.Button(actions, text="Protokoll", command=lambda: self._open(self.service.log)).pack(side="right")
-        self._stage_controls(frame)
+        self.queue_scope = tk.StringVar(value="")
+        self.queue_card = ttk.Frame(frame, style="Panel.TFrame", padding=(12, 9))
+        self.queue_card.pack(fill="x", pady=(0, 10))
+        SelectableLabel(self.queue_card, textvariable=self.queue_title, style="Panel.TLabel",
+                        font=(UI_FONT, 13, "bold"), wraplength=480).pack(fill="x")
+        SelectableLabel(self.queue_card, textvariable=self.queue_detail, style="Panel.TLabel",
+                        wraplength=480).pack(fill="x", pady=(3, 0))
+        self.queue_scope_label = SelectableLabel(self.queue_card, textvariable=self.queue_scope,
+                                                 style="PanelMuted.TLabel", wraplength=480)
+        self.bar = ttk.Progressbar(self.queue_card, mode="determinate", maximum=100)
+        self.queue_actions = ttk.Frame(self.queue_card, style="Panel.TFrame")
+        self.queue_actions.pack(fill="x", pady=(8, 0))
+        self.queue_primary = ttk.Button(self.queue_actions, style="Accent.TButton", command=self._activate_queue_primary)
+        self.queue_primary.pack(side="left")
+        self.queue_details = ttk.Menubutton(self.queue_actions, text="Weitere Aktionen")
+        self.queue_details.pack(side="left", padx=(6, 0))
+        self.queue_pause = ttk.Button(self.queue_actions, text="Pause", command=lambda: self._change("pause"))
+        self._queue_menu()
+        wrapped, self.queue_tree = _tree(frame, (("work", "Auftrag", 230, True),
+                                                 ("status", "Status", 125, False),
+                                                 ("step", "Schritt", 155, True)), select="extended")
+        self.queue_tree.configure(height=4)
+        wrapped.pack(fill="both", expand=True)
+        self.queue_tree.bind("<<TreeviewSelect>>", self._queue_selection_changed)
+        self.queue_tree.bind("<Escape>", lambda _: self._clear_queue_selection())
 
-    def _stage_controls(self, frame):
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=(10, 4))
-        choices = ("Nur nächsten Schritt", *STAGE_LABELS.values(), "Nach Einstellungen weiter")
-        self.stage_action = tk.StringVar(value=choices[0])
-        ttk.Combobox(row, textvariable=self.stage_action, state="readonly", values=choices,
-                     width=22).pack(side="left")
-        ttk.Button(row, text="Schritt starten", command=self._run_selected_stage).pack(side="left", padx=6)
-        ttk.Button(row, text="Alles automatisch", command=lambda: self._run_selected_stage("full")).pack(side="left")
-        inspect = ttk.Frame(frame)
-        inspect.pack(fill="x")
-        ttk.Button(inspect, text="Original öffnen", command=self._open_stage_original).pack(side="left")
-        ttk.Button(inspect, text="OCR / Übersetzung ansehen", command=self._view_stage_text).pack(side="left", padx=6)
-        tests = ttk.Frame(frame)
-        tests.pack(fill="x", pady=(4, 0))
-        ttk.Button(tests, text="Schritt testen / wiederholen…", command=self._open_replay).pack(side="left")
-        ttk.Button(tests, text="Gerenderte Seiten", command=self._open_rendered).pack(side="left", padx=6)
-        SelectableLabel(frame, text="Mehrere Kapitel mit Strg oder Umschalt wählen.",
-                        style="Muted.TLabel").pack(anchor="w", pady=5)
+    def _queue_menu(self):
+        self.queue_menu = tk.Menu(self.queue_details, tearoff=False)
+        self.queue_details.configure(menu=self.queue_menu)
+        self.queue_menu.add_command(label="Testkopie anlegen …", command=self._open_replay)
+        self.queue_menu.add_separator()
+        self.queue_steps_menu = tk.Menu(self.queue_menu, tearoff=False)
+        self.queue_menu.add_cascade(label="Einzelschritte", menu=self.queue_steps_menu)
+        self.queue_menu.add_command(label="Nach Einstellungen weiter", command=lambda: self._run_selected_stage("continue"))
+        self.queue_menu.add_command(label="Alles bis zum PDF", command=lambda: self._run_selected_stage("full"))
+        for step, label in STAGE_LABELS.items():
+            self.queue_steps_menu.add_command(label=label, command=lambda step=step: self._run_selected_stage(step))
+        self.queue_menu.add_separator()
+        self.queue_menu.add_command(label="Original öffnen", command=self._open_stage_original)
+        self.queue_menu.add_command(label="OCR / Übersetzung ansehen", command=self._view_stage_text)
+        self.queue_menu.add_command(label="Gerenderte Seiten", command=self._open_rendered)
+        self.queue_menu.add_command(label="Protokoll öffnen", command=lambda: self._open(self.service.log))
+        self.queue_menu.add_separator()
+        self.queue_menu.add_command(label="Fortsetzen", command=lambda: self._change("resume"))
+        self.queue_menu.add_command(label="Abbrechen", command=lambda: self._change("cancel"))
+        self._queue_cancel_menu_index = self.queue_menu.index("end")
+        self.queue_menu.add_command(label="Auswahl aufheben", command=self._clear_queue_selection)
 
-    def _run_selected_stage(self, action=None):
+    def _clear_queue_selection(self):
+        self.queue_tree.selection_remove(*self.queue_tree.selection())
+
+    def _queue_selection_changed(self, _event=None):
+        selection = self.queue_tree.selection()
+        if selection != self._queue_selection_seen:
+            self._queue_selection_seen = selection
+            self._queue_selection_revision += 1
+            self._queue_follow_replay = None
+        self._queue_detail()
+
+    def _selected_queue_jobs(self):
+        return [self.jobs[int(identifier)] for identifier in self.queue_tree.selection() if int(identifier) in self.jobs]
+
+    def _visible_queue_jobs(self):
+        return [job for job in self.jobs.values() if not job["archived"] and job["status"] in QUEUE_VISIBLE]
+
+    def _activate_queue_primary(self):
+        selected = self._selected_queue_jobs()
+        _, action = _queue_primary_action(selected, self._visible_queue_jobs())
+        if action == "next":
+            waiting = tuple(job["id"] for job in selected if job["status"] == "waiting")
+            if len(waiting) == len(selected):
+                self._run_selected_stage("next")
+            else:
+                self._run_selected_stage("next", identifiers=waiting)
+        elif action == "start":
+            self._start_queue()
+        elif action == "resume":
+            self._change("resume")
+
+    def _follow_test_copy(self, identifier, revision, tab):
+        self._queue_selection_changed()
+        if (self._queue_selection_revision == revision and self.current_tab == tab
+                and self._queue_follow_replay is None):
+            self._queue_follow_replay = str(identifier)
+            self.show("Warteschlange")
+
+    def _run_selected_stage(self, action=None, *, identifiers=None):
         if self.model_removal_busy:
             self.status.set("Warte, bis das Modell entfernt ist.")
             return
-        selected = tuple(map(int, self.queue_tree.selection()))
+        selected = tuple(map(int, self.queue_tree.selection())) if identifiers is None else identifiers
         if not selected:
             self.status.set("Wähle die Kapitel für diesen Schritt aus.")
             return
-        choice = self.stage_action.get() if not action else ""
-        action = action or ("continue" if choice == "Nach Einstellungen weiter" else
-                            next((key for key, label in STAGE_LABELS.items() if label == choice), "next"))
+        action = action or "next"
         try:
             accepted, skipped = self.service.schedule_stage(selected, action)
             if accepted:
@@ -744,7 +846,7 @@ class Desktop:
             model = f"ChatGPT · {options['chatgpt_model']}"
         SelectableLabel(form, text="Schritt").pack(anchor="w")
         ttk.OptionMenu(form, selected, selected.get(), *labels).pack(anchor="w", pady=(3, 10))
-        SelectableLabel(form, text="Seiten, z. B. 2, 4–6 (leer = alle)").pack(anchor="w")
+        SelectableLabel(form, text="Seiten, z. B. 2, 4–6 oder 8– (leer = alle)").pack(anchor="w")
         ttk.Entry(form, textvariable=pages, width=25).pack(anchor="w", pady=(3, 10))
         SelectableLabel(form, text=f"Übersetzung verwendet das gespeicherte Modell: {model}. "
                         "Für den Test wird eine Kopie angelegt; Original und vorhandene PDFs bleiben gleich.",
@@ -754,12 +856,14 @@ class Desktop:
             action = labels[selected.get()]
             page_spec = pages.get()
             dialog.destroy()
+            revision = self._queue_selection_revision
+            tab = self.current_tab
             self.status.set("Bereite Testkopie vor …")
 
             def queued(identifier):
                 try:
+                    self._follow_test_copy(identifier, revision, tab)
                     self._start_staged([identifier])
-                    self.show("Warteschlange")
                     self.status.set(f"Testkopie {identifier} eingereiht. Ergebnisse findest du beim Testauftrag.")
                 except (OSError, ValueError, sqlite3.Error) as error:
                     self._error(str(error))
@@ -804,21 +908,73 @@ class Desktop:
         self._task(lambda: self.service.chapter_text(job["id"]), display)
 
     def _queue_detail(self):
-        selection = self.queue_tree.selection()
-        job = self.jobs.get(int(selection[0])) if selection else None
-        if not job:
-            job = next((item for item in self.jobs.values() if item["status"] == "running"), None)
-        if not job:
-            self.queue_detail.set("")
-            self.bar.configure(value=0)
-            return
-        step = job["activity"]
-        detail = job["error"] or (progress_text(step) if job["status"] == "running" else
-                                  f"Nächster Schritt: {STAGE_LABELS[job['next_stage']]}")
+        selected = self._selected_queue_jobs()
+        available = self._visible_queue_jobs()
+        label, action = _queue_primary_action(selected, available)
+        self.queue_primary.configure(text=label, state="normal" if action else "disabled")
+        scope = selected or available
+        statuses = {job["status"] for job in scope}
+
+        if statuses & QUEUE_PAUSABLE:
+            self.queue_pause.configure(text="Alle pausieren" if not selected else "Pausieren")
+            if not self.queue_pause.winfo_manager():
+                self.queue_pause.pack(side="left", before=self.queue_details, padx=(6, 0))
+        elif self.queue_pause.winfo_manager():
+            self.queue_pause.pack_forget()
+
+        one = selected[0] if len(selected) == 1 else None
+        active_job = one if selected else next((job for job in available if job["status"] == "running"), None)
+        if active_job:
+            title = _queue_title(active_job)
+            detail = (f"Aktuell: {progress_text(active_job['activity']) or _queue_next(active_job)}"
+                      if active_job["status"] == "running" else
+                      f"Nächster Schritt: {_queue_next(active_job)}" if active_job["status"] in QUEUE_VISIBLE else
+                      STATUSES[active_job["status"]])
+            if active_job["error"]:
+                detail += "\n" + active_job["error"]
+            scope_label = _queue_scope(active_job)
+        elif selected:
+            title = f"{len(selected)} Aufträge ausgewählt"
+            detail = "Der nächste Schritt wird pro Auftrag angezeigt."
+            scope_label = ""
+        else:
+            title = "Keine Auswahl"
+            detail = ("Klicke einen Auftrag an, um den nächsten Schritt und die Seiten zu sehen."
+                      if available else "Noch keine offenen Aufträge. Fertige Kapitel findest du in der Bibliothek.")
+            scope_label = ""
+        self.queue_title.set(title)
         self.queue_detail.set(detail)
-        value = (100 if job["status"] in FINISHED else
-                 100 * step["done"] / step["total"] if step and step["total"] else 0)
-        self.bar.configure(value=value)
+        self.queue_scope.set(scope_label)
+        if scope_label and not self.queue_scope_label.winfo_manager():
+            self.queue_scope_label.pack(fill="x", before=self.queue_actions, pady=(3, 0))
+        elif not scope_label and self.queue_scope_label.winfo_manager():
+            self.queue_scope_label.pack_forget()
+
+        step = active_job.get("activity") if active_job and active_job["status"] == "running" else None
+        if step and step["total"]:
+            self.bar.configure(value=100 * step["done"] / step["total"])
+            if not self.bar.winfo_manager():
+                self.bar.pack(fill="x", before=self.queue_actions, pady=(6, 0))
+        elif self.bar.winfo_manager():
+            self.bar.pack_forget()
+
+        def menu_state(name, enabled):
+            self.queue_menu.entryconfigure(name, state="normal" if enabled else "disabled")
+
+        menu_state("Testkopie anlegen …", one and one["status"] not in QUEUE_PAUSABLE)
+        schedulable = [job for job in selected if job["status"] in {"waiting", "queued", "paused", "failed"}]
+        for title in ("Einzelschritte", "Nach Einstellungen weiter", "Alles bis zum PDF"):
+            menu_state(title, schedulable)
+        for step, title in STAGE_LABELS.items():
+            self.queue_steps_menu.entryconfigure(title, state="normal" if any(
+                job["next_stage"] == step for job in schedulable) else "disabled")
+        for title in ("Original öffnen", "OCR / Übersetzung ansehen", "Gerenderte Seiten"):
+            menu_state(title, one is not None)
+        menu_state("Fortsetzen", statuses & QUEUE_RESUMABLE)
+        self.queue_menu.entryconfigure(self._queue_cancel_menu_index,
+                                      label="Auswahl abbrechen" if selected else "Alle offenen Aufträge abbrechen …",
+                                      state="normal" if statuses & QUEUE_VISIBLE else "disabled")
+        menu_state("Auswahl aufheben", bool(selected))
 
     def _start_queue(self):
         if self.model_removal_busy:
@@ -832,7 +988,7 @@ class Desktop:
                     self._start_staged(identifiers)
                     self.status.set("Eingereihte Aufträge werden verarbeitet.")
                 else:
-                    self.status.set("Für wartende Kapitel „Schritt starten“ wählen.")
+                    self.status.set("Wähle „Weiter“, um die nächsten Schritte der wartenden Kapitel zu starten.")
                 return
             if len(selected) == 1 and self.jobs.get(int(selected[0]), {}).get("status") == "waiting":
                 self._run_selected_stage("next")
@@ -890,22 +1046,36 @@ class Desktop:
             self.jobs = {job["id"]: job for job in self.service.jobs()}
             if self.current_tab == "Entdecken" and self.manga:
                 self._show_chapters()
+            if self.queue_tree.selection() != self._queue_selection_seen:
+                self._queue_selection_changed()
             rows, books = [], []
+            keep_visible = {*self.queue_tree.selection(), self._queue_follow_replay}
             for identifier, job in self.jobs.items():
                 catalog = job["options"].get("catalog") or {}
                 manga = catalog.get("manga") or Path(job["source"]).stem
                 chapter = catalog.get("chapter") or ""
-                title = f"{manga} · {chapter}" if chapter else manga
-                detail = (progress_text(job["activity"]) if job["status"] == "running" else
-                          f"Nächster Schritt: {STAGE_LABELS[job['next_stage']]}")
-                if not job["archived"] and (job["status"] in {"queued", "running", "paused", "failed", "waiting"}):
-                    rows.append((str(identifier), (title, STATUSES[job["status"]], detail)))
+                title = _queue_title(job)
+                is_test = bool(job["options"].get("replay_step"))
+                if is_test:
+                    title += " · Test"
+                current = (progress_text(job["activity"]) or _queue_next(job)) if job["status"] == "running" else (
+                    _queue_next(job) if job["status"] in QUEUE_VISIBLE else "–")
+                if not job["archived"] and (job["status"] in QUEUE_VISIBLE
+                                            or is_test and str(identifier) in keep_visible):
+                    rows.append((str(identifier), (title, STATUSES[job["status"]], current)))
                 if job["status"] in FINISHED and published_pdf(Path(job["output"])):
                     provider = catalog.get("provider")
                     books.append((str(identifier), (manga, chapter or "Lokal",
                                                      "MangaDex" if provider == "mangadex" else "Lokal",
                                                      STATUSES[job["status"]])))
             _set_rows(self.queue_tree, rows)
+            follow = self._queue_follow_replay
+            if follow and self.queue_tree.exists(follow):
+                self.queue_tree.selection_set(follow)
+                self.queue_tree.focus(follow)
+                self.queue_tree.see(follow)
+                self._queue_follow_replay = None
+            self._queue_selection_seen = self.queue_tree.selection()
             _set_rows(self.library_tree, books)
             self._queue_detail()
             if self.current_tab == "Verlauf":

@@ -13,7 +13,7 @@ from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_
 from .context import ChapterContext
 from .exports import chapter_filename, published_pdf
 from .providers import PROVIDERS
-from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage
+from .workflow import STAGES, STAGE_LABELS, first_stage, next_stage, replay_next_stage, replay_scope
 
 
 def original_location(job, settings):
@@ -171,22 +171,13 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
     report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
                   elapsed_seconds=page.seconds(started))
     _write_json(stage_directory / "report.json", report)
+    if keep_pages and (scope := replay_scope(settings)):
+        for row in queue.pages(identifier):
+            if row["number"] not in scope:
+                (page_directory / f"{row['number']:04d}.png").unlink(missing_ok=True)
     if queue.publish(identifier, stage_directory, output, report, settings):
         shutil.rmtree(work, ignore_errors=True)
         print(f"PDF: {output / pdf}", flush=True)
-
-
-def _next_test_stage(queue, identifier, settings, directory):
-    items = queue.pages(identifier)
-    drafts = queue.drafts(identifier)
-    def rendered(item):
-        return item["result"] and (directory / f"{item['number']:04d}.png").is_file()
-    if not settings.get("passthrough"):
-        if any(not item["analysis"] for item in items):
-            return "ocr"
-        if any(item["number"] not in drafts and not rendered(item) for item in items):
-            return "translate"
-    return "render" if not all(rendered(item) for item in items) else "export"
 
 
 def process_staged(queue, job, settings, preflight, assets, worker_script):
@@ -210,8 +201,15 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
         plan = queue.workflow(identifier)
         step, mode = (plan["stage"], plan["mode"]) if plan else (first_stage(settings), "auto")
         automatic = settings.get("auto_steps", STAGES)
+        numbers = replay_scope(settings)
+        if numbers is not None:
+            # Older versions could point at an earlier, unrelated chapter page.
+            # Resolve from the selected checkpoints instead, even on restart.
+            step = replay_next_stage(queue, job, settings)
+            mode = mode if mode in {"full", "continue"} else "manual"
+            if not queue.advance_stage(identifier, mode, step, False):
+                return
         while _active(queue, identifier):
-            numbers = frozenset(settings["replay_pages"]) if mode == "replay" else None
             if mode == "auto" and step not in automatic:
                 queue.advance_stage(identifier, mode, step, True)
                 return
@@ -248,11 +246,12 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
                         _render(queue, identifier, descriptors, settings, assets, page_directory, numbers)
                 if _active(queue, identifier) and formats.fingerprint(source) != fingerprint:
                     raise ValueError("Die Eingabe wurde während der Verarbeitung geändert.")
-            if mode == "replay":
-                upcoming = _next_test_stage(queue, identifier, settings, page_directory)
-                queue.advance_stage(identifier, "auto", upcoming, True)
-                return
-            upcoming = next_stage(settings, step)
+            upcoming = (replay_next_stage(queue, job, settings) if numbers is not None else
+                        next_stage(settings, step))
+            if upcoming == step:
+                if not _active(queue, identifier):
+                    return
+                raise ValueError("Der Schritt ist für die gewählten Seiten noch nicht abgeschlossen.")
             waiting = mode == "manual" or (mode in {"auto", "continue"} and upcoming not in automatic)
             mode = "auto" if mode in {"manual", "continue"} else mode
             if not queue.advance_stage(identifier, mode, upcoming, waiting) or waiting:

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from .context import preserved_names
 from .exports import published_pdf
-from .workflow import STAGES, first_stage
+from .workflow import STAGES, first_stage, replay_next_stage, replay_scope
 
 
 
@@ -209,16 +209,14 @@ class Queue:
                     continue
                 settings = json.loads(job["settings"])
                 plan = self.workflow(identifier)
-                if plan and plan["mode"] == "replay":
-                    skipped.append(identifier)
-                    continue
-                stage = plan["stage"] if plan else first_stage(settings)
+                stage = (replay_next_stage(self, job, settings) if replay_scope(settings) else
+                         plan["stage"] if plan else first_stage(settings))
                 if action not in ("next", "continue", "full", stage):
                     skipped.append(identifier)
                     continue
                 mode = action if action in {"full", "continue"} else "manual"
                 self.db.execute("""INSERT INTO workflow VALUES (?, ?, ?)
-                    ON CONFLICT(job) DO UPDATE SET mode=excluded.mode""", (identifier, stage, mode))
+                    ON CONFLICT(job) DO UPDATE SET stage=excluded.stage, mode=excluded.mode""", (identifier, stage, mode))
                 self.db.execute("UPDATE jobs SET status='queued', error=NULL WHERE id=?", (identifier,))
                 self.db.execute("DELETE FROM archived_history WHERE job=?", (identifier,))
                 accepted.append(identifier)
@@ -253,6 +251,10 @@ class Queue:
             if waiting:
                 self.db.execute("UPDATE jobs SET status='waiting' WHERE id=?", (identifier,))
             return True
+
+    def draft_numbers(self, job):
+        return {row["number"] for row in self.db.execute(
+            "SELECT number FROM translated_pages WHERE job=?", (job,))}
 
     def drafts(self, job):
         return {row["number"]: json.loads(row["draft"]) for row in self.db.execute(
@@ -362,6 +364,11 @@ class Queue:
 
     def pages(self, job):
         return self.db.execute("SELECT * FROM pages WHERE job=? ORDER BY number", (job,)).fetchall()
+
+    def checkpoints(self, job):
+        return self.db.execute("""SELECT number, analysis IS NOT NULL AS analysis,
+                                  result IS NOT NULL AS result, error FROM pages
+                                  WHERE job=? ORDER BY number""", (job,)).fetchall()
 
     def store_analysis(self, job, number, result):
         with self.db:

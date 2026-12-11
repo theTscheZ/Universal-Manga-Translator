@@ -22,10 +22,11 @@ def page_selection(value, total):
         return list(range(1, total + 1))
     result = set()
     for part in value.split(","):
-        match = re.fullmatch(r"\s*([0-9]{1,6})(?:\s*[-–]\s*([0-9]{1,6}))?\s*", part)
+        match = re.fullmatch(r"\s*([0-9]{1,6})(?:\s*[-–]\s*([0-9]{0,6}))?\s*", part)
         if not match:
             raise ValueError("Seiten als Zahlen oder Bereiche eingeben, z. B. 2, 4–6.")
-        first, last = int(match[1]), int(match[2] or match[1])
+        first = int(match[1])
+        last = first if match[2] is None else int(match[2]) if match[2] else total
         if not 1 <= first <= last <= total:
             raise ValueError(f"Seiten müssen zwischen 1 und {total} liegen.")
         result.update(range(first, last + 1))
@@ -74,9 +75,6 @@ def create_test(queue_path, identifier, step, pages, current):
             raise ValueError("Das Original enthält keine Seiten.")
         selected = page_selection(pages, len(names))
         chosen = set(selected)
-        if step == "export" and len(selected) != len(names):
-            raise ValueError("PDF-Export umfasst das ganze Kapitel. Für einen Seitentest nutze Text ersetzen.")
-
         analyses = {row["number"]: row for row in queue.pages(identifier)}
         drafts = queue.drafts(identifier)
         if step in {"translate", "render"} and not existing.get("passthrough"):
@@ -104,10 +102,12 @@ def create_test(queue_path, identifier, step, pages, current):
         output = Path(job["output"])
         original_rendered = rendered_directory(job, existing)
         files = {n: original_rendered / f"{n:04d}.png" for n in range(1, len(names) + 1)}
-        keep_result = {n for n, file in files.items() if file.is_file() and analyses.get(n)
-                       and analyses[n]["result"] and (n not in chosen or step == "export")}
-        if step == "export" and len(keep_result) != len(names):
-            raise ValueError("Nicht alle gerenderten Seiten wurden gespeichert. Teste zuerst Text ersetzen.")
+        # A test copy displays only its own preview pages, never copied
+        # renders of pages nobody selected. OCR/drafts can still supply context.
+        keep_result = {n for n in chosen if step == "export" and files[n].is_file()
+                       and analyses.get(n) and analyses[n]["result"]}
+        if step == "export" and chosen - keep_result:
+            raise ValueError("Für die Auswahl fehlen gerenderte Seiten. Starte zuerst „Text ersetzen“.")
         # Validate source identity before reusing prior geometry or text.
         fingerprint = formats.fingerprint(source)
         if job["fingerprint"] and job["fingerprint"] != fingerprint:

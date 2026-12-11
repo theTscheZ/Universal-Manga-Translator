@@ -130,14 +130,12 @@ class StageButtonsTests(TestCase):
         app = object.__new__(Desktop)
         app.queue_tree = MagicMock()
         app.queue_tree.selection.return_value = ("4", "23")
-        app.stage_action = MagicMock()
-        app.stage_action.get.return_value = "Texterkennung"
         app.model_removal_busy = False
         app.service = MagicMock()
         app.service.schedule_stage.return_value = ([4], [23])
         app.status = MagicMock()
         app._start_staged = MagicMock()
-        app._run_selected_stage()
+        app._run_selected_stage("ocr")
         app.service.schedule_stage.assert_called_once_with((4, 23), "ocr")
         app._start_staged.assert_called_once_with([4])
         self.assertIn("1 übersprungen", app.status.set.call_args.args[0])

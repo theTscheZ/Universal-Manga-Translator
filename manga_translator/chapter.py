@@ -18,15 +18,11 @@ from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnava
 from .exports import chapter_filename, published_pdf
 from .translation import Bergamot
 from .providers import PROVIDERS
+from .workflow import replay_scope, work_directory
 
 
 PROCESS_ERRORS = (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
                   cv2.error, formats.pdfium.PdfiumError, TimeoutExpired)
-
-
-def work_directory(job):
-    output = Path(job["output"])
-    return output.parent / f".{output.name}.{job['token'][:8]}.manga-work"
 
 
 def _write_json(path, value):
@@ -39,7 +35,10 @@ def _report(queue, job, settings, elapsed):
     records, failed = [], []
     totals = {"translated": 0, "sound_effects": 0, "sound_effects_translated": 0,
               "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0}
+    scope = replay_scope(settings)
     for item in queue.pages(job["id"]):
+        if scope is not None and item["number"] not in scope:
+            continue
         if item["result"] is None:
             failed.append({"number": item["number"], "source": item["name"],
                            "error": item["error"] or "Noch offen."})

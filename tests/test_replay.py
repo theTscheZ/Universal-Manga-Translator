@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import pypdfium2 as pdfium
+
 from manga_translator.__main__ import _run
 from manga_translator.desktop_service import DesktopService
 from manga_translator.exports import published_pdf
@@ -42,6 +44,7 @@ class ReplayTests(TestCase):
     def test_strict_page_ranges(self):
         self.assertEqual(page_selection("4, 2–3, 3", 5), [2, 3, 4])
         self.assertEqual(page_selection("", 3), [1, 2, 3])
+        self.assertEqual(page_selection("3–", 5), [3, 4, 5])
         for invalid in ("0", "7", "4-2", "1,", "1;2", "1-999999"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 page_selection(invalid, 5)
@@ -55,10 +58,64 @@ class ReplayTests(TestCase):
         variation = self.service.replay_stage(identifier, "ocr", "2")
         with patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("OCR opened translator")):
             job = self.run_job(variation)
-        self.assertEqual((job["status"], job["next_stage"]), ("waiting", "ocr"))
+        self.assertEqual((job["status"], job["next_stage"]), ("waiting", "translate"))
         with Queue(self.service.queue) as queue:
             self.assertEqual([bool(row["analysis"]) for row in queue.pages(variation)], [False, True])
             self.assertEqual(queue.progress(identifier)["recognized"], 0)
+
+    def test_next_uses_only_original_test_pages_even_when_other_pages_already_have_ocr(self):
+        self.save(auto_steps=["ocr"])
+        identifier = self.service.add_local(self.source, "Example", "en", False)
+        parent = self.run_job(identifier)
+        self.assertEqual((parent["status"], parent["next_stage"]), ("waiting", "translate"))
+        test = self.service.replay_stage(identifier, "ocr", "2")
+        self.run_job(test)
+
+        # Older builds could save a global/stale next stage. No new test copy is needed.
+        with Queue(self.service.queue) as queue, queue.db:
+            queue.db.execute("UPDATE workflow SET stage='ocr', mode='auto' WHERE job=?", (test,))
+        self.assertEqual(self.service.jobs()[-1]["next_stage"], "translate")
+        self.assertEqual(self.service.schedule_stage([test], "next"), ([test], []))
+        with patch("manga_translator.staged_chapter._recognize_pages",
+                   side_effect=AssertionError("Next should translate, not restart OCR")):
+            job = self.run_job(test)
+        self.assertEqual((job["status"], job["next_stage"]), ("waiting", "render"))
+        with Queue(self.service.queue) as queue:
+            self.assertEqual(queue.draft_numbers(test), {2})
+            self.assertFalse(queue.draft_numbers(identifier))
+        self.assertEqual(self.service.schedule_stage([test], "next"), ([test], []))
+        with patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("Unexpected translation")):
+            job = self.run_job(test)
+        self.assertEqual((job["status"], job["next_stage"]), ("waiting", "export"))
+        self.assertEqual([path.name for path in rendered_directory(job, job["options"]).glob("*.png")], ["0002.png"])
+        self.assertEqual(job["progress"]["pages"], 1)
+        self.assertEqual(self.service.schedule_stage([test], "next"), ([test], []))
+        job = self.run_job(test)
+        output = Path(job["output"])
+        with pdfium.PdfDocument(published_pdf(output)) as pdf:
+            self.assertEqual(len(pdf), 1)
+        report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual([page["number"] for page in report["pages"]], [2])
+
+    def test_full_keeps_sparse_test_scope(self):
+        import shutil
+        shutil.copyfile(self.source / "2.png", self.source / "3.png")
+        self.save(auto_steps=[])
+        identifier = self.service.add_local(self.source, "Example", "en", False)
+        self.run_job(identifier)
+        test = self.service.replay_stage(identifier, "ocr", "1, 3")
+        self.assertEqual(self.service.schedule_stage([test], "full"), ([test], []))
+        job = self.run_job(test)
+        output = Path(job["output"])
+        self.assertIn(job["status"], {"completed", "completed_with_warnings"})
+        with Queue(self.service.queue) as queue:
+            self.assertEqual(queue.draft_numbers(test), {1, 3})
+            self.assertIsNone(queue.pages(test)[1]["analysis"])
+            self.assertIsNone(queue.pages(test)[1]["result"])
+        with pdfium.PdfDocument(published_pdf(output)) as pdf:
+            self.assertEqual(len(pdf), 2)
+        report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual([page["number"] for page in report["pages"]], [1, 3])
 
     def test_ocr_test_can_change_the_detector_without_changing_original_job(self):
         identifier = self.service.add_local(self.source, "Example", "en", False)
@@ -105,7 +162,8 @@ class ReplayTests(TestCase):
             rendered = self.run_job(render)
         pages = rendered_directory(rendered, rendered["options"])
         self.assertEqual((rendered["status"], rendered["next_stage"]), ("waiting", "export"))
-        self.assertEqual((pages / "0001.png").read_bytes(), page_one)
+        self.assertFalse((pages / "0001.png").exists())
+        self.assertEqual((output / "pages" / "0001.png").read_bytes(), page_one)
         self.assertNotEqual((pages / "0002.png").read_bytes(), page_two)
         self.assertEqual(self.service.schedule_stage([render], "export"), ([render], []))
         exported = self.run_job(render)
