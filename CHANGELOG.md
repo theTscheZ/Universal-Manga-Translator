@@ -1,5 +1,7 @@
 # Changelog
 
+- Optionaler privater Supabase-Katalog und B2-Upload für fertig exportierte Kapitel. Beim Upload wird nur eine kleinere, verlustfrei optimierte PDF verwendet; die lokale PDF bleibt unverändert.
+
 - „Schritt wiederholen“ setzt Ergebnisse ab dem gewählten Schritt im selben Auftrag zurück und läuft automatisch weiter. Originalseiten bleiben erhalten. Verwaiste Zielreservierungen ohne Dateien erzwingen kein Namenssuffix mehr. Neue Arbeitsordner nutzen einen gemeinsamen internen Ordner ohne Hash im Kapitelnamen.
 
 - Die ChatGPT-Übersetzung in der Warteschlange bündelt bis zu fünf benachbarte Seiten, vermeidet kleine Restblöcke und ordnet Antworten über geprüfte Seiten- und Blasen-IDs zu. Einzeltests und gespeicherter Fortschritt bleiben erhalten.
