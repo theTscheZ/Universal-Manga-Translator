@@ -1,6 +1,6 @@
 # Changelog
 
-- Unsichere Baberu-Dialoge mit brauchbarer Position werden im vorhandenen Transkript-Schritt auf Plausibilität geprüft.
+- Unsichere Baberu-Lesungen werden separat und lokal durch Gemma 3 geprüft. Nur freigegebene Texte gehen an den gewählten Übersetzer.
 
 - Eingerichtetes Baberu liest neue Kapitel standardmäßig; Tesseract bleibt für Positionierung und als Rückfall.
 

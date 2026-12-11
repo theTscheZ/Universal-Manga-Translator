@@ -31,7 +31,7 @@ Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollstä
 
 ## Qualitätsrunde vor dem Android-Reader
 
-PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Die Texterkennung wurde mit einer zusätzlichen lokalen Option für schwierige Seiten erweitert. Der nächste Qualitätstest verwendet ein repräsentatives Kapitel und misst erkannte Dialoge, OCR-Fehler und die Übersetzung mit Qwen getrennt. Anschließend folgt der Android-Reader aus Meilenstein 4.
+PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Koharu und Baberu ergänzen die Texterkennung für schwierige Seiten. Ein lokaler Sprachcheck für unsichere Lesungen ist von der Wahl des Übersetzungsmodells getrennt. Der nächste Qualitätstest misst erkannte Dialoge, OCR-Fehler und Übersetzungsqualität getrennt auf einem repräsentativen Kapitel. Anschließend folgt der Android-Reader aus Meilenstein 4.
 
 ## Windows-Veröffentlichung
 

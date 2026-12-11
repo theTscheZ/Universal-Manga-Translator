@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from PIL import Image, ImageTk
 
-from . import baberu, chatgpt, detector, formats, koharu, models, ocr_preview
+from . import baberu, chatgpt, detector, formats, koharu, models, ocr_language, ocr_preview
 from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, progress_text, selectable
 from .exports import local_metadata, published_pdf
 from .profile_dialog import ProfileDialog
@@ -759,6 +759,13 @@ class Desktop:
                                        else "Baberu wenn eingerichtet")
         ttk.Combobox(reader_row, textvariable=self.ocr_reader, state="readonly",
                      values=("Baberu wenn eingerichtet", "Nur Tesseract"), width=25).pack(side="left")
+        self.ocr_check_install = ttk.Button(reader_row, text="Lokalen OCR-Check einrichten",
+                                            command=self._install_ocr_check)
+        self.ocr_check_install.pack(side="left", padx=12)
+        self.ocr_check_hint = tk.StringVar()
+        ttk.Label(frame, textvariable=self.ocr_check_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
+        self._ocr_check_installing = False
+        self._update_ocr_check_hint()
         self.detector_hint = tk.StringVar()
         ttk.Label(frame, textvariable=self.detector_hint, style="Muted.TLabel", wraplength=790).pack(anchor="w")
         save_row = ttk.Frame(frame)
@@ -960,6 +967,44 @@ class Desktop:
             self.events.put((self.model_hint.set, text))
 
         self._task(lambda: models.pull(model, progress), finished, failed)
+
+    def _update_ocr_check_hint(self):
+        def finish(installed):
+            if self._ocr_check_installing:
+                return
+            model = ocr_language.installed_checker(installed)
+            self.ocr_check_hint.set(f"OCR-Sprachprüfung: {model} lokal verfügbar." if model else
+                                    "OCR-Sprachprüfung noch nicht eingerichtet (Gemma 3, ca. 806 MB).")
+
+        def unavailable(_):
+            if not self._ocr_check_installing:
+                self.ocr_check_hint.set("OCR-Sprachprüfung: Ollama antwortet nicht. Modellstatus nicht geprüft.")
+
+        self._task(models.installed_models, finish, unavailable)
+
+    def _install_ocr_check(self):
+        self._ocr_check_installing = True
+        self.ocr_check_install.configure(state="disabled")
+        self.ocr_check_hint.set("Richte die lokale OCR-Sprachprüfung ein …")
+
+        def progress(message):
+            self.events.put((self.ocr_check_hint.set, message))
+
+        def install():
+            available = models.ensure_server(install=True)
+            model = ocr_language.installed_checker(available)
+            if model is None:
+                model = ocr_language.MODEL
+                models.pull(model, progress)
+            return model
+
+        def done(message):
+            self._ocr_check_installing = False
+            self.ocr_check_install.configure(state="normal")
+            self.ocr_check_hint.set(message)
+
+        self._task(install, lambda model: done(f"OCR-Sprachprüfung: {model} lokal verfügbar."),
+                   lambda error: done(f"OCR-Sprachprüfung nicht eingerichtet: {error}"))
 
     def _install_comic_detector(self):
         name = self.text_detector.get()

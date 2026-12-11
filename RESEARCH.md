@@ -1,5 +1,11 @@
 # Recherche und CPU-Benchmark
 
+## Sprachplausibilität nach Baberu
+
+- [Ollama-Bibliothek: Gemma 3 1B](https://ollama.com/library/gemma3:1b), ungefähr 806 MB, Gemma-Nutzungsbedingungen. Nur auf Nutzeranfrage geladen, Gewichte bleiben außerhalb des Projekts.
+- [Ollama: strukturierte Ausgaben](https://docs.ollama.com/capabilities/structured-outputs). Der lokale Check liefert nur Ja/Nein je Text-ID und darf nichts umschreiben. Sprachplausibilität allein beweist keine genaue Transkription.
+- Lokaler Kurztest mit dem Gemma-3-1B-Gewicht aus der Ollama-Bibliothek und llama.cpp: 13/13 synthetische englische, japanische und chinesische Beispiele wie erwartet, inklusive gedehnter Dialoge und Zeichenmüll. Keine Aussage über die Trefferquote auf ganzen Seiten; Ollama-HTTP und Übergabe an die Übersetzung sind zusätzlich mit Test-Doubles abgedeckt.
+
 Die OCR-Vorschau bietet [Baberu OCR v1.2](https://huggingface.co/genshiai-daichi/baberu-ocr) als lokalen Vergleich auf ausgewählten Ausschnitten. Die Apache-2.0-Modelldateien werden aus Revision `b986843` separat geladen und geprüft. Die Trainingsdaten stammen unter anderem aus Manga109-s; sie werden nicht mitgeliefert.
 
 ## Koharu Layout HighRes

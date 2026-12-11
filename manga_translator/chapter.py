@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 import cv2
 from PIL import Image
 
-from . import formats, page
+from . import formats, ocr_language, page
 from .chatgpt import ChatGPT
 from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
@@ -88,6 +88,7 @@ def _retry(operation, on_error=None):
 
 
 def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
+    plausibility = ocr_language.Plausibility()
     items = queue.pages(job_id)
     recognized = sum(item["analysis"] is not None for item in items)
     phase = "import" if settings.get("passthrough") else "ocr"
@@ -107,7 +108,7 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
                     assets, settings["translate_sfx"], settings.get("ocr_revision", 1) >= 2,
                     settings.get("comic_detector", False),
                     koharu_detector=settings.get("koharu_detector", False),
-                    baberu_reader=settings.get("baberu_reader", False),
+                    baberu_reader=settings.get("baberu_reader", False), baberu_plausibility=plausibility,
                 ))
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
@@ -196,6 +197,16 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
 def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, assets):
     items = queue.pages(job_id)
     analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
+    plausibility = ocr_language.Plausibility()
+    for item in items:
+        number = item["number"]
+        analysis = analyses.get(number)
+        if (analysis and not (item["result"] and (page_directory / f"{number:04d}.png").is_file())
+                and any(record.get("ocr_review_required") for record in analysis["regions"])):
+            if not _active(queue, job_id):
+                return
+            page.finish_ocr_review(analysis, plausibility)
+            queue.store_analysis(job_id, number, analysis)
     series, chapter = settings["series"], settings["chapter"]
     context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
     rendered = sum(item["result"] is not None and (page_directory / f"{item['number']:04d}.png").is_file()

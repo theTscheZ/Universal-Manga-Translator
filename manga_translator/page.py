@@ -97,7 +97,7 @@ def _baberu_choice(image, gray, region, geometry, language, assets, threshold, e
 
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
-              baberu_reader=False):
+              baberu_reader=False, baberu_plausibility=None):
     pixels, gray = _pixels(image)
     start = perf_counter()
     regions = ocr.detect(gray, right_to_left, extended)
@@ -155,7 +155,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 record["reader"] = "baberu"
                 if needs_review:
                     record["ocr_review_required"] = True
-                    record["reason"] = "Baberu-Lesung unsicher; wartet auf Kontextprüfung"
+                    record["reason"] = "Baberu-Lesung unsicher"
                 if geometry.text != reading.text:
                     record["tesseract_original"] = geometry.text
             elif transcription and (reading is None or reading.confidence < threshold):
@@ -192,11 +192,30 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
 
     result = {"language": language, "regions": records, "extended": extended,
               "seconds": {"detection": detection_time, "ocr": seconds(start)}}
+    finish_ocr_review(result, baberu_plausibility)
     if diagnostics:
         result["comic_detector_trace"] = detector_trace
         if koharu_detector:
             result["detector_label"] = "Koharu vor Filtern"
     return result
+
+
+def finish_ocr_review(analysis, check):
+    """Resolve uncertain candidates before any translation request (also for old checkpoints)."""
+    candidates = [record for record in analysis["regions"] if record.get("ocr_review_required")]
+    for offset in range(0, len(candidates), 5):
+        batch = candidates[offset:offset + 5]
+        results = check(analysis["language"], [record["original"] for record in batch]) if check else [None] * len(batch)
+        for record, plausible in zip(batch, results, strict=True):
+            record.pop("ocr_review_required", None)
+            if plausible is True:
+                record["ocr_local_confirmed"] = True
+                record["reason"] = "Baberu-Lesung lokal als plausibel eingestuft"
+            else:
+                record.update(status="ocr_unsicher",
+                              reason=("Baberu-Lesung lokal als unplausibel eingestuft" if plausible is False else
+                                      "Lokale OCR-Sprachprüfung nicht verfügbar; Original bleibt unverändert"))
+                record.pop("reading", None)
 
 
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None):
@@ -212,14 +231,6 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
         if proposal["status"] == "offen":
             reading = ocr.Reading(**proposal["reading"])
             raw = next(results)
-            if raw is None and proposal.get("ocr_review_required"):
-                record.update(status="ocr_unsicher",
-                              reason="Baberu-Text nicht durch den Kontext bestätigt")
-                records.append(record)
-                continue
-            if proposal.get("ocr_review_required"):
-                record.pop("reason", None)
-                record["ocr_context_confirmed"] = True
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
             if foreign_letters:
