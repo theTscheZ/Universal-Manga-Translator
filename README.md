@@ -54,7 +54,7 @@ Der Textersatz probiert passende Zeilen und gut lesbare Schriftgrößen innerhal
 
 ## Privater Online-Katalog
 
-Der optionale [Supabase-/Backblaze-Katalog](CLOUD_CATALOG.md) übernimmt gezielt fertige PDFs mit verlustfreier Größenoptimierung vor dem Upload. Die lokale Verarbeitung und bestehende Bibliothek funktionieren weiterhin ohne Cloud-Konto. Die Einrichtung setzt eigene Anbieter-Konten voraus; es wird nichts automatisch übertragen.
+Der optionale [Supabase-/Backblaze-Katalog](CLOUD_CATALOG.md) übernimmt markierte PDFs über „Online hochladen“ oder nach Aktivierung automatisch bei neuen Exporten. Die lokale Verarbeitung funktioniert weiterhin ohne Cloud-Konto. Neue PDFs werden beim Export verlustfrei verkleinert, wenn eine kleinere Fassung möglich ist.
 
 ## Mit ChatGPT anmelden
 

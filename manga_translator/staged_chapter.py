@@ -11,6 +11,7 @@ from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_
                       _retry, _typeset_page, _write_json, work_directory)
 from .context import ChapterContext, ContextualTranslator, InvalidPageBatch
 from .exports import chapter_filename, published_pdf
+from .pdf_upload import compact_export
 from .providers import PROVIDERS
 from .workflow import STAGES, STAGE_LABELS, cleanup_workspace, first_stage, next_stage, replay_next_stage, replay_scope
 
@@ -248,11 +249,12 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
     start = perf_counter()
     pdf = chapter_filename(settings, job["source"])
     formats.write_pdf(paths, stage_directory / pdf)
+    compacted = compact_export(stage_directory / pdf)
     keep_pages = settings.get("keep_pages", True)
     if not keep_pages:
         for item in report["pages"]:
             item.pop("output", None)
-    report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
+    report.update(pdf=pdf, keep_pages=keep_pages, pdf_lossless_compacted=compacted, pdf_seconds=page.seconds(start),
                   elapsed_seconds=page.seconds(started))
     _write_json(stage_directory / "report.json", report)
     if keep_pages and (scope := replay_scope(settings)):
@@ -262,6 +264,8 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
     if queue.publish(identifier, stage_directory, output, report, settings):
         cleanup_workspace(work)
         print(f"PDF: {output / pdf}", flush=True)
+        from .cloud_library import upload_after_export
+        upload_after_export(queue.path, identifier, settings)
 
 
 def process_staged(queue, job, settings, preflight, assets, worker_script):

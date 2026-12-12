@@ -368,6 +368,26 @@ class DesktopService:
             )
         return True
 
+    def _cloud(self):
+        from .cloud_library import CloudLibrary
+        return CloudLibrary(self.queue)
+
+    def cloud_settings(self):
+        return self._cloud().settings()
+
+    def save_cloud_settings(self, values, password, app_key):
+        return self._cloud().save(values, password, app_key)
+
+    def set_cloud_auto(self, enabled):
+        return self._cloud().set_auto(enabled)
+
+    def upload_cloud(self, ids):
+        uploaded, already, failed = self._cloud().upload(ids)
+        return len(uploaded), len(already), failed
+
+    def cloud_statuses(self, jobs):
+        return self._cloud().statuses(jobs)
+
     def cover(self, manga):
         folder = self.queue.parent / "covers"
         if not manga.cover:

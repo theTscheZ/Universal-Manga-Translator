@@ -1,5 +1,8 @@
 # Changelog
 
+- Fertige PDFs in der Bibliothek einzeln oder gesammelt online hochladen. Optional neue Exporte automatisch übertragen. Der Verbindungsstatus ist getrennt von der lokalen PDF; Windows schützt gespeicherte Anmeldedaten.
+- Neue PDF-Exporte behalten direkt die kleinere, verlustfrei optimierte Fassung.
+
 - Optionaler privater Supabase-Katalog und B2-Upload für fertig exportierte Kapitel. Beim Upload wird nur eine kleinere, verlustfrei optimierte PDF verwendet; die lokale PDF bleibt unverändert.
 
 - „Schritt wiederholen“ setzt Ergebnisse ab dem gewählten Schritt im selben Auftrag zurück und läuft automatisch weiter. Originalseiten bleiben erhalten. Verwaiste Zielreservierungen ohne Dateien erzwingen kein Namenssuffix mehr. Neue Arbeitsordner nutzen einen gemeinsamen internen Ordner ohne Hash im Kapitelnamen.

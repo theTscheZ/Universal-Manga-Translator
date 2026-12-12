@@ -15,6 +15,7 @@ from . import formats, ocr_language, page
 from .chatgpt import ChatGPT
 from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
+from .pdf_upload import compact_export
 from .translation import Bergamot
 from .providers import PROVIDERS
 from .workflow import cleanup_workspace, replay_scope, work_directory
@@ -414,10 +415,11 @@ def _process_legacy(queue, job, preflight, assets, worker_script):
         start = perf_counter()
         pdf = chapter_filename(settings, job["source"])
         formats.write_pdf([page_directory / Path(item["output"]).name for item in report["pages"]], stage / pdf)
+        compacted = compact_export(stage / pdf)
         if not keep_pages:
             for item in report["pages"]:
                 item.pop("output", None)
-        report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
+        report.update(pdf=pdf, keep_pages=keep_pages, pdf_lossless_compacted=compacted, pdf_seconds=page.seconds(start),
                       elapsed_seconds=page.seconds(started))
         _write_json(stage / "report.json", report)
         if queue.publish(job_id, stage, output, report, settings):

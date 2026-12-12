@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -47,6 +48,19 @@ def _request(label, url, *, method="GET", headers=None, value=None, stream=None)
                 raise CloudCatalogError(f"{label}: Antwort ist zu groß.")
             return json.loads(raw) if raw else None
     except HTTPError as error:
+        if label == "Supabase-Anmeldung":
+            try:
+                reply = json.loads(error.read(4096))
+                code = reply.get("error_code") or reply.get("code")
+            except (OSError, ValueError, AttributeError):
+                code = None
+            hint = {
+                "invalid_credentials": "E-Mail oder App-Passwort stimmt nicht. Nicht den B2-Schlüssel eingeben.",
+                "email_not_confirmed": "Der App-Benutzer hat seine E-Mail noch nicht bestätigt.",
+                "over_request_rate_limit": "Zu viele Versuche. Bitte später erneut versuchen.",
+            }.get(code) if isinstance(code, str) else None
+            if hint:
+                raise CloudCatalogError(f"{label}: {hint}") from None
         raise CloudCatalogError(f"{label}: HTTP {error.code}.") from None
     except (OSError, URLError, ValueError):
         raise CloudCatalogError(f"{label}: keine gültige Serverantwort.") from None
@@ -199,13 +213,18 @@ class B2:
         return item["fileId"]
 
 
-def load_export(database, identifier):
+def load_export(database, identifier, *, expected_token=None):
     if not database.is_file():
         raise CloudCatalogError("Die lokale Warteschlange fehlt.")
     with Queue(database) as queue:
         row = dict(queue.get(identifier))
+    if expected_token is not None and row["token"] != expected_token:
+        raise CloudCatalogError("Der ausgewählte Auftrag wurde geändert. Wähle ihn erneut aus.")
     if row["status"] not in {"completed", "completed_with_warnings"}:
         raise CloudCatalogError("Warte, bis das Kapitel fertig als PDF exportiert ist.")
+    settings = json.loads(row["settings"])
+    if settings.get("replay_origin") is not None:
+        raise CloudCatalogError("Alte Testkopien werden nicht als aktuelles Kapitel hochgeladen.")
     output = Path(row["output"])
     report_file = output / "report.json"
     try:
@@ -217,7 +236,7 @@ def load_export(database, identifier):
         stamp = file_stamp(pdf)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise CloudCatalogError("Das fertige PDF ist nicht eindeutig diesem Auftrag zugeordnet.") from None
-    info = json.loads(row["settings"]).get("catalog") or {}
+    info = settings.get("catalog") or {}
     title = str(info.get("manga") or output.parent.name)[:200]
     label = str(info.get("chapter") or output.name)[:200]
     provider = str(info.get("provider") or "local")[:32]
@@ -228,11 +247,13 @@ def load_export(database, identifier):
         "manga_title": title, "chapter_label": label, "chapter_number": number,
         "provider": provider, "source_chapter_id": info.get("chapter_id"), "language": "de",
         "manga_key": manga_key, "chapter_key": chapter_key, "page_count": len(report["pages"]),
-        "pdf_name": pdf.name,
+        "pdf_name": pdf.name, "_pdf_lossless_compacted": report.get("pdf_lossless_compacted") is True,
     }
 
 
 def publish(catalog, storage, pdf, stamp, info):
+    info = dict(info)
+    compacted = info.pop("_pdf_lossless_compacted", False)
     if file_stamp(pdf) != stamp:
         raise CloudCatalogError("Die PDF wurde geändert. Wähle die fertige Datei erneut aus.")
     original_size, source_sha, _ = _digests(pdf)
@@ -245,7 +266,7 @@ def publish(catalog, storage, pdf, stamp, info):
             if (existing and existing.get("fileId") == saved.get("b2_file_id")
                     and existing.get("contentLength") == saved.get("file_bytes")):
                 return None, original_size, saved["file_bytes"]
-    with optimized_pdf(pdf) as candidate:
+    with (nullcontext(pdf) if compacted else optimized_pdf(pdf)) as candidate:
         size, packed_sha, sha1 = _digests(candidate)
         object_key = f"manga/{catalog.owner}/{info['chapter_key']}/{packed_sha}.pdf"
         if file_stamp(pdf) != stamp:

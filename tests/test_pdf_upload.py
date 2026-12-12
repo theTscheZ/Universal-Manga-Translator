@@ -12,7 +12,7 @@ import pypdfium2
 from PIL import Image, ImageDraw
 
 from manga_translator.formats import write_pdf
-from manga_translator.pdf_upload import optimized_pdf
+from manga_translator.pdf_upload import compact_export, optimized_pdf
 
 
 class PdfUploadTests(TestCase):
@@ -94,3 +94,19 @@ class PdfUploadTests(TestCase):
                     self.assertEqual(upload, source)
                     raise RuntimeError("upload failed")
         self.assertEqual(source.read_bytes(), data)
+
+    def test_local_export_keeps_the_smaller_copy_without_a_second_file(self):
+        image = self.directory / "page.png"
+        Image.new("RGB", (240, 300), "white").save(image)
+        original = self.directory / "export.pdf"
+        write_pdf([image], original)
+        size = original.stat().st_size
+        with closing(pypdfium2.PdfDocument(original)) as doc, closing(doc[0]) as page:
+            with closing(page.render(scale=3)) as bitmap:
+                expected = bitmap.to_pil().tobytes()
+        self.assertTrue(compact_export(original))
+        self.assertLess(original.stat().st_size, size)
+        with closing(pypdfium2.PdfDocument(original)) as doc, closing(doc[0]) as page:
+            with closing(page.render(scale=3)) as bitmap:
+                self.assertEqual(bitmap.to_pil().tobytes(), expected)
+        self.assertEqual(set(self.directory.iterdir()), {original, image})

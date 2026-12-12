@@ -233,6 +233,8 @@ class Desktop:
         self.root = root
         self.service = service or DesktopService()
         self.preferences = self.service.settings()
+        self.cloud_preferences = self.service.cloud_settings()
+        self.cloud_setup_busy = False
         self.events = queue.SimpleQueue()
         self.jobs = {}
         self.manga = None
@@ -809,6 +811,7 @@ class Desktop:
                                                        ("chapter", "Kapitel"),
                                                        ("title", "Titel"),
                                                        ("files", "Dateien"),
+                                                       ("cloud", "Online"),
                                                        ("status", "Status"),
                                                        ("started", "Letzter Start"),
                                                        ("src", "Quelle")), select="extended", action_menu=True)
@@ -816,6 +819,8 @@ class Desktop:
         _local_table_scroll(wrapped, self.library_tree)
         wrapped.pack(fill="both", expand=True)
         self.library_entries = {}
+        self.library_cloud_status = {}
+        self.library_uploading = frozenset()
         self.library_pending = None
         self.library_loading = False
         self.library_busy = False
@@ -867,6 +872,14 @@ class Desktop:
         self.library_report_button = ttk.Button(replay, text="Bericht öffnen",
                                                command=lambda: self._open_library("report.json"))
         self.library_report_button.pack(side="left")
+        online = ttk.Frame(actions, style="Panel.TFrame")
+        online.pack(fill="x", pady=(8, 0))
+        self.library_upload_button = ttk.Button(online, text="Online hochladen …",
+                                                command=self._upload_library_selection)
+        self.library_upload_button.pack(side="left", padx=(0, 6))
+        self.library_cloud_hint = tk.StringVar()
+        SelectableLabel(online, textvariable=self.library_cloud_hint, style="PanelMuted.TLabel",
+                        wraplength=325).pack(side="left", fill="x", expand=True)
         self._library_selection_changed()
 
     def _refresh_library(self, *, force=False):
@@ -885,16 +898,29 @@ class Desktop:
             if self._library_gesture.dragging:
                 self.library_pending = jobs
             else:
-                self._apply_library_inventory(jobs)
+                self._apply_library_inventory(*jobs)
 
         def failed(message):
             self.library_loading = False
             self.library_inventory_hint.set(f"Bibliothek konnte nicht gelesen werden: {message}")
 
-        self._task(self.service.library_inventory, finish, failed)
+        job_snapshot = tuple(self.jobs.values())
 
-    def _apply_library_inventory(self, inventory):
+        def inventory_and_cloud():
+            inventory = self.service.library_inventory()
+            try:
+                status = self.service.cloud_statuses(job_snapshot)
+            except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                # Status is advisory; it must not hide otherwise usable local files.
+                status = {}
+            return inventory, status
+
+        self._task(inventory_and_cloud, finish, failed)
+
+    def _apply_library_inventory(self, inventory, cloud_status=None):
         self.library_pending = None
+        if cloud_status is not None:
+            self.library_cloud_status = cloud_status
         self.library_entries = {
             identifier: dict(job, library_media=media)
             for identifier, media in inventory.items()
@@ -907,7 +933,9 @@ class Desktop:
                                             (media.rendered, "Gerenderte Bilder")) if item]
             title, series, chapter, state, started = _queue_row(job)
             provider = (job["options"].get("catalog") or {}).get("provider")
-            rows.append((str(identifier), (series, chapter, title, " + ".join(kinds), state, started,
+            online = ("Wird hochgeladen …" if identifier in self.library_uploading
+                      else self.library_cloud_status.get(identifier, "—"))
+            rows.append((str(identifier), (series, chapter, title, " + ".join(kinds), online, state, started,
                                            "MangaDex" if provider == "mangadex" else "Lokal")))
         _set_rows(self.library_tree, rows)
         self._library_order.apply(rows, self.library_entries)
@@ -928,8 +956,19 @@ class Desktop:
         one = jobs[0] if len(jobs) == 1 else None
         media = one["library_media"] if one else None
         originals = media and (media.originals or media.local_source)
+        can_upload = self._library_upload_candidates(jobs)
+        if self.library_uploading:
+            self.library_cloud_hint.set(f"{len(self.library_uploading)} PDF(s) werden hochgeladen …")
+        elif not self.cloud_preferences["configured"]:
+            self.library_cloud_hint.set("Cloud unter Einstellungen einrichten.")
+        else:
+            n = len(can_upload)
+            self.library_cloud_hint.set(f"{n} fertige PDF(s) ausgewählt." if n else "Fertige PDFs auswählen.")
         for button, enabled in ((self.library_open_button, media), (self.library_folder_button, media),
-                                (self.library_delete_button, jobs and not self.library_busy),
+                                (self.library_upload_button, can_upload and not self.library_uploading
+                                 and not self.library_busy and self.cloud_preferences["configured"]),
+                                (self.library_delete_button, jobs and not self.library_busy
+                                 and not self.library_uploading.intersection(job["id"] for job in jobs)),
                                 (self.library_original_button, originals),
                                 (self.library_rendered_button, media and media.rendered),
                                 (self.library_compare_button, originals),
@@ -940,7 +979,7 @@ class Desktop:
 
     def _library_selection_settled(self):
         if self.library_pending is not None:
-            self._apply_library_inventory(self.library_pending)
+            self._apply_library_inventory(*self.library_pending)
         else:
             self._library_selection_changed()
 
@@ -974,11 +1013,70 @@ class Desktop:
                          command=scoped(lambda: self._open_library("folder")))
         menu.add_command(label="Markierte Zeilen kopieren", state="normal" if jobs else "disabled",
                          command=scoped(lambda: self.library_tree.event_generate("<<Copy>>")))
+        menu.add_command(label="Online hochladen …", state=str(self.library_upload_button.cget("state")),
+                         command=scoped(self._upload_library_selection))
         menu.add_separator()
         menu.add_command(label="Dateien vom Datenträger löschen …", accelerator="Entf",
-                         state="normal" if jobs and not self.library_busy else "disabled",
+                         state=str(self.library_delete_button.cget("state")),
                          command=scoped(self._delete_library_selection))
         post_popup(menu, x, y)
+
+    @staticmethod
+    def _library_upload_candidates(jobs):
+        return [job for job in jobs if job["library_media"].pdf and job["status"] in FINISHED
+                and job["options"].get("replay_origin") is None]
+
+    def _upload_library_selection(self):
+        if self.current_tab != "Bibliothek" or self.library_uploading or self.library_busy:
+            return
+        jobs = self._selected_library_jobs()
+        candidates = self._library_upload_candidates(jobs)
+        if not candidates or not self.cloud_preferences["configured"]:
+            return
+        count = len(candidates)
+        selected = tuple((job["id"], job["token"]) for job in candidates)
+        title = "1 fertige PDF" if count == 1 else f"{count} fertige PDFs"
+        excluded = len(jobs) - count
+        notice = f"\n\n{excluded} ausgewählte Kapitel ohne fertige PDF bleiben unverändert." if excluded else ""
+        if not messagebox.askyesno("Online hochladen",
+                                   f"{title} in deinen privaten Backblaze-Speicher hochladen? "
+                                   "Titel und Kapitelnummer werden im privaten Supabase-Katalog gespeichert. "
+                                   "Die lokalen Dateien bleiben erhalten." + notice, parent=self.root):
+            return
+        latest = tuple((job["id"], job["token"]) for job in
+                       self._library_upload_candidates(self._selected_library_jobs()))
+        if (latest != selected or self.current_tab != "Bibliothek" or self.library_busy
+                or self.library_uploading or self.cloud_setup_busy):
+            self.status.set("Auswahl wurde geändert. Starte den Upload erneut.")
+            return
+        identifiers = tuple(identifier for identifier, _ in selected)
+        names = {job["id"]: _queue_title(job) for job in candidates}
+        self.library_uploading = frozenset(identifiers)
+        self._apply_library_inventory({identifier: job["library_media"]
+                                       for identifier, job in self.library_entries.items()})
+
+        def reset():
+            self.library_uploading = frozenset()
+            self.library_media_revision += 1
+            self.library_pending = None
+            self._apply_library_inventory({identifier: job["library_media"]
+                                           for identifier, job in self.library_entries.items()})
+            if self.current_tab == "Bibliothek":
+                self._refresh_library(force=True)
+
+        def finish(result):
+            uploaded, already, failed = result
+            reset()
+            self.status.set(f"Online: {uploaded} hochgeladen, {already} bereits vorhanden, {len(failed)} fehlgeschlagen.")
+            if failed:
+                show_message(self.root, "Upload nicht vollständig",
+                             "\n".join(f"{names.get(identifier, identifier)}: {message}" for identifier, message in failed))
+
+        def failure(message):
+            reset()
+            self._error(f"Upload fehlgeschlagen: {message}")
+
+        self._task(lambda: self.service.upload_cloud(identifiers), finish, failure)
 
     def _open_library_default(self):
         self._open_library(None)
@@ -1012,6 +1110,9 @@ class Desktop:
             return "break"
         jobs = self._selected_library_jobs()
         if not jobs:
+            return "break"
+        if self.library_uploading.intersection(job["id"] for job in jobs):
+            self.status.set("Warte, bis der Upload der ausgewählten Dateien beendet ist.")
             return "break"
         scope = self.library_tree.selection()
         identifiers = tuple(job["id"] for job in jobs)
@@ -2242,6 +2343,20 @@ class Desktop:
                                     "Gilt nach dem Speichern für neue Aufträge und wenn du „Text ersetzen“ startest.",
                         style="PanelMuted.TLabel", wraplength=480).pack(fill="x")
 
+        online = section_card(frame, "Privater Cloud-Speicher",
+                              "Fertige PDFs privat in Backblaze ablegen und in Supabase für den Reader eintragen.")
+        self.cloud_setup_button = ttk.Button(online, text="Cloud einrichten …", command=self._open_cloud_setup)
+        self.cloud_setup_button.pack(anchor="w", pady=(1, 4))
+        self.cloud_auto = tk.BooleanVar()
+        self.cloud_auto_switch = ttk.Checkbutton(online, text="Fertige PDFs automatisch hochladen",
+                                                 variable=self.cloud_auto, style="Switch.TCheckbutton",
+                                                 command=self._change_cloud_auto)
+        self.cloud_auto_switch.pack(anchor="w")
+        self.cloud_settings_hint = tk.StringVar()
+        SelectableLabel(online, textvariable=self.cloud_settings_hint, style="PanelMuted.TLabel",
+                        wraplength=480).pack(fill="x")
+        self._refresh_cloud_controls()
+
         workflow = section_card(frame, "Automatische Schritte",
                                 "Neue Aufträge stoppen vor dem ersten ausgeschalteten Schritt.")
         for stage, variable in self.auto_steps.items():
@@ -2263,6 +2378,127 @@ class Desktop:
         self._update_detector_hint()
         self.model.trace_add("write", self._queue_model_availability)
         self._queue_model_availability()
+
+    def _refresh_cloud_controls(self):
+        configured = self.cloud_preferences["configured"]
+        self.cloud_auto.set(bool(configured and self.cloud_preferences["auto_upload"]))
+        self.cloud_auto_switch.configure(state="normal" if configured and not self.cloud_setup_busy else "disabled")
+        self.cloud_setup_button.configure(text="Cloud-Zugang bearbeiten …" if configured else "Cloud einrichten …",
+                                          state="disabled" if self.cloud_setup_busy else "normal")
+        if not configured:
+            self.cloud_settings_hint.set("Nicht verbunden. Es wird nichts hochgeladen.")
+        elif self.cloud_auto.get():
+            self.cloud_settings_hint.set("Automatisch nach dem PDF-Export. Lokale Dateien bleiben erhalten.")
+        else:
+            self.cloud_settings_hint.set("Nur manuell über „Online hochladen“ in der Bibliothek.")
+        self._library_selection_changed()
+
+    def _change_cloud_auto(self):
+        enabled = self.cloud_auto.get()
+        try:
+            self.service.set_cloud_auto(enabled)
+            self.cloud_preferences = self.service.cloud_settings()
+        except (OSError, ValueError, RuntimeError) as error:
+            self._error(str(error))
+        else:
+            self.status.set("Automatische Uploads aktiviert." if enabled else "Automatische Uploads ausgeschaltet.")
+        finally:
+            self._refresh_cloud_controls()
+
+    def _open_cloud_setup(self):
+        if self.cloud_setup_busy or self.library_uploading:
+            self.status.set("Warte, bis der Upload oder die Einrichtung beendet ist.")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Privaten Cloud-Speicher einrichten")
+        dialog.transient(self.root)
+        dialog.columnconfigure(0, weight=1)
+        dialog.rowconfigure(0, weight=1)
+        scroll = Scrollable(dialog, padding=16)
+        scroll.grid(sticky="nsew")
+        form = scroll.content
+        section_heading(form, "Cloud-Zugang", "Nur privater Backblaze-Bucket und Supabase-Publishable-Key "
+                        "(kein Admin-Schlüssel). Passwörter werden nicht in den App-Einstellungen gespeichert.")
+        fields = {}
+        definitions = (
+            ("supabase_url", "Supabase-Projekt-URL", False),
+            ("supabase_key", "Supabase Publishable Key", False),
+            ("email", "Supabase-E-Mail", False),
+            ("password", "Supabase-Passwort", True),
+            ("bucket", "Name des privaten Backblaze-Buckets", False),
+            ("key_id", "Backblaze Application Key ID", False),
+            ("app_key", "Backblaze Application Key", True),
+        )
+        for key, label, secret in definitions:
+            SelectableLabel(form, text=label).pack(anchor="w")
+            entry = ttk.Entry(form, width=38, show="•" if secret else "")
+            if not secret:
+                entry.insert(0, self.cloud_preferences.get(key, ""))
+            fields[key] = entry
+            entry.pack(fill="x", pady=(0, 5))
+        hint = tk.StringVar(value="Bei unverändertem Zugang können gespeicherte Passwörter und Schlüssel leer bleiben."
+                           if self.cloud_preferences["configured"] else
+                           "Der Zugang wird beim Speichern geprüft. Dabei werden keine PDFs hochgeladen.")
+        SelectableLabel(form, textvariable=hint, style="Muted.TLabel", wraplength=410).pack(fill="x", pady=(4, 0))
+
+        def close():
+            if not self.cloud_setup_busy:
+                for key in ("password", "app_key"):
+                    fields[key].delete(0, "end")
+                dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", close)
+        dialog.bind("<Escape>", lambda _: close())
+        footer = ttk.Frame(dialog, padding=(12, 8))
+        footer.grid(row=1, column=0, sticky="ew")
+
+        def save():
+            if self.cloud_setup_busy:
+                return
+            values = {key: fields[key].get().strip() for key, _, secret in definitions if not secret}
+            password, app_key = fields["password"].get(), fields["app_key"].get()
+            self.cloud_setup_busy = True
+            self._refresh_cloud_controls()
+            self._queue_control(save_button, state="disabled")
+            self._queue_control(cancel, state="disabled")
+            hint.set("Prüfe Supabase und Backblaze …")
+
+            def succeeded(_):
+                self.cloud_setup_busy = False
+                close()
+                self.cloud_preferences = self.service.cloud_settings()
+                self._refresh_cloud_controls()
+                self.library_media_revision += 1
+                self.library_pending = None
+                if self.current_tab == "Bibliothek":
+                    self._refresh_library(force=True)
+                self.status.set("Privater Cloud-Zugang gespeichert.")
+
+            def failed(message):
+                self.cloud_setup_busy = False
+                hint.set(message)
+                self._queue_control(save_button, state="normal")
+                self._queue_control(cancel, state="normal")
+                self._refresh_cloud_controls()
+
+            self._task(lambda: self.service.save_cloud_settings(values, password, app_key), succeeded, failed)
+
+        save_button = ttk.Button(footer, text="Prüfen und speichern", style="Accent.TButton", command=save)
+        save_button.pack(side="right")
+        cancel = ttk.Button(footer, text="Abbrechen", command=close)
+        cancel.pack(side="right", padx=(0, 6))
+        anchor = self.root.winfo_pointerxy()
+        areas = work_areas(self.root)
+        area = next((area for area in areas if area[0] <= anchor[0] < area[2]
+                     and area[1] <= anchor[1] < area[3]), areas[0])
+        px = self.root._manga_theme.px
+        width = max(1, min(px(480), area[2] - area[0] - 20))
+        height = max(1, min(px(600), area[3] - area[1] - 44))
+        left, top = dialog_origin(anchor, (width, height), areas)
+        dialog.geometry(f"{width}x{height}+{left}+{top}")
+        dialog.minsize(min(360, width), min(300, height))
+        dialog.grab_set()
+        fields["supabase_url"].focus_set()
 
     def _settings_edited(self, *_):
         self.save_hint.set("Änderungen noch nicht gespeichert.")
