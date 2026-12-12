@@ -158,3 +158,45 @@ class ForceEdgeTests(TestCase):
         self.assertIsNone(page.render.replace_at_edge(source, gray, region, reading, "TEUFEL!",
                                                        ASSETS / "fonts"))
         np.testing.assert_array_equal(source, np.array(image))
+
+    def test_force_accepts_larger_overlap_when_it_is_shallow_and_word_local(self):
+        pixels = np.full((80, 120, 3), 255, np.uint8)
+        mask = np.full((80, 120), 255, np.uint8)
+        mask[:, :23] = 0
+        # The boundary crosses these verified glyphs. A continuous adjacent
+        # ink stroke is outside it, but only its immediate overlap is erased.
+        pixels[12:72, 21] = 0
+        pixels[31:43, 19:29] = 0
+        pixels[31:43, 33:35] = 0
+        self.image = Image.fromarray(pixels)
+        self.region = ocr.Region((0, 0, 120, 80), mask)
+        reading = {**self.proposal["reading"], "words": [(18, 30, 18, 14)]}
+        strict, rows = self.typeset(reading=reading)
+        self.assertEqual(rows[0]["status"], "tinte_am_rand")
+        self.assertEqual(strict.tobytes(), self.image.tobytes())
+        result, rows = self.typeset(force=True, reading=reading)
+        self.assertEqual(rows[0]["cleanup"], "rand_erzwungen")
+        self.assertEqual(result.getpixel((21, 36)), (255, 255, 255))
+        self.assertEqual(result.getpixel((21, 15)), (0, 0, 0))
+        self.assertEqual(result.getpixel((21, 70)), (0, 0, 0))
+
+    def test_force_recovers_small_overhang_in_existing_detector_checkpoint(self):
+        image = np.full((90, 150, 3), 255, np.uint8)
+        image[:, 75:] = (232, 223, 204)
+        image[32:44, 99:105] = 15
+        image[32:44, 109:111] = 15
+        image[8:78, 118] = 8
+        self.image = Image.fromarray(image)
+        # Allow drawing only in a right-edge extension of the original
+        # detector rectangle derived from the cached word positions.
+        reading = {**self.proposal["reading"], "words": [(80, 30, 18, 14)]}
+        box = (15, 0, 90, 80)
+        with patch.object(page.render, "replace", return_value=("tinte_am_rand", None, None)):
+            output, rows = self.typeset(force=True, detector="koharu", box=box, reading=reading)
+            self.assertEqual(rows[0]["cleanup"], "rand_erzwungen")
+            self.assertGreater(min(output.getpixel((110, 40))), 190)
+            self.assertEqual(output.getpixel((118, 40)), (8, 8, 8))
+            too_large = {**reading, "words": [(80, 30, 38, 14)]}
+            unchanged, rows = self.typeset(force=True, detector="koharu", box=box, reading=too_large)
+            self.assertEqual(rows[0]["status"], "tinte_am_rand")
+            self.assertEqual(unchanged.tobytes(), self.image.tobytes())

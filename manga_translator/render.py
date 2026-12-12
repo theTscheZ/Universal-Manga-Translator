@@ -654,14 +654,34 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     # Include antialiasing and just the adjacent dark ink, never propagate
     # through a connected component that could include an entire drawing.
     erase = dilate(raw & footprint, 1) & footprint
-    if np.count_nonzero(erase & ~inside) > max(32, .35 * np.count_nonzero(erase)):
-        return None
+    exterior = erase & ~inside
+    exterior_count = np.count_nonzero(exterior)
+    if exterior_count > max(32, .35 * np.count_nonzero(erase)):
+        # When a thin contour runs directly through several verified letters,
+        # the fraction outside can be misleading. Accept more only within a
+        # shallow strip next to this contour; every pixel must still be in the
+        # padded word stencil, never a flood-fill through attached artwork.
+        edge_width = max(3, min(9, round(size * .55)))
+        close_to_word = dilate(core, 1)
+        if (reading.vertical or region.detected_text or inside.mean() < .20
+                or exterior_count > .52 * np.count_nonzero(erase)
+                or exterior_count > .40 * np.count_nonzero(core)
+                or np.any(exterior & ~dilate(inside, edge_width))
+                or np.count_nonzero(exterior & ~close_to_word) > max(4, .15 * exterior_count)):
+            return None
     pale = inside & ~footprint & (grayscale >= max(195, threshold + 15))
     if np.count_nonzero(pale) < 18:
         return None
     lo, hi = np.quantile(source[pale], [.1, .9], axis=0)
-    if np.max(hi - lo) > 24:
-        return None
+    textured = np.max(hi - lo) > 24
+    if textured:
+        # Use the surrounding light paper rather than a flat patch, but only
+        # on small lettering where the nearby background still gives enough
+        # support. A detector covering mostly illustration is not a mask.
+        surroundings = dilate(footprint, max(4, min(12, round(size * .58)))) & ~footprint & inside
+        if (reading.vertical or size > 35 or len(boxes) > 20 or np.mean(erase) > .27
+                or np.count_nonzero(pale & surroundings) < max(18, .38 * np.count_nonzero(surroundings))):
+            return None
     # New lettering stays entirely within the existing contour, never over
     # unrelated dark ink that is outside the localized erase footprint.
     safe = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
@@ -676,11 +696,19 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
                   for name in (style, bold))
     maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
     layout = _layout(words, safe, paths, maximum, min_size=9)
+    if layout is None and not reading.vertical:
+        anchor = float(np.median([(top+bottom)/2 for _,top,_,bottom in line_bounds(boxes)]))
+        if abs(anchor - height/2) >= 2:
+            layout = _layout(words, safe, paths, maximum, min_size=9, anchor_y=anchor)
     if layout is None:
         return None
     if not dry_run:
         cleaned = source.copy()
-        cleaned[erase] = np.median(source[pale], axis=0)
+        if textured:
+            reconstructed = cv2.inpaint(source.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_TELEA)
+            cleaned[erase] = reconstructed[erase]
+        else:
+            cleaned[erase] = np.median(source[pale], axis=0)
         rendered = Image.fromarray(cleaned)
         color = tuple(int(channel) for channel in np.median(source[exact], axis=0))
         _draw_lines(ImageDraw.Draw(rendered), layout, color)

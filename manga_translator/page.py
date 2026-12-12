@@ -558,6 +558,23 @@ def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, th
         reading = ocr.Reading(reading.language, reading.text, reading.confidence,
                               [(a+x-left, b+y-top, c, d) for a,b,c,d in reading.words],
                               reading.vertical, reading.word_texts)
+    if region.detected_text and reading.words:
+        # A proposal box can end in the middle of a positioned word. Recover
+        # only the small overshoot from the original page instead of clipping
+        # it off the glyph stencil or expanding a whole area of art.
+        x, y, w, h = region.box
+        left = min(0, min(a for a, _, _, _ in reading.words))
+        top = min(0, min(b for _, b, _, _ in reading.words))
+        right = max(w, max(a+c for a, _, c, _ in reading.words))
+        bottom = max(h, max(b+d for _, b, _, d in reading.words))
+        overshoot = max(-left, -top, right-w, bottom-h)
+        size = float(np.median([d for _, _, _, d in reading.words]))
+        if (0 < overshoot <= max(3, min(24, round(size * .55))) and x+left >= 0 and y+top >= 0
+                and x+right <= pixels.shape[1] and y+bottom <= pixels.shape[0]):
+            region = detector.rectangle((x+left, y+top, right-left, bottom-top))
+            reading = ocr.Reading(reading.language, reading.text, reading.confidence,
+                                  [(a-left, b-top, c, d) for a,b,c,d in reading.words],
+                                  reading.vertical, reading.word_texts)
     return render.replace_at_edge(pixels, gray, region, reading, text, fonts, threshold,
                                   custom_fonts=custom_fonts, dry_run=dry_run)
 
