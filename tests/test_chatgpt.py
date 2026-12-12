@@ -62,11 +62,13 @@ for line in sys.stdin:
         if 'pages' in payload:
             assert mode == 'batch'
             assert [page['page'] for page in payload['pages']] == [1, 2, 3]
-            assert 'page' in params['outputSchema']['properties']['bubbles']['items']['required']
+            shape = params['outputSchema']['properties']['bubbles']
+            ids = [row['response_id'] for p in payload['pages'] for row in p['bubble_layout']]
+            assert shape['type'] == 'object' and shape['required'] == ids and shape['additionalProperties'] is False
             german = {1: 'Wir warten noch.', 2: 'Wir hoffen noch.', 3: 'Wir bleiben hier.'}
-            output = {'bubbles': [{'page': page['page'], 'index': entry['index'], 'source': '',
-                                   'continues_previous': False, 'uncertain': False, 'german': german[page['page']]}
-                                  for page in reversed(payload['pages']) for entry in reversed(page['bubble_layout'])]}
+            output = {'bubbles': {entry['response_id']: {'source': '', 'continues_previous': False,
+                                  'uncertain': False, 'german': german[page['page']]}
+                                  for page in reversed(payload['pages']) for entry in reversed(page['bubble_layout'])}}
         elif payload.get('stage') == 'transcript':
             assert mode != 'batch'
             entries = payload['bubble_layout']

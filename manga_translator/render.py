@@ -347,7 +347,7 @@ def _stepped_layout(words, safe, boxes, paths, maximum, minimum):
     return None
 
 
-def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1):
+def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, anchor_y=None):
     height, width = safe_region.shape
     if not words or len(words) > 160:
         return None
@@ -408,7 +408,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1):
                 return options
 
             for lines in range(min_lines, max_lines + 1):
-                start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
+                span = (lines - 1) * stride + ascent + descent
+                start = (height - span) // 2 + ascent
+                if anchor_y is not None:
+                    # Shift the entire block, not just individual lines, and
+                    # keep ordinary line spacing and font metrics intact.
+                    start = int(np.clip(round(anchor_y - span / 2), 0, max(0, height - span))) + ascent
                 target = target_width / lines
 
                 @lru_cache(maxsize=None)
@@ -739,7 +744,7 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     minimum = min(maximum, max(11, round(original_size * .85)))
     boxes = None if region.detected_text else _stepped_caption(region.mask)
 
-    def fit(mask, floor=None):
+    def fit(mask, floor=None, *, anchor_y=None):
         if boxes:
             # The two individual boxes are narrower than the joined mask.
             # Let the text give up a little size instead of orphaning a word.
@@ -749,9 +754,10 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         font_floor = minimum if floor is None else min(minimum, floor)
         if tall_shout and len(words) >= 2:
             moderate = min(3, len(words))
-            if result := _layout(words, mask, paths, maximum, min_size=font_floor, min_lines=moderate):
+            if result := _layout(words, mask, paths, maximum, min_size=font_floor, min_lines=moderate,
+                                 anchor_y=anchor_y):
                 return result
-        return _layout(words, mask, paths, maximum, min_size=font_floor)
+        return _layout(words, mask, paths, maximum, min_size=font_floor, anchor_y=anchor_y)
 
     margin = cv2.erode(region.mask, np.ones((13, 13), np.uint8),
                        borderType=cv2.BORDER_CONSTANT, borderValue=0) if boxes and padding > 6 else safe
@@ -768,6 +774,20 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
             layout = fit(narrow)
         if layout is None:
             layout = fit(narrow, floor=9)
+        if (layout is None and allow_rim_clip and not region.detected_text and not reading.vertical and not boxes):
+            # A balloon's tail or asymmetric border can displace the bounding
+            # box center from its actual lettering area. Use the confirmed
+            # source rows as alternative anchors, without borrowing outside the
+            # same inset contour or lowering the existing readability floor.
+            rows = line_bounds(reading.words)
+            if rows:
+                line_centers = [(top + bottom) / 2 for _, top, _, bottom in rows]
+                center = float(np.median(line_centers))
+                midpoint = height / 2
+                for anchor in (center, (midpoint + center) / 2, center - original_size / 2,
+                               center + original_size / 2):
+                    if abs(anchor - midpoint) >= 2 and (layout := fit(narrow, floor=9, anchor_y=anchor)):
+                        break
         tighter = layout is not None
     if layout is None:
         return "text_passt_nicht", style, None

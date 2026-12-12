@@ -77,12 +77,29 @@ class GlobalQueuePauseTests(TestCase):
         except tk.TclError as error:
             self.skipTest(str(error))
         self.addCleanup(root.destroy)
-        with Queue(self.db) as queue:
-            queue.move(self.active, "running", ("queued",))
+        self.addCleanup(lambda: [root.tk.call("after", "cancel", cb)
+                                 for cb in root.tk.call("after", "info")])
         app = Desktop(root, self.service)
         app.show("Warteschlange")
         root.update()
         app.queue_tree.selection_set(str(self.manual))
+        self.assertEqual(app.queue_global.cget("text"), "Warteschlange starten")
+        with patch.object(self.service, "start_queue", return_value=True) as start:
+            app.queue_global.invoke()
+            start.assert_called_once_with()  # Selection must not affect global scope.
+        app.queue_tree.selection_remove(str(self.manual))
+        app._queue_detail()
+        self.assertEqual(app.queue_primary.cget("text"), "Auftrag auswählen")
+        with Queue(self.db) as queue:
+            queue.move(self.active, "running", ("queued",))
+        # A stale Start click must refresh to Pause, not silently pause.
+        app.queue_global.invoke()
+        self.assertFalse(self.service.queue_paused())
+        self.assertEqual(app.queue_global.cget("text"), "Warteschlange pausieren")
+        self.assertEqual(app.queue_tree.item(str(self.active), "tags"), ("running",))
+        self.assertTrue(app.queue_tree.set(str(self.active), "status").startswith("● "))
+        app.queue_tree.selection_set(str(self.manual))
+        app._queue_detail()
         self.assertTrue(app.queue_global.winfo_ismapped())
         self.assertEqual(app.queue_global.cget("text"), "Warteschlange pausieren")
         with patch.object(self.service, "start_queue", return_value=True) as start:
@@ -93,7 +110,8 @@ class GlobalQueuePauseTests(TestCase):
             self.assertTrue(self.service.queue_paused())
             app.queue_global.invoke()
             start.assert_called_once_with()
-        self.assertEqual(app.queue_global.cget("text"), "Warteschlange pausieren")
+        # Resuming re-queues the saved job; our fake worker hasn't claimed it yet.
+        self.assertEqual(app.queue_global.cget("text"), "Warteschlange starten")
         self.assertFalse(self.service.queue_paused())
         with Queue(self.db) as queue:
             self.assertEqual(queue.next()["id"], self.active)

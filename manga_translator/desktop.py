@@ -206,26 +206,31 @@ def _queue_next(job):
     return STAGE_LABELS.get(job["next_stage"], "Verarbeiten")
 
 
-def _queue_primary_action(selected, available):
+def _queue_global_action(paused, jobs):
+    if paused:
+        return "Warteschlange fortsetzen", "resume"
+    if any(job["status"] == "running" for job in jobs):
+        return "Warteschlange pausieren", "pause"
+    return "Warteschlange starten", "start" if any(job["status"] == "queued" for job in jobs) else None
+
+
+def _queue_primary_action(selected):
     waiting = [job for job in selected if job["status"] == "waiting"]
     if waiting:
         stages = {_queue_next(job) for job in waiting}
         step = next(iter(stages)) if len(stages) == 1 else "Nächste Schritte"
         return f"Weiter: {step}", "next"
-    scope = selected or available
-    if any(job["status"] == "queued" for job in scope):
-        label = ("Warteschlange starten" if not selected else
-                 "Auftrag starten" if len(selected) == 1 else "Eingereihte starten")
-        return label, "start"
-    if any(job["status"] in QUEUE_RESUMABLE for job in scope):
-        label = ("Letzten Auftrag fortsetzen" if not selected else "Erneut versuchen"
-                 if all(job["status"] == "failed" for job in selected) else "Fortsetzen")
-        return label, "resume"
-    if any(job["status"] == "running" for job in scope):
-        return ("Pausieren" if selected else "Alle pausieren"), "pause"
+    if len(selected) == 1 and selected[0]["status"] == "queued":
+        return "Auftrag starten", "start"
+    resumable = [job for job in selected if job["status"] in QUEUE_RESUMABLE]
+    if resumable:
+        return ("Erneut versuchen" if all(job["status"] == "failed" for job in resumable)
+                else "Fortsetzen"), "resume"
+    if any(job["status"] == "running" for job in selected):
+        return "Pausieren", "pause"
     if len(selected) == 1:
         return STATUSES[selected[0]["status"]], None
-    return "Auftrag auswählen", None
+    return ("Auswahl" if selected else "Auftrag auswählen"), None
 
 
 class Desktop:
@@ -1232,8 +1237,8 @@ class Desktop:
         self._queue_wide = None
 
         SelectableLabel(self.queue_list, text="Warteschlange", style="Title.TLabel").pack(anchor="w")
-        self.queue_global = ttk.Button(self.queue_list, text="Warteschlange pausieren", width=28,
-                                       command=self._toggle_queue_pause)
+        self.queue_global = ttk.Button(self.queue_list, text="Warteschlange starten", style="Accent.TButton",
+                                       command=self._activate_queue_global)
         self.queue_global.pack(anchor="w", pady=(8, 0))
         toolbar = ttk.Frame(self.queue_list)
         toolbar.pack(fill="x", pady=(12, 14))
@@ -1255,6 +1260,7 @@ class Desktop:
         )
         self.queue_table, self.queue_tree = _tree(self.queue_list, columns, select="extended", action_menu=True)
         self.queue_tree.configure(show="tree headings", height=5, style="Queue.Treeview")
+        self.queue_tree.tag_configure("running", background="#213b32", foreground=GREEN)
         self.queue_tree.heading("#0", text="Bild", anchor="w")
         self.queue_tree.column("#0", width=px(91), minwidth=px(70), stretch=False)
         self.queue_tree.column_widths.image_column = (self._queue_art_default.width() + px(15), "#0")
@@ -1283,7 +1289,7 @@ class Desktop:
 
         batch = ttk.Frame(self.queue_list)
         batch.pack(fill="x", pady=(8, 0))
-        self.queue_primary = ttk.Button(batch, style="Accent.TButton", command=self._activate_queue_primary)
+        self.queue_primary = ttk.Button(batch, command=self._activate_queue_primary)
         self.queue_primary.pack(side="left", fill="x", expand=True)
         self.queue_details = ttk.Button(batch, text="Weitere Aktionen  ▾", command=self._open_queue_actions)
         self.queue_details.pack(side="left", padx=(8, 0))
@@ -1402,7 +1408,7 @@ class Desktop:
             target.add_command(label=label, command=guarded(action), accelerator=accelerator,
                                state="normal" if enabled else "disabled")
 
-        label, action = _queue_primary_action(selected, available)
+        label, action = _queue_primary_action(selected)
         actionable = action in {"next", "start"}
         add(label if actionable else "Weiter: Nächster Schritt", self._activate_queue_primary, actionable and selected)
         add("Seiten nebeneinander prüfen", self._open_compare, one)
@@ -1428,11 +1434,7 @@ class Desktop:
         menu.add_separator()
         if selected:
             add("Pausieren", lambda: self._change("pause"), statuses & QUEUE_PAUSABLE)
-        else:
-            label = "Warteschlange fortsetzen" if self.queue_globally_paused else "Warteschlange pausieren"
-            add(label, self._toggle_queue_pause)
-        add("Fortsetzen" if selected else "Letzten Auftrag fortsetzen",
-            lambda: self._change("resume"), statuses & QUEUE_RESUMABLE)
+            add("Fortsetzen", lambda: self._change("resume"), statuses & QUEUE_RESUMABLE)
         add("Auswahl abbrechen" if selected else "Alle offenen Aufträge abbrechen …",
             lambda: self._change("cancel"), statuses & QUEUE_VISIBLE)
         add("Aus Warteschlange entfernen", self._remove_selected_queue_jobs, selected, accelerator="Entf")
@@ -1533,9 +1535,29 @@ class Desktop:
     def _visible_queue_jobs(self):
         return [job for job in self.jobs.values() if not job["archived"] and job["status"] in QUEUE_VISIBLE]
 
-    def _toggle_queue_pause(self):
+    def _activate_queue_global(self):
         try:
-            paused = not self.service.queue_paused()
+            paused = self.service.queue_paused()
+            jobs = self.service.jobs()
+            label, action = _queue_global_action(paused, [job for job in jobs if not job["archived"]])
+            if label != str(self.queue_global.cget("text")):
+                # The worker may advance just before the click; don't perform
+                # a different operation than the button advertised.
+                self.queue_globally_paused = paused
+                self.jobs = {job["id"]: job for job in jobs}
+                self._refresh_queue_rows()
+                self._queue_detail()
+                return
+            if action is None:
+                return
+            if action in {"start", "resume"} and self.model_removal_busy:
+                self.status.set("Warte, bis das Modell entfernt ist.")
+                return
+            if action == "start":
+                started = self.service.start_queue()
+                self.status.set("Warteschlange gestartet." if started else "Die Warteschlange wird bereits verarbeitet.")
+                return
+            paused = action == "pause"
             self.service.set_queue_paused(paused)
             self.queue_globally_paused = paused
             self.jobs = {job["id"]: job for job in self.service.jobs()}
@@ -1553,7 +1575,7 @@ class Desktop:
 
     def _activate_queue_primary(self):
         selected = self._selected_queue_jobs()
-        _, action = _queue_primary_action(selected, self._visible_queue_jobs())
+        _, action = _queue_primary_action(selected)
         if action == "next":
             waiting = tuple(job["id"] for job in selected if job["status"] == "waiting")
             if len(waiting) == len(selected):
@@ -1562,8 +1584,6 @@ class Desktop:
                 self._run_selected_stage("next", identifiers=waiting)
         elif action == "start":
             self._start_queue()
-        elif action == "pause" and not selected:
-            self._toggle_queue_pause()
         elif action in {"pause", "resume"}:
             self._change(action)
 
@@ -1821,10 +1841,10 @@ class Desktop:
     def _queue_detail(self):
         if self._queue_gesture.dragging:
             return
-        label, action = _queue_primary_action(self._selected_queue_jobs(), self._visible_queue_jobs())
+        label, action = _queue_primary_action(self._selected_queue_jobs())
         paused = self.queue_globally_paused
-        self._queue_control(self.queue_global,
-                            text="Warteschlange fortsetzen" if paused else "Warteschlange pausieren")
+        queue_label, queue_action = _queue_global_action(paused, self._visible_queue_jobs())
+        self._queue_control(self.queue_global, text=queue_label, state="normal" if queue_action else "disabled")
         self._queue_control(self.queue_primary, text=label,
                             state="normal" if action and not (paused and action == "start") else "disabled")
         active_job = self.jobs.get(self._queue_preview)
@@ -2007,10 +2027,17 @@ class Desktop:
             if not accepted and not (is_test and identifier in keep_visible and mode == "Alle Aufträge"):
                 if identifier != self._queue_follow_replay:
                     continue
-            entry = (identifier, _queue_row(job))
+            row = _queue_row(job)
+            if status == "running":
+                row = (*row[:3], "● " + row[3], row[4])
+            entry = (identifier, row)
             (finished if status in FINISHED else active).append(entry)
         rows = active + finished
         _set_rows(self.queue_tree, rows)
+        for identifier, _ in rows:
+            tags = ("running",) if self.jobs[int(identifier)]["status"] == "running" else ()
+            if tuple(self.queue_tree.item(identifier, "tags")) != tags:
+                self.queue_tree.item(identifier, tags=tags)
         # Until the user clicks a header, keep active rows above finished rows.
         self._queue_order.apply(rows, self.jobs)
         self.queue_list_empty.set("" if rows else "Keine Aufträge in dieser Ansicht.")

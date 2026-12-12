@@ -31,10 +31,11 @@ class Engine(ContextualTranslator):
             return {"index": index, "source": "", "uncertain": False, "continues_previous": False,
                     "german": german}
         if "pages" in payload:
-            result = [dict(row(bubble["index"], f"Seite {page['page']} Blase {bubble['index']}"), page=page["page"])
-                      for page in reversed(payload["pages"]) for bubble in reversed(page["bubble_layout"])]
+            result = {bubble["response_id"]: {k: v for k, v in
+                      row(bubble["index"], f"Seite {page['page']} Blase {bubble['index']}").items() if k != "index"}
+                      for page in reversed(payload["pages"]) for bubble in reversed(page["bubble_layout"])}
             if self.bad_ids:
-                result[-1] = dict(result[0])
+                result["fremder_schluessel"] = result.pop(next(iter(result)))
             return result
         return [row(i, f"Seite {payload['current_page']} Blase {i}") for i in payload["translate_indices"]]
 
@@ -102,7 +103,7 @@ class BatchTests(TestCase):
         for n, draft in self.queue.drafts(self.job).items():
             self.assertEqual(draft["translations"], [f"Seite {n} Blase 1", f"Seite {n} Blase 2"])
 
-    def test_duplicate_ids_fall_back_to_individual_original_pages(self):
+    def test_wrong_ids_fall_back_to_individual_original_pages(self):
         engine = Engine(bad_ids=True)
         with redirect_stderr(StringIO()) as log:
             self.translate(engine, {2, 3, 4})
@@ -117,15 +118,16 @@ class BatchTests(TestCase):
         for case in ("missing", "foreign", "bool", "blank"):
             with self.subTest(case=case):
                 engine = Engine()
-                answer = engine._chat(None, None, context, None)
+                row = {"source": "", "german": "Übersetzt.", "uncertain": False, "continues_previous": False}
+                answer = {"p2_b1": dict(row), "p3_b1": dict(row)}
                 if case == "missing":
-                    answer.pop()
+                    answer.pop("p3_b1")
                 elif case == "foreign":
-                    answer[0]["page"] = 4
+                    answer["p4_b1"] = answer.pop("p3_b1")
                 elif case == "bool":
-                    answer[0]["index"] = True
+                    answer["p2_b1"]["uncertain"] = 1
                 else:
-                    answer[0]["german"] = "  "
+                    answer["p2_b1"]["german"] = "  "
                 with patch.object(engine, "_chat", return_value=answer), self.assertRaises(InvalidPageBatch):
                     engine.review_pages("en", context)
 

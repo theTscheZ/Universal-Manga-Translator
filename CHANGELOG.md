@@ -1,5 +1,9 @@
 # Changelog
 
+## Gebündelte Übersetzung
+
+- Jede Blase hat einen festen Antwortschlüssel, damit vertauschte oder fehlende Seiten-/Blasen-IDs weniger Einzelanfragen auslösen. Ungültige Antworten werden weiterhin nicht eingesetzt.
+
 ## Codex-Zeitüberschreitungen
 
 - Die Warteschlange pausiert mit genauerer Meldung, statt weitere Kapitel mit demselben Problem abzuarbeiten. Fortsetzen verwendet gespeicherte OCR und Übersetzungen.

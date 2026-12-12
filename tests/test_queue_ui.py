@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from manga_translator.desktop import Desktop, _queue_primary_action, _queue_scope
+from manga_translator.desktop import Desktop, _queue_global_action, _queue_primary_action, _queue_scope
 from manga_translator.jobs import Queue, job_settings
 from manga_translator.queue_panel import active_ocr_backend, queue_stage_states
 
@@ -28,13 +28,17 @@ class QueuePresentationTests(TestCase):
             "completed": ("Fertig", None),
         }.items():
             with self.subTest(status=status):
-                self.assertEqual(_queue_primary_action([job(1, status)], []), expected)
-        self.assertEqual(_queue_primary_action([], [job(1, "paused")]),
-                         ("Letzten Auftrag fortsetzen", "resume"))
-        self.assertEqual(_queue_primary_action([], [job(1, "waiting")]),
-                         ("Auftrag auswählen", None))
-        self.assertEqual(_queue_primary_action([job(1, "waiting", "render"), job(2, "waiting", "ocr")], []),
+                self.assertEqual(_queue_primary_action([job(1, status)]), expected)
+        self.assertEqual(_queue_primary_action([]), ("Auftrag auswählen", None))
+        self.assertEqual(_queue_primary_action([job(1, "waiting", "render"), job(2, "waiting", "ocr")]),
                          ("Weiter: Nächste Schritte", "next"))
+
+    def test_global_button_prioritizes_persistent_dispatch_gate(self):
+        running = [job(1, "running"), job(2, "queued")]
+        self.assertEqual(_queue_global_action(False, []), ("Warteschlange starten", None))
+        self.assertEqual(_queue_global_action(False, [job(2, "queued")]), ("Warteschlange starten", "start"))
+        self.assertEqual(_queue_global_action(False, running), ("Warteschlange pausieren", "pause"))
+        self.assertEqual(_queue_global_action(True, running), ("Warteschlange fortsetzen", "resume"))
 
     def test_test_copy_scope_uses_original_page_numbers_and_ranges(self):
         self.assertEqual(_queue_scope(job(1, "waiting", scope=[12])), "Testkopie · Seite 12")
@@ -50,6 +54,7 @@ class QueuePresentationTests(TestCase):
         app.jobs = {value["id"]: value for value in jobs}
         app.queue_tree = Mock()
         app.queue_tree.selection.return_value = selection
+        app.queue_tree.item.return_value = ()
         app._queue_selection_seen = selection
         app._queue_selection_revision = 0
         app._queue_follow_replay = None
