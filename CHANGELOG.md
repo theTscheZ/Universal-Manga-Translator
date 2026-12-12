@@ -1,5 +1,11 @@
 # Changelog
 
+## Android Reader 0.1.0
+
+- Eigenständige Android-App mit One-Piece-Reader-Layout, Serienübersicht und Mehrfachauswahl.
+- Privater Online-Katalog, geprüfte PDF-Downloads, Vollbild-PDF-Reader und lokaler Lesestand.
+- Eigener Paketname und eigener Release-Signierschlüssel; keine Änderung an der One-Piece-App.
+
 - Fertige PDFs in der Bibliothek einzeln oder gesammelt online hochladen. Optional neue Exporte automatisch übertragen. Der Verbindungsstatus ist getrennt von der lokalen PDF; Windows schützt gespeicherte Anmeldedaten.
 - Neue PDF-Exporte behalten direkt die kleinere, verlustfrei optimierte Fassung.
 

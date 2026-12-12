@@ -1,5 +1,10 @@
 # Bekannte Einschränkungen
 
+## Android Reader 0.1.0
+
+- Der Lesestand bleibt auf dem Gerät. Kein Hintergrund-Download und keine Android-Übersetzung.
+- Neue Kapitel erscheinen nach manuellem Aktualisieren. Der B2-Nur-Lese-Zugang wird einmal pro Android-Gerät eingerichtet.
+
 - Gemma 3 bewertet Sprachplausibilität, nicht die Übereinstimmung mit dem Bild. Kurze Fragmente können falsch eingestuft werden; falsch gelesene, aber plausible Wörter können durchkommen. Ohne lokales Modell werden diese OCR-Kandidaten nicht übersetzt.
 - Baberu liest Englisch, Japanisch und Chinesisch, derzeit kein Koreanisch. Bei Text ohne ausreichend sichere Koordinaten bleibt das Original im Bild stehen, auch wenn die Vorschau den Text grün markiert.
 - Bergamot übersetzt satzweise. Bei Japanisch, Koreanisch und Chinesisch kostet das englische Zwischenmodell Nuancen. Aus „Warten wir hier bis zum Morgen“ wurde im japanischen Beispiel „Ich werde hier bis zum Morgen warten“. Der optionale Ollama-Modus verwendet Kapitelkontext. Die CLI unterstützt ein Glossar.

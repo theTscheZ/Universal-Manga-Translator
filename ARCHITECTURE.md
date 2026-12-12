@@ -1,5 +1,9 @@
 # Architektur
 
+## Android-Reader
+
+Der Android-Reader lädt private Katalogzeilen per Supabase-Login und PDFs per separat eingegebenem B2-Nur-Lese-Schlüssel. Android Keystore schützt die verschlüsselten Zugangsdaten. Downloads werden nach Größe und SHA-256 geprüft und anschließend atomar in den privaten Offline-Speicher verschoben. Die lokale Bibliothek und die Leseposition benötigen danach kein Netzwerk.
+
 Die OCR-Vorschau liest eine einzelne Seite über den gemeinsamen Import und die reguläre Regionensuche. Der Diagnosemodus erhält auch verworfene Kandidaten, ohne die Kapitelwarteschlange, Übersetzer oder Renderer aufzurufen. Tkinter zeichnet die Markierungen separat auf der Vorschau. Koharu ist ein optionaler ONNX-Zusatzdetektor für Vorschau und neue Kapitelaufträge. Die Auswahl wird beim Einreihen gespeichert; alte Aufträge behalten ihren Detektor. Koharu nutzt die lokale CPU und ersetzt weder OCR noch die sicheren Renderregeln.
 
 Die CLI übergibt dekodierte Seiten an Texterkennung und Satz. Eine Seite bleibt ein RGB-Bild in Originalauflösung. Jede erkannte Region hat ein Rechteck und eine lokale Maske. Baberu liefert den Text, Tesseract nur Positionsrechtecke. Lesung und sichere Platzierung werden getrennt bewertet. Mehrzeilige horizontale englische Blasen können mit einer an der sichtbaren Tinte beschnittenen Variante und schließlich in zwei Zeilengruppen erneut gelesen werden. Die Zweitlesung verändert die Satzmaske nicht. Abweichende Texte benötigen Übereinstimmung zweier Ausschnitte. Die Reihenfolge verwendet die vertikale Position und bei überlappenden Zeilen die eingestellte Leserichtung.

@@ -1,5 +1,9 @@
 # Recherche und CPU-Benchmark
 
+## Android-Reader-Referenz
+
+Die eigene Android-App in [OnePieceTube_to_PDF](https://github.com/theTscheZ/OnePieceTube_to_PDF/tree/e2b3b86) liefert Compose-Kapitelkarten, Ziehauswahl und die `PdfRenderer`-Ansicht. Der Reader übernimmt diese UI und ersetzt das One-Piece-spezifische Abrufsystem durch den privaten Manga-Katalog.
+
 ## Sprachplausibilität nach Baberu
 
 - [Ollama-Bibliothek: Gemma 3 1B](https://ollama.com/library/gemma3:1b), ungefähr 806 MB, Gemma-Nutzungsbedingungen. Nur auf Nutzeranfrage geladen, Gewichte bleiben außerhalb des Projekts.

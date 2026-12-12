@@ -13,3 +13,12 @@ demo-output/
 .env.*
 supabase/.temp/
 supabase/.branches/
+
+# Android build output and local signing
+/android/.gradle/
+/android/.kotlin/
+/android/**/build/
+/android/local.properties
+*.p12
+*.keystore
+*.jks
