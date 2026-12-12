@@ -45,6 +45,7 @@ class QueuePresentationTests(TestCase):
     @staticmethod
     def app(jobs, selection=()):
         app = object.__new__(Desktop)
+        app.queue_globally_paused = False
         app.current_tab = "Warteschlange"
         app.jobs = {value["id"]: value for value in jobs}
         app.queue_tree = Mock()
@@ -113,7 +114,7 @@ class QueueMenuTests(TestCase):
     def test_periodic_detail_update_does_not_rebuild_a_posted_menu(self):
         app = QueuePresentationTests.app([job(1, "waiting", scope=[8])], ("1",))
         del app._queue_detail
-        for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_details", "bar",
+        for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_global", "queue_details", "bar",
                     "queue_gpu", "queue_gpu_label", "queue_progress", "queue_progress_label", "queue_count",
                     "queue_rail", "queue_compare",
                     "queue_pages_entry", "queue_replay_button", "queue_replay_choice", "queue_pages"):

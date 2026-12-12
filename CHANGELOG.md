@@ -1,5 +1,9 @@
 # Changelog
 
+## Warteschlange
+
+- Ein eigener Schalter pausiert und startet die gesamte Warteschlange unabhängig von der Auswahl. Beim Fortsetzen bleiben manuell pausierte Aufträge pausiert.
+
 ## Cloud-Upload
 
 - Fertige PDFs können an Backblazes offizielle Upload-Pods unter `backblaze.com` gesendet werden; HTTPS, Uploadpfad und Bucket bleiben geprüft.

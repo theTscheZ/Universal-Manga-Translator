@@ -166,6 +166,7 @@ class QueueButtonTests(TestCase):
         view = object.__new__(Desktop)
         view.model_removal_busy = False
         view.queue_tree = MagicMock()
+        view.queue_globally_paused = False
         view.queue_tree.selection.return_value = selection
         view.service = MagicMock()
         view.root = MagicMock()

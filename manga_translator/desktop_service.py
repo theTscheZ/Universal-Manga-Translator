@@ -349,12 +349,22 @@ class DesktopService:
         with Queue(self.queue) as queue:
             return queue.change_selection(action, job)
 
+    def queue_paused(self):
+        with Queue(self.queue) as queue:
+            return queue.queue_paused()
+
+    def set_queue_paused(self, paused):
+        with Queue(self.queue) as queue:
+            queue.set_queue_paused(paused)
+
     def start_queue(self, job=None):
         if self.process is not None and self.process.poll() is None:
             return False
-        if job is not None:
-            with Queue(self.queue) as queue:
-                queue.next(job)
+        with Queue(self.queue) as queue:
+            if queue.queue_paused():
+                return False
+            if job is not None and queue.next(job) is None:
+                return False
         self.queue.parent.mkdir(parents=True, exist_ok=True)
         environment = {**os.environ, "PYTHONUTF8": "1"}
         arguments = [_python(), "-m", "manga_translator", "queue", "--queue-file", str(self.queue), "run"]

@@ -237,6 +237,7 @@ class Desktop:
         self.cloud_setup_busy = False
         self.events = queue.SimpleQueue()
         self.jobs = {}
+        self.queue_globally_paused = False
         self.manga = None
         self.titles = {}
         self.chapters = []
@@ -1231,6 +1232,9 @@ class Desktop:
         self._queue_wide = None
 
         SelectableLabel(self.queue_list, text="Warteschlange", style="Title.TLabel").pack(anchor="w")
+        self.queue_global = ttk.Button(self.queue_list, text="Warteschlange pausieren", width=28,
+                                       command=self._toggle_queue_pause)
+        self.queue_global.pack(anchor="w", pady=(8, 0))
         toolbar = ttk.Frame(self.queue_list)
         toolbar.pack(fill="x", pady=(12, 14))
         self.queue_filter = tk.StringVar(value="Alle Aufträge")
@@ -1422,8 +1426,13 @@ class Desktop:
         add("Kapitelnamen kopieren", self._copy_queue_titles, selected)
         menu.add_command(label="Protokoll öffnen", command=lambda: self._open(self.service.log))
         menu.add_separator()
-        add("Pausieren", lambda: self._change("pause"), statuses & QUEUE_PAUSABLE)
-        add("Fortsetzen", lambda: self._change("resume"), statuses & QUEUE_RESUMABLE)
+        if selected:
+            add("Pausieren", lambda: self._change("pause"), statuses & QUEUE_PAUSABLE)
+        else:
+            label = "Warteschlange fortsetzen" if self.queue_globally_paused else "Warteschlange pausieren"
+            add(label, self._toggle_queue_pause)
+        add("Fortsetzen" if selected else "Letzten Auftrag fortsetzen",
+            lambda: self._change("resume"), statuses & QUEUE_RESUMABLE)
         add("Auswahl abbrechen" if selected else "Alle offenen Aufträge abbrechen …",
             lambda: self._change("cancel"), statuses & QUEUE_VISIBLE)
         add("Aus Warteschlange entfernen", self._remove_selected_queue_jobs, selected, accelerator="Entf")
@@ -1524,6 +1533,24 @@ class Desktop:
     def _visible_queue_jobs(self):
         return [job for job in self.jobs.values() if not job["archived"] and job["status"] in QUEUE_VISIBLE]
 
+    def _toggle_queue_pause(self):
+        try:
+            paused = not self.service.queue_paused()
+            self.service.set_queue_paused(paused)
+            self.queue_globally_paused = paused
+            self.jobs = {job["id"]: job for job in self.service.jobs()}
+            self._refresh_queue_rows()
+            self._queue_detail()
+            if paused:
+                self.status.set("Warteschlange pausiert. Die laufende Seite oder Anfrage darf noch fertig werden.")
+            else:
+                pending = [job["id"] for job in self._visible_queue_jobs() if job["status"] in {"queued", "running"}]
+                if pending:
+                    self._start_staged(pending)
+                self.status.set("Warteschlange fortgesetzt.")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self._error(str(error))
+
     def _activate_queue_primary(self):
         selected = self._selected_queue_jobs()
         _, action = _queue_primary_action(selected, self._visible_queue_jobs())
@@ -1535,6 +1562,8 @@ class Desktop:
                 self._run_selected_stage("next", identifiers=waiting)
         elif action == "start":
             self._start_queue()
+        elif action == "pause" and not selected:
+            self._toggle_queue_pause()
         elif action in {"pause", "resume"}:
             self._change(action)
 
@@ -1568,11 +1597,15 @@ class Desktop:
             self._error(str(error))
 
     def _start_staged(self, identifiers):
+        if getattr(self, "queue_globally_paused", False):
+            return
         if not self.model_removal_busy and self.service.start_queue():
             return
 
         def retry():
             try:
+                if self.queue_globally_paused:
+                    return
                 if any(row["id"] in identifiers and row["status"] == "queued" for row in self.service.jobs()):
                     if self.model_removal_busy or not self.service.start_queue():
                         self.root.after(500, retry)
@@ -1789,7 +1822,11 @@ class Desktop:
         if self._queue_gesture.dragging:
             return
         label, action = _queue_primary_action(self._selected_queue_jobs(), self._visible_queue_jobs())
-        self._queue_control(self.queue_primary, text=label, state="normal" if action else "disabled")
+        paused = self.queue_globally_paused
+        self._queue_control(self.queue_global,
+                            text="Warteschlange fortsetzen" if paused else "Warteschlange pausieren")
+        self._queue_control(self.queue_primary, text=label,
+                            state="normal" if action and not (paused and action == "start") else "disabled")
         active_job = self.jobs.get(self._queue_preview)
         if active_job is None or active_job["archived"]:
             active_job = None
@@ -1844,6 +1881,9 @@ class Desktop:
             widget.configure(**changed)
 
     def _start_queue(self):
+        if self.queue_globally_paused:
+            self.status.set("Die Warteschlange ist pausiert. Wähle „Warteschlange fortsetzen“.")
+            return
         if self.model_removal_busy:
             self.status.set("Warte, bis das Modell entfernt ist.")
             return
@@ -1883,6 +1923,9 @@ class Desktop:
                 self.status.set("Kein passender Auftrag.")
                 return
             if action == "resume":
+                if self.queue_globally_paused:
+                    self.status.set("Aufträge eingereiht. Die Warteschlange bleibt pausiert.")
+                    return
                 # When a worker is winding down, it may consume the queued job itself.
                 # If it exits instead, restart this job only after it has actually exited.
                 if len(changed) == 1:
@@ -1928,6 +1971,8 @@ class Desktop:
     def _start_resumed(self, identifier):
         def start_if_queued():
             try:
+                if self.queue_globally_paused:
+                    return
                 job = next((row for row in self.service.jobs() if row["id"] == identifier), None)
                 if job and job["status"] == "queued":
                     if not self.model_removal_busy and self.service.start_queue(identifier):
@@ -2028,6 +2073,7 @@ class Desktop:
             self.root.after(1100, self._refresh)
             return
         try:
+            self.queue_globally_paused = self.service.queue_paused() is True
             self.jobs = {job["id"]: job for job in self.service.jobs()}
             if self.current_tab == "Entdecken" and self.manga:
                 self._show_chapters()

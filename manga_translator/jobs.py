@@ -85,6 +85,11 @@ class Queue:
                 fingerprint TEXT,
                 error TEXT
             );
+            CREATE TABLE IF NOT EXISTS queue_dispatch (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                paused INTEGER NOT NULL CHECK(paused IN (0, 1)),
+                resume_job INTEGER
+            );
             CREATE TABLE IF NOT EXISTS workflow (
                 job INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
                 stage TEXT NOT NULL,
@@ -355,24 +360,53 @@ class Queue:
             else:
                 self.db.execute("DELETE FROM activity_backend WHERE job=?", (job,))
 
+    def queue_paused(self):
+        row = self.db.execute("SELECT paused FROM queue_dispatch WHERE singleton=1").fetchone()
+        return row is not None and bool(row["paused"])
+
+    def set_queue_paused(self, paused):
+        """Stop dispatch at the current checkpoint without touching individually paused jobs."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if paused:
+                self.db.execute("""
+                    INSERT INTO queue_dispatch VALUES (1, 1, (
+                        SELECT jobs.id FROM jobs LEFT JOIN job_runs ON job_runs.job=jobs.id
+                        WHERE jobs.status='running' ORDER BY job_runs.started_ns DESC, jobs.id LIMIT 1))
+                    ON CONFLICT(singleton) DO UPDATE SET paused=1,
+                        resume_job=COALESCE(excluded.resume_job, queue_dispatch.resume_job)
+                """)
+                # The worker already checks for this status change before each
+                # checkpoint. Preserve cached pages, the plan, and run metadata.
+                self.db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
+            else:
+                self.db.execute("UPDATE queue_dispatch SET paused=0 WHERE singleton=1")
+
     def next(self, job=None):
+        if self.queue_paused():
+            return None
         if job is not None:
             item = self.get(job)
             if item["status"] not in {"queued", "running"}:
                 raise ValueError(f"Auftrag {job} ist {item['status']}.")
             return item
-        return self.db.execute(
-            "SELECT * FROM jobs WHERE status IN ('queued', 'running') ORDER BY id LIMIT 1"
-        ).fetchone()
+        return self.db.execute("""
+            SELECT * FROM jobs WHERE status IN ('queued', 'running')
+            ORDER BY CASE WHEN id=(SELECT resume_job FROM queue_dispatch WHERE singleton=1)
+                     THEN 0 ELSE 1 END, id LIMIT 1
+        """).fetchone()
 
     def move(self, job, status, allowed, error=None):
         placeholders = ",".join("?" for _ in allowed)
+        gate = (" AND NOT EXISTS (SELECT 1 FROM queue_dispatch WHERE paused=1)"
+                if status == "running" else "")
         with self.db:
             result = self.db.execute(
-                f"UPDATE jobs SET status=?, error=? WHERE id=? AND status IN ({placeholders})",
+                f"UPDATE jobs SET status=?, error=? WHERE id=? AND status IN ({placeholders}){gate}",
                 (status, error, job, *allowed),
             )
             if result.rowcount and status == "running":
+                self.db.execute("UPDATE queue_dispatch SET resume_job=NULL WHERE resume_job=?", (job,))
                 self.db.execute("""INSERT INTO job_runs VALUES (?, ?)
                     ON CONFLICT(job) DO UPDATE SET started_ns=excluded.started_ns""", (job, time_ns()))
             if result.rowcount and status in {"queued", "running", "paused"}:
