@@ -2073,7 +2073,11 @@ class Desktop:
             self.root.after(1100, self._refresh)
             return
         try:
+            was_paused = getattr(self, "queue_globally_paused", False)
             self.queue_globally_paused = self.service.queue_paused() is True
+            if self.queue_globally_paused and not was_paused:
+                if reason := self.service.queue_pause_reason():
+                    self.status.set(f"Warteschlange pausiert · {reason}")
             self.jobs = {job["id"]: job for job in self.service.jobs()}
             if self.current_tab == "Entdecken" and self.manga:
                 self._show_chapters()

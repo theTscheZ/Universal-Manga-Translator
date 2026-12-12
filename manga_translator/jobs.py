@@ -364,11 +364,23 @@ class Queue:
         row = self.db.execute("SELECT paused FROM queue_dispatch WHERE singleton=1").fetchone()
         return row is not None and bool(row["paused"])
 
-    def set_queue_paused(self, paused):
+    def queue_pause_reason(self):
+        row = self.db.execute("""SELECT jobs.error FROM queue_dispatch
+            JOIN jobs ON jobs.id=queue_dispatch.resume_job
+            WHERE queue_dispatch.paused=1""").fetchone()
+        return row["error"] if row is not None else None
+
+    def set_queue_paused(self, paused, *, interrupted=None):
         """Stop dispatch at the current checkpoint without touching individually paused jobs."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             if paused:
+                if interrupted is not None:
+                    identifier, reason = interrupted
+                    if not self.db.execute("UPDATE jobs SET error=? WHERE id=? AND status='running'",
+                                           (reason, identifier)).rowcount:
+                        # An explicit pause/cancel may have arrived in the meantime.
+                        return False
                 self.db.execute("""
                     INSERT INTO queue_dispatch VALUES (1, 1, (
                         SELECT jobs.id FROM jobs LEFT JOIN job_runs ON job_runs.job=jobs.id
@@ -381,6 +393,7 @@ class Queue:
                 self.db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
             else:
                 self.db.execute("UPDATE queue_dispatch SET paused=0 WHERE singleton=1")
+        return True
 
     def next(self, job=None):
         if self.queue_paused():

@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from . import formats, ocr_language, page
+from .chatgpt import CodexTimeout
 from .chapter import (PROCESS_ERRORS, _active, _draft_page, _engine, _recognize_pages, _report,
                       _retry, _typeset_page, _write_json, work_directory)
 from .context import ChapterContext, ContextualTranslator, InvalidPageBatch
@@ -355,6 +356,9 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
             step = upcoming
     except KeyboardInterrupt:
         queue.move(identifier, "paused", ("running",))
+        raise
+    except CodexTimeout as error:
+        queue.set_queue_paused(True, interrupted=(identifier, str(error)))
         raise
     except PROCESS_ERRORS as error:
         queue.move(identifier, "failed", ("running",), f"{STAGE_LABELS.get(step, 'Auftrag')}: {error}")

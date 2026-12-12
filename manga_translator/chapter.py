@@ -12,7 +12,7 @@ import cv2
 from PIL import Image
 
 from . import formats, ocr_language, page
-from .chatgpt import ChatGPT
+from .chatgpt import ChatGPT, CodexTimeout
 from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
 from .pdf_upload import compact_export
@@ -430,6 +430,9 @@ def _process_legacy(queue, job, preflight, assets, worker_script):
                       file=sys.stderr)
     except KeyboardInterrupt:
         queue.move(job_id, "paused", ("running",))
+        raise
+    except CodexTimeout as error:
+        queue.set_queue_paused(True, interrupted=(job_id, str(error)))
         raise
     except PROCESS_ERRORS as error:
         queue.move(job_id, "failed", ("running",), str(error))

@@ -353,6 +353,10 @@ class DesktopService:
         with Queue(self.queue) as queue:
             return queue.queue_paused()
 
+    def queue_pause_reason(self):
+        with Queue(self.queue) as queue:
+            return queue.queue_pause_reason()
+
     def set_queue_paused(self, paused):
         with Queue(self.queue) as queue:
             queue.set_queue_paused(paused)

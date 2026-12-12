@@ -150,6 +150,60 @@ class ChatGPTTests(unittest.TestCase):
                 with chatgpt.ChatGPT(chatgpt.DEFAULT_MODEL):
                     self.fail("Der Übersetzer darf mit Zusatzguthaben nicht starten.")
 
+    def test_timeout_identifies_the_stalled_rpc_without_retrying(self):
+        server = chatgpt.AppServer()
+        with patch.object(server, "_send") as send:
+            with self.assertRaisesRegex(chatgpt.CodexTimeout, "account/rateLimits/read"):
+                server.call("account/rateLimits/read", timeout=0.01)
+        send.assert_called_once()
+
+    def test_translation_timeout_stops_before_the_next_job_and_preserves_drafts(self):
+        from manga_translator import formats
+        from manga_translator.staged_chapter import original_location
+
+        image, _ = make_page("en", None, 0)
+        source = self.directory / "chapter"
+        source.mkdir()
+        image.save(source / "1.png")
+        image.save(source / "2.png")
+        service = DesktopService(self.directory / "queue.sqlite3")
+        service.save({**service.settings(), "library": str(self.directory / "library"), "model": chatgpt.LABEL})
+        job = service.add_local(source, "First test", "en", False)
+        later = service.add_local(source, "Later test", "en", False)
+        draft = {"translations": ["Vorhanden."], "learned": []}
+        with Queue(service.queue) as queue:
+            row = queue.get(job)
+            actual_source = original_location(row, json.loads(row["settings"]))
+            queue.prepare(job, formats.fingerprint(actual_source), ["1.png", "2.png"])
+            queue.store_analysis(job, 1, {"regions": []})
+            queue.store_draft(job, 1, draft)
+            queue.move(job, "running", ("queued",))
+            queue.advance_stage(job, "auto", "translate", False)
+        with patch("manga_translator.staged_chapter._translate",
+                   side_effect=chatgpt.CodexTimeout("der Übersetzungsantwort", 240)) as translate:
+            self.assertEqual(__main__._queue_command(["--queue-file", str(service.queue), "run"]), 1)
+        translate.assert_called_once()
+        with Queue(service.queue) as queue:
+            self.assertTrue(queue.queue_paused())
+            self.assertIn("Übersetzungsantwort", queue.queue_pause_reason())
+            self.assertEqual(queue.get(job)["status"], "queued")
+            self.assertEqual(queue.get(later)["status"], "queued")
+            self.assertEqual(queue.drafts(job), {1: draft})
+            self.assertIsNotNone(queue.pages(job)[0]["analysis"])
+            self.assertEqual(queue.workflow(job)["stage"], "translate")
+            queue.set_queue_paused(False)
+            self.assertEqual(queue.next()["id"], job)
+
+    def test_timeout_after_explicit_cancel_does_not_pause_other_chapters(self):
+        service = DesktopService(self.directory / "queue.sqlite3")
+        from manga_translator.jobs import job_settings
+        with Queue(service.queue) as queue:
+            job = queue.add("chapter.cbz", self.directory / "out", job_settings())
+            queue.move(job, "running", ("queued",))
+            queue.move(job, "cancelled", ("running",))
+            self.assertFalse(queue.set_queue_paused(True, interrupted=(job, "Zeitüberschreitung")))
+            self.assertFalse(queue.queue_paused())
+
     def test_short_chapter_uses_chatgpt_transcript_and_publishes_pdf(self):
         image, _ = make_page("en", None, 0)
         source = self.directory / "chapter.png"

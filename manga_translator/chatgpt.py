@@ -58,6 +58,15 @@ def _error(method, error):
     return ProviderUnavailable(f"Codex App Server · {method}: {message or 'keine gültige Antwort'}")
 
 
+class CodexTimeout(ProviderUnavailable):
+    """The CLI did not send the expected reply before the local deadline."""
+
+    def __init__(self, phase, seconds):
+        self.phase = phase
+        self.seconds = seconds
+        super().__init__(f"Codex-Zeitüberschreitung bei {phase} ({seconds:g} Sek. ohne passende Antwort).")
+
+
 class AppServer:
     def __init__(self):
         self.process = None
@@ -163,7 +172,7 @@ class AppServer:
         except OSError as error:
             raise ProviderUnavailable("Die Verbindung zum Codex App Server wurde beendet.") from error
 
-    def _wait(self, matches, timeout):
+    def _wait(self, matches, timeout, *, phase="einer Serveranfrage"):
         for index, message in enumerate(self.pending):
             if matches(message):
                 return self.pending.pop(index)
@@ -175,7 +184,7 @@ class AppServer:
                     raise queue.Empty
                 message = self.messages.get(timeout=remaining)
             except queue.Empty as error:
-                raise ProviderUnavailable("Der Codex App Server hat nicht rechtzeitig geantwortet.") from error
+                raise CodexTimeout(phase, timeout) from error
             if message is None:
                 code = self.process.poll()
                 suffix = f" (Exitcode {code})" if code is not None else ""
@@ -191,7 +200,7 @@ class AppServer:
         self.request_id += 1
         identifier = self.request_id
         self._send({"id": identifier, "method": method, "params": params or {}})
-        reply = self._wait(lambda msg: msg.get("id") == identifier, timeout)
+        reply = self._wait(lambda msg: msg.get("id") == identifier, timeout, phase=method)
         if "error" in reply:
             raise _error(method, reply["error"])
         result = reply.get("result")
@@ -317,7 +326,7 @@ class AppServer:
             raise _error("turn/start", None)
         completed = self._wait(lambda msg: msg.get("method") == "turn/completed"
                                and (msg.get("params") or {}).get("threadId") == thread_id
-                               and msg["params"].get("turn", {}).get("id") == turn_id, 240)["params"]["turn"]
+                               and msg["params"].get("turn", {}).get("id") == turn_id, 240, phase="der Übersetzungsantwort")["params"]["turn"]
         items = [msg["params"]["item"] for msg in self.pending
                  if msg.get("method") == "item/completed" and msg["params"].get("turnId") == turn_id]
         self.pending = [msg for msg in self.pending if (msg.get("params") or {}).get("turnId") != turn_id]

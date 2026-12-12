@@ -1,5 +1,9 @@
 # Changelog
 
+## Codex-Zeitüberschreitungen
+
+- Die Warteschlange pausiert mit genauerer Meldung, statt weitere Kapitel mit demselben Problem abzuarbeiten. Fortsetzen verwendet gespeicherte OCR und Übersetzungen.
+
 ## Warteschlange
 
 - Ein eigener Schalter pausiert und startet die gesamte Warteschlange unabhängig von der Auswahl. Beim Fortsetzen bleiben manuell pausierte Aufträge pausiert.
