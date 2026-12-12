@@ -95,9 +95,9 @@ private fun ReaderApp(activity: MainActivity) {
     var readingFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     val disk = session?.disk
     fun feedback(message: String) { scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(message) } }
-    suspend fun refresh(current: Session) {
+    suspend fun refresh(current: Session, updateOffline: Boolean = false) {
         try {
-            chapters = withContext(Dispatchers.IO) {
+            val (snapshot, updates) = withContext(Dispatchers.IO) {
                 val rows = current.cloud.catalog()
                 val cached = runCatching { current.disk.cached() }.getOrNull()
                 // Keep downloaded chapters available even if a newer revision is not yet downloaded.
@@ -113,9 +113,31 @@ private fun ReaderApp(activity: MainActivity) {
                             .put("b2_object_key", old.objectKey).put("updated_at", old.updated))
                     }
                 }
-                current.disk.update(current.cloud.owner, rows).chapters
+                val updated = current.disk.update(current.cloud.owner, rows)
+                val candidates = if (updateOffline && cached?.owner == current.cloud.owner) {
+                    current.disk.offlineUpdates(fresh, offline)
+                } else emptyList()
+                updated to candidates
             }
+            chapters = snapshot.chapters
             connectionError = null
+            if (updateOffline) {
+                var done = 0
+                val failures = mutableListOf<String>()
+                updates.forEachIndexed { index, chapter ->
+                    busy = "Aktualisiere ${index + 1} von ${updates.size}: ${chapter.title}"
+                    try {
+                        withContext(Dispatchers.IO) { current.disk.download(current.cloud, chapter) }
+                        done++
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { failures += readable(e) }
+                    finally { offlineRevision++ }
+                }
+                if (failures.isNotEmpty())
+                    connectionError = "$done PDFs aktualisiert, ${failures.size} fehlgeschlagen. Alte PDFs bleiben offline. ${failures.first()}"
+                else if (done == 0) feedback("Katalog aktuell. Keine neuen Versionen deiner Offline-PDFs.")
+                else feedback("Katalog und $done Offline-PDFs aktualisiert.")
+            }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { connectionError = readable(e) }
     }
@@ -134,9 +156,10 @@ private fun ReaderApp(activity: MainActivity) {
         finally { busy = null }
     }
 
-    val ordered = remember(chapters, seriesId) { chapters.filter { it.seriesId == seriesId }
+    fun chaptersInSeries(id: String?) = chapters.filter { it.seriesId == id }
         .sortedWith(compareBy<Chapter> { it.number.toBigDecimalOrNull() == null }
-            .thenBy { it.number.toBigDecimalOrNull() }.thenBy { it.title }) }
+            .thenBy { it.number.toBigDecimalOrNull() }.thenBy { it.title })
+    val ordered = remember(chapters, seriesId) { chaptersInSeries(seriesId) }
     val offline = remember(disk, offlineRevision) { disk?.offlineFiles().orEmpty() }
     val playable = remember(chapters, disk, offline) { if (disk == null) emptyMap() else chapters.mapNotNull { c ->
         disk.offlineFile(c, offline)?.let { c.id to it }
@@ -145,6 +168,12 @@ private fun ReaderApp(activity: MainActivity) {
     val byFile = remember(chapters, disk, playable) { if (disk == null) emptyMap() else chapters.associateBy(::cardFile) }
     fun open(chapter: Chapter) {
         if (disk == null) return
+        val ordered = chaptersInSeries(chapter.seriesId)
+        if (seriesId != chapter.seriesId) {
+            seriesId = chapter.seriesId
+            query = ""
+            filter = "Alle"
+        }
         val files = ordered.map { if (disk.downloaded(it)) disk.file(it) else cardFile(it) }
         val index = ordered.indexOfFirst { it.id == chapter.id }
         if (index < 0) return
@@ -237,6 +266,7 @@ private fun ReaderApp(activity: MainActivity) {
     }
     val series = chapters.groupBy { it.seriesId }.values.sortedBy { it.first().series.lowercase() }
     val downloads = playable.keys
+    val resume = disk?.resumeChapter(downloads)?.let { id -> chapters.firstOrNull { it.id == id } }
     val visible = ordered.filter {
         (it.title.contains(query, true) || it.number.contains(query, true)) && when (filter) {
             "Offline" -> it.id in downloads
@@ -275,11 +305,6 @@ private fun ReaderApp(activity: MainActivity) {
                         confirmDelete = pick.filter { it.id in downloads }
                     }) { Icon(Icons.Rounded.DeleteOutline, "Lokale Downloads löschen") }
                 } else {
-                    IconButton(enabled = busy == null && session != null, onClick = {
-                        session?.let { active -> busy = "Katalog aktualisieren …"; scope.launch {
-                            try { refresh(active) } finally { busy = null }
-                        } }
-                    }) { Icon(Icons.Rounded.Refresh, "Katalog aktualisieren") }
                     if (inSeries) Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sortieren") }
                         DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -297,6 +322,23 @@ private fun ReaderApp(activity: MainActivity) {
             onClick = { editing = true }, icon = { Icon(Icons.Rounded.Download, null) }, text = { Text("Kapitel laden") }) }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = Space.medium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!editing) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { resume?.let(::open) }, enabled = busy == null && resume != null,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Weiter lesen") }
+                    OutlinedButton(
+                        onClick = {
+                            session?.let { active ->
+                                busy = "Katalog aktualisieren …"
+                                scope.launch { try { refresh(active, updateOffline = true) } finally { busy = null } }
+                            }
+                        },
+                        enabled = busy == null && session != null, modifier = Modifier.weight(1.35f)
+                    ) { Text("Alle Manga aktualisieren") }
+                }
+            }
             busy?.let { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(it, style = MaterialTheme.typography.labelMedium) }
             connectionError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(),

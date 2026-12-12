@@ -78,6 +78,17 @@ internal class ReaderStorage(context: Context, profile: Profile) {
         val files = root.listFiles()?.filter { it.isFile && it.name.startsWith("${chapter.id}-") && it.name.endsWith(".pdf") }.orEmpty()
         return files.isNotEmpty() && files.map { it.delete() }.all { it }
     }
+    fun offlineUpdates(fresh: List<Chapter>, files: Map<String, File>) =
+        fresh.filter { !downloaded(it) && offlineFile(it, files) != null }
+
+    fun resumeChapter(available: Set<String>): String? {
+        val tracked = available.mapNotNull { id ->
+            prefs.getLong("opened-$id", 0L).takeIf { it > 0L }?.let { id to it }
+        }.maxByOrNull { it.second }?.first
+        // Version 0.1.0 stored page numbers but not a cross-series reading order.
+        return tracked ?: available.filter { prefs.contains("page-$it") }.singleOrNull()
+    }
+
     fun page(id: String) = prefs.getInt("page-$id", 0)
     fun status(id: String): ReadStatus = when {
         prefs.getBoolean("read-$id", false) -> ReadStatus.READ
@@ -85,11 +96,13 @@ internal class ReaderStorage(context: Context, profile: Profile) {
         else -> ReadStatus.UNREAD
     }
     fun savePage(id: String, page: Int, pages: Int) {
+        val sequence = prefs.getLong("reading-sequence", 0L) + 1L
         val e = prefs.edit().putInt("page-$id", page)
+            .putLong("reading-sequence", sequence).putLong("opened-$id", sequence)
         if (page + 1 >= pages) e.putBoolean("read-$id", true)
         e.apply()
     }
-    fun reset(id: String) { prefs.edit().remove("page-$id").remove("read-$id").apply() }
+    fun reset(id: String) { prefs.edit().remove("page-$id").remove("read-$id").remove("opened-$id").apply() }
 }
 private fun AtomicFile.write(row: JSONObject) {
     val output = startWrite()
