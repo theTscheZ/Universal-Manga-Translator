@@ -1,5 +1,9 @@
 # Changelog
 
+## Cloud-Upload
+
+- Fertige PDFs können an Backblazes offizielle Upload-Pods unter `backblaze.com` gesendet werden; HTTPS, Uploadpfad und Bucket bleiben geprüft.
+
 - Fertige PDFs in der Bibliothek einzeln oder gesammelt online hochladen. Optional neue Exporte automatisch übertragen. Der Verbindungsstatus ist getrennt von der lokalen PDF; Windows schützt gespeicherte Anmeldedaten.
 - Neue PDF-Exporte behalten direkt die kleinere, verlustfrei optimierte Fassung.
 

@@ -9,12 +9,40 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from PIL import Image
 
-from manga_translator.cloud_catalog import B2, Catalog, CloudCatalogError, load_export, publish
+from manga_translator.cloud_catalog import B2, Catalog, CloudCatalogError, load_export, publish, _upload_url
 from manga_translator.formats import write_pdf
 from manga_translator.jobs import Queue, job_settings
 
 
 OWNER = "98ee0053-11d3-4fdb-b8d6-3374f1156879"
+
+
+class UploadAddressTests(TestCase):
+    def test_documented_pod_urls_and_bucket_binding(self):
+        bucket = "4a48fe8875c6214145260818"
+        ticket = "c001_v0001005_t0027"
+        endpoint = "/b2api/v4/b2_upload_file"
+        for host in ("pod-000-1005-03.backblaze.com", "pod-000-1005-03.backblazeb2.com"):
+            for path in (f"{endpoint}?cvt={ticket}&bucket={bucket}", f"{endpoint}/{bucket}/{ticket}"):
+                url = f"https://{host}{path}"
+                with self.subTest(url=url):
+                    self.assertEqual(_upload_url(url, bucket), url)
+                    with self.assertRaises(CloudCatalogError):
+                        _upload_url(url, "another-bucket")
+
+    def test_rejects_non_pod_and_unexpected_endpoints(self):
+        pod = "pod-000-1005-03.backblaze.com"
+        endpoint = "/b2api/v4/b2_upload_file"
+        for url in (
+                f"http://{pod}{endpoint}?cvt=c001&bucket=bucket",
+                f"https://{pod}.example{endpoint}?cvt=c001&bucket=bucket",
+                f"https://www.backblaze.com{endpoint}?cvt=c001&bucket=bucket",
+                f"https://{pod}:{8443}{endpoint}?cvt=c001&bucket=bucket",
+                f"https://{pod}{endpoint}?cvt=c001&bucket=bucket&bucket=bucket",
+                f"https://{pod}/other/bucket/c001",
+                f"https://{pod}{endpoint}/bucket/../other"):
+            with self.subTest(url=url), self.assertRaises(CloudCatalogError):
+                _upload_url(url, "bucket")
 
 
 class Cloud:
@@ -25,7 +53,7 @@ class Cloud:
         self.private = True
         self.fail_catalog = False
         self.damaged_upload = False
-        self.upload_host = "pod-000-1005-03.backblazeb2.com"
+        self.upload_host = "pod-000-1005-03.backblaze.com"
 
     def __call__(self, label, url, *, method="GET", headers=None, value=None, stream=None):
         parsed = urlsplit(url)

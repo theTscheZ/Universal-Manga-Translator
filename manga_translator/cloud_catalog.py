@@ -76,14 +76,32 @@ def _origin(url, suffix):
 
 
 def _upload_url(url, bucket):
-    parsed = urlsplit(url)
-    _origin(f"{parsed.scheme}://{parsed.netloc}", ".backblazeb2.com")
+    error = "Backblaze lieferte keine gültige Upload-Adresse."
+    try:
+        parsed = urlsplit(url)
+        query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+    except (TypeError, ValueError):
+        raise CloudCatalogError(error) from None
+    # The Native API is on backblazeb2.com, but upload pods also live on
+    # backblaze.com. Accept only the pod hosts, not the whole parent domain.
+    if (parsed.scheme != "https" or parsed.netloc != parsed.hostname
+            or not re.fullmatch(r"pod-[0-9]+-[0-9]+-[0-9]+[.]backblaze(?:b2)?[.]com", parsed.hostname or "")
+            or parsed.fragment):
+        raise CloudCatalogError(error)
     endpoint = "/b2api/v4/b2_upload_file"
-    query = parse_qs(parsed.query)
-    if (parsed.fragment or not (
-            parsed.path == endpoint and query.get("bucket") == [bucket] and query.get("cvt")
-            or parsed.path.startswith(endpoint + "/") and not parsed.query)):
-        raise CloudCatalogError("Backblaze lieferte keine gültige Upload-Adresse.")
+    # Backblaze returns both v4 forms; both must refer to the requested bucket.
+    def valid_ticket(ticket):
+        return bool(re.fullmatch(r"[a-zA-Z0-9_]+", ticket))
+
+    if parsed.path == endpoint:
+        tokens = query.get("cvt", [])
+        valid = query.get("bucket") == [bucket] and len(tokens) == 1 and valid_ticket(tokens[0])
+    else:
+        path_bucket, separator, ticket = parsed.path.removeprefix(endpoint + "/").partition("/")
+        valid = (parsed.path.startswith(endpoint + "/") and not parsed.query
+                 and separator and path_bucket == bucket and valid_ticket(ticket))
+    if not valid:
+        raise CloudCatalogError(error)
     return url
 
 
