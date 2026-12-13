@@ -213,9 +213,55 @@ def _nearby_letters(raw, ink, interior, glyph_size, vertical):
     return out
 
 
+def plausible_text(region, reading):
+    # Reject isolated "words" the size of a face, and disconnected clusters
+    # that must never be treated as a single paragraph.
+    if not reading.words:
+        return False
+    if reading.language != "en" or reading.vertical:
+        return True
+    heights = [h for _, _, _, h in reading.words]
+    size = float(np.median(heights))
+    if size > 0.48 * min(region.mask.shape) and not region.detected_text:
+        return False
+    if max(heights) > size * 2.8:
+        return False
+    for axis in (0, 1):
+        edge = None
+        for word in sorted(reading.words, key=lambda item: item[axis]):
+            start, length = word[axis], word[axis + 2]
+            if edge is not None and start - edge > size * (2.5 if axis == 0 else 1.7):
+                return False
+            edge = max(edge or 0, start + length)
+    return True
+
+
+def _anchored_layout(words, safe, paths, maximum, minimum, reading, size):
+    # Allow wrapping around the source block, never around a panel centre.
+    height, width = safe.shape
+    x1 = min(x for x, y, w, h in reading.words)
+    y1 = min(y for x, y, w, h in reading.words)
+    x2 = max(x + w for x, y, w, h in reading.words)
+    y2 = max(y + h for x, y, w, h in reading.words)
+    pad = round(size * 2)
+    left, top = max(0, x1 - pad), max(0, y1 - pad)
+    right, bottom = min(width, x2 + pad), min(height, y2 + pad)
+    layout = _layout(words, safe[top:bottom, left:right], paths, maximum, min_size=minimum)
+    if layout:
+        return [(runs, x + left, baseline + top) for runs, x, baseline in layout]
+    return None
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None):
-    source = region.crop(rgb)
+    if not plausible_text(region, reading):
+        return "bildbereich_unsicher", None, None
+    target = region.crop(rgb)
+    source = target
     grayscale = region.crop(gray)
+    if region.dark_background:
+        source = 255 - source
+        grayscale = 255 - grayscale
+        threshold = 138
     allowed = _word_areas(region, reading)
     ink = (grayscale < threshold) & (allowed > 0) & (region.mask > 0)
     if not np.any(ink):
@@ -236,14 +282,26 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     maximum = min(72, max(14, round(min(height, width) * 0.31)))
     glyph_axis = 2 if reading.vertical else 3
     original_size = np.median([word[glyph_axis] for word in reading.words])
-    maximum = min(maximum, max(14, int(original_size * 1.55)))
+    # Freestanding lines have very little vertical padding. Their crop height
+    # is not a bubble diameter and would force the font down to 14 px.
+    maximum = min(72 if region.detected_text else maximum, max(14, int(original_size * 1.55)))
     minimum = min(maximum, max(11, round(original_size * .85)))
-    layout = _layout(words, safe, paths, maximum, min_size=minimum)
+    # Components extending well beyond the OCR window are usually drawing
+    # strokes, even when Tesseract assigns them high confidence.
+    raw = (grayscale < threshold) & (region.mask > 0)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
+    for label in np.unique(labels[ink]):
+        w, h = stats[label, 2:4]
+        if reading.vertical:
+            w, h = h, w
+        if h > original_size * 2.25 or w > original_size * 12:
+            return "bildbereich_unsicher", style, None
+    layout = _anchored_layout(words, safe, paths, maximum, minimum, reading, original_size)
     tighter = layout is None and tight and not region.detected_text
     if tighter:
         narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        layout = _layout(words, narrow, paths, maximum, min_size=minimum)
+        layout = _anchored_layout(words, narrow, paths, maximum, minimum, reading, original_size)
     if layout is None:
         return "text_passt_nicht", style, None
 
@@ -253,7 +311,6 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     if not region.detected_text:
         outline_margin = np.ones((5, 5), np.uint8)
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        raw = (grayscale < threshold) & (region.mask > 0)
         if np.any(ink & (erase_area == 0)):
             # Padding can pick up the contour beside a letter. Preserve it,
             # but keep the failure if actual OCR glyphs reach the edge.
@@ -288,5 +345,13 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     color = tuple(int(channel) for channel in np.median(source[dark_core], axis=0))
     rendered = Image.fromarray(cleaned)
     _draw_lines(ImageDraw.Draw(rendered), layout, color)
-    source[:] = np.asarray(rendered)
+    result = np.asarray(rendered)
+    if np.any(np.any(result != cleaned, axis=2) & raw & ~erase):
+        return "bildbereich_unsicher", style, None
+    if reading.detached:
+        x, y, w, h = reading.detached
+        aside = np.s_[max(0, y-2):y+h+2, max(0, x-2):x+w+2]
+        if np.any(result[aside] != source[aside]):
+            return "bildbereich_unsicher", style, None
+    target[:] = 255 - result if region.dark_background else result
     return "übersetzt", style, method + ("+enger_satz" if tighter else "")

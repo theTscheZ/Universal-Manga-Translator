@@ -1,5 +1,7 @@
 # Changelog
 
+- Der Comic-Textdetektor sucht auch auf einfarbig dunklen Flächen und nach einzelnen Zeilen auf Weiß. Der Satz orientiert sich am Originaltext. Identische Texte und verdächtige Änderungen an kurzen Ausrufen behalten ihre Originalschrift.
+
 - Sparsamer ChatGPT-Modus mit GPT-6 Luna als Standard, kleineren Kontextausschnitten und gemeinsamer Transkriptprüfung und Übersetzung.
 - Hellere Suchschwellen für fehlende Blasen, Trennung von verbundenen Blasen mit schmalem Übergang und lesbare Mindestgröße beim Satz.
 

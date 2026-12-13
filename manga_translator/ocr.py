@@ -31,6 +31,7 @@ class Region:
     mask: np.ndarray
     detected_text: bool = False
     extra_outline: bool = False
+    dark_background: bool = False
 
     def crop(self, pixels):
         x, y, width, height = self.box
@@ -45,6 +46,14 @@ class Reading:
     words: list[tuple[int, int, int, int]]
     vertical: bool
     word_texts: list[str] | None = None
+    detached: tuple[int, int, int, int] | None = None
+
+
+def panel_sized(box, shape):
+    # A bright panel or face must not suppress smaller detector proposals.
+    _, _, w, h = box
+    height, width = shape
+    return w > width * .60 or (w * h > height * width * .045 and min(w, h) > min(shape) * .255)
 
 
 def _outlined_regions(gray, threshold, conservative):
@@ -61,6 +70,8 @@ def _outlined_regions(gray, threshold, conservative):
         min_side, max_side = ((max(28, min(gray.shape) * 0.035), min(gray.shape) * 0.11)
                               if conservative else (23, max(43, min(gray.shape) * 0.055)))
         if min(w, h) < min_side or max(w, h) < max_side or min(x, y, width - x - w, height - y - h) < 2:
+            continue
+        if panel_sized((x, y, w, h), gray.shape):
             continue
         area = cv2.contourArea(contour)
         if not ((0.50 if conservative else 0.46) * w * h < area < 0.32 * height * width):
@@ -165,7 +176,7 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
     rows = csv.DictReader(io.StringIO(process.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
     if not rows.fieldnames or "text" not in rows.fieldnames:
         raise RuntimeError("Tesseract lieferte keine TSV-Daten.")
-    words, texts, confidences = [], [], []
+    words, texts, scores = [], [], []
     for row in rows:
         text = (row["text"] or "").strip()
         if not text or int(row["level"]) != 5:
@@ -180,8 +191,26 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
             width = right - left
         words.append((x + left, y + top, width, height))
         texts.append(text)
-        if any(character.isalnum() for character in text):
-            confidences.append((float(row["conf"]), len(text)))
+        scores.append(float(row["conf"]))
+    detached = None
+    if language == "en" and len(words) >= 3:
+        # A detached aside or screentone can be read as a trailing line.
+        # Only trim it when the whole patch is weak and the dialogue is clear.
+        for end in range(2, len(words)):
+            if max(scores[end:]) >= 40 or min(scores[:end]) < 50 or np.mean(scores[:end]) < 75:
+                continue
+            bottom = max(y + h for _, y, _, h in words[:end])
+            gap = min(y for _, y, _, _ in words[end:]) - bottom
+            if gap > 2 * np.median([h for _, _, _, h in words[:end]]):
+                tail = words[end:]
+                left = min(x for x, y, w, h in tail)
+                top = min(y for x, y, w, h in tail)
+                detached = (left, top, max(x+w for x, y, w, h in tail) - left,
+                            max(y+h for x, y, w, h in tail) - top)
+                words, texts, scores = words[:end], texts[:end], scores[:end]
+                break
+    confidences = [(score, len(text)) for score, text in zip(scores, texts, strict=True)
+                   if any(character.isalnum() for character in text)]
     if not confidences:
         return None
     if language == "ko" and not vertical:
@@ -198,7 +227,7 @@ def _recognize(binary, tesseract, data, profile, language, segmentation, scale=1
         score = min(100, score + 5)
     if len(script_characters) == 1 and score < 80 and not is_sound_effect(joined):
         return None
-    return Reading(language, joined, score, words, vertical, texts)
+    return Reading(language, joined, score, words, vertical, texts, detached)
 
 
 def _korean_spacing(texts, words):
@@ -224,6 +253,16 @@ def ink_threshold(cropped, mask, adaptive):
     return min(155, int(np.median(cropped[mask > 0])) - 24)
 
 
+def dark_lettering(cropped):
+    # On a flat black field, white strokes may be either the letters or
+    # their outline. Recover the enclosed black interiors for OCR only.
+    light = cv2.inRange(cropped, 118, 255)
+    contours, _ = cv2.findContours(light, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    filled = np.zeros_like(light)
+    cv2.drawContours(filled, contours, -1, 255, cv2.FILLED)
+    return (filled > 0) & (light == 0)
+
+
 def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Reading]:
     cropped = region.crop(gray)
     clearance = cv2.distanceTransform(
@@ -231,7 +270,10 @@ def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Read
         cv2.DIST_L2, 3,
     )[1:-1, 1:-1]
     inset = max(3, round(min(cropped.shape) * 0.05))
-    dark = (cropped < ink_threshold(cropped, region.mask, adaptive)) & (clearance >= inset)
+    if region.dark_background:
+        dark = (cropped >= 118) & (clearance >= inset)
+    else:
+        dark = (cropped < ink_threshold(cropped, region.mask, adaptive)) & (clearance >= inset)
     if np.count_nonzero(dark) < 13:
         return []
     binary = np.where(dark, 0, 255).astype(np.uint8)
@@ -245,6 +287,14 @@ def readings(gray, region, tesseract, data, source, adaptive=False) -> list[Read
         retry_confidence = 83 if retry_english else 67
         for profile in OCR_PROFILES[language]:
             result = _recognize(binary, tesseract, data, profile, language, 6)
+            if region.dark_background:
+                inside = dark_lettering(cropped) & (clearance >= inset)
+                if inside.sum() > dark.sum() * .24:
+                    interior = np.where(inside, 0, 255).astype(np.uint8)
+                    for shear in (0, .30):
+                        alternative = _recognize(interior, tesseract, data, profile, language, 6, scale=2, shear=shear)
+                        if alternative and (result is None or alternative.confidence > result.confidence):
+                            result = alternative
             if (small_outline or retry_english) and (result is None or result.confidence < retry_confidence):
                 alternative = _recognize(binary, tesseract, data, profile, language, 6, scale=2)
                 if alternative and (result is None or alternative.confidence > result.confidence):

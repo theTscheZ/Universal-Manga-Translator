@@ -1,5 +1,7 @@
 # Architektur
 
+Große panelähnliche Konturen werden vor der Suche nach kleineren Textblöcken verworfen. Der optionale Comic-Textdetektor ergänzt seine Vorschläge durch isolierte Zeichenreihen auf Weiß. Auf gleichmäßig dunklen Flächen prüft Tesseract die helle Schrift und gegebenenfalls die von hellen Umrissen eingeschlossenen Buchstaben. Der Satz begrenzt den Umbruch auf die Umgebung der erkannten Wortpositionen. Die fertige Änderung wird verworfen, wenn sie außerhalb der Löschmaske auf vorhandene Striche trifft.
+
 Die CLI übergibt dekodierte Seiten an Texterkennung und Satz. Eine Seite bleibt ein RGB-Bild in Originalauflösung. Jede erkannte Region hat ein Rechteck und eine lokale Maske. Tesseract liefert Text und Wortpositionen. Die Reihenfolge verwendet die vertikale Position und bei überlappenden Zeilen die eingestellte Leserichtung.
 
 Die Übersetzung erhält die erkannten Textblöcke einer Seite als Liste. Der lokale Bergamot-Prozess bleibt für mehrere Seiten geöffnet. Englisch wird direkt nach Deutsch übersetzt, die CJK-Modelle verwenden Englisch als Zwischensprache. Die Schnittstelle lässt sich später für ein Modell mit Kapitelkontext ersetzen.

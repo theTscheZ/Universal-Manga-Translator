@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+- Bei dünnen oder unterbrochenen weißen Konturen, Text auf Rasterfolie und großen, weit auseinandergezogenen Ausrufen kann die Erkennung weiterhin scheitern. Die Prüfung kurzer Wortänderungen ist eine Heuristik und kann auch eine sinnvolle Änderung auslassen. Unveränderte Übersetzungen bleiben zur Kontrolle im Bericht.
+
 - Tesseract las im vertikalen japanischen Beispiel `嵐が近づいている。` als `内が近づいている。`. Die Folge war „Das Innere nähert sich“ statt „Der Sturm nähert sich“. Die hohe OCR-Konfidenz erkannte diesen Fehler nicht.
 - Bergamot übersetzt satzweise. Bei Japanisch, Koreanisch und Chinesisch kostet das englische Zwischenmodell Nuancen. Aus „Warten wir hier bis zum Morgen“ wurde im japanischen Beispiel „Ich werde hier bis zum Morgen warten“. Der optionale Ollama-Modus verwendet Kapitelkontext. Die CLI unterstützt ein Glossar.
 - Die Erkennung bevorzugt vollständig umrandete, helle und annähernd konvexe Blasen und Kästen. Dunkle, offene, filigrane oder stark strukturierte Textbereiche, freistehender Dialog und sehr kleine Blasen können ausfallen. Text in einer unerkannten Region erscheint nicht in der Regionsliste.

@@ -1,4 +1,4 @@
-"""Optional local Comic Text Detector for isolated text on a light background."""
+"""Optional local Comic Text Detector for isolated text on flat backgrounds."""
 
 from functools import lru_cache
 from hashlib import file_digest
@@ -9,7 +9,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from .ocr import Region, covered
+from .ocr import Region, covered, panel_sized
 
 MODEL = "comictextdetector.pt.onnx"
 URL = f"https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/{MODEL}"
@@ -58,9 +58,9 @@ def _load(path):
     return cv2.dnn.readNetFromONNX(str(path))
 
 
-def rectangle(box):
+def rectangle(box, dark=False):
     _, _, width, height = box
-    return Region(tuple(box), np.full((height, width), 255, dtype=np.uint8), detected_text=True)
+    return Region(tuple(box), np.full((height, width), 255, dtype=np.uint8), detected_text=True, dark_background=dark)
 
 
 def proposals(gray, existing, assets):
@@ -78,7 +78,7 @@ def proposals(gray, existing, assets):
     scores = scores[scores >= 0.36]
     xywh[:, :2] -= xywh[:, 2:] / 2
     if not len(xywh):
-        return []
+        return isolated_lines(gray, existing)
     chosen = cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), 0.36, 0.3)
     output = []
     for index in chosen:
@@ -90,10 +90,54 @@ def proposals(gray, existing, assets):
         if right - left < 27 or bottom - top < 23 or covered((left, top, right-left, bottom-top), existing + output, .52):
             continue
         crop = gray[top:bottom, left:right]
+        box = (left, top, right-left, bottom-top)
+        if panel_sized(box, gray.shape):
+            continue
+        dark = np.mean(crop < 80) >= .73
+        if dark:
+            crop = 255 - crop
         if np.mean(crop >= 158) < .73:
             continue
         background = crop[crop >= 158]
         if np.ptp(np.quantile(background, (.1, .9))) > 13:
             continue
-        output.append(rectangle((left, top, right-left, bottom-top)))
+        output.append(rectangle(box, dark))
+    return output + isolated_lines(gray, existing + output)
+
+
+def isolated_lines(gray, existing):
+    """Recover isolated rows of similar glyphs surrounded by clean paper."""
+    unit = max(8, round(min(gray.shape) / 80))
+    ink = (gray < 155).astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(ink)
+    x, y, w, h, area = stats.T
+    glyphs = ((h >= unit * .7) & (h <= unit * 3) & (w >= 2) & (w <= h * 2)
+              & (area >= w * h * .12) & (area < w * h * .86))
+    glyphs[0] = False
+    rows = cv2.dilate(glyphs[labels].astype(np.uint8), np.ones((3, unit + 1), np.uint8))
+    output = []
+    for contour in cv2.findContours(rows, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        left, top, width, height = cv2.boundingRect(contour)
+        if width < height * 2.4 or height > unit * 3.5:
+            continue
+        indices = np.unique(labels[top:top+height, left:left+width])
+        letters = indices[glyphs[indices]]
+        if len(letters) < 4 or np.std(y[letters] + h[letters]) > height * .16:
+            continue
+        pad = max(8, height // 2)
+        x1, y1 = left - pad, top - pad
+        x2, y2 = left + width + pad, top + height + pad
+        if min(x1, y1, gray.shape[1] - x2, gray.shape[0] - y2) < 0:
+            continue
+        box = (x1, y1, x2-x1, y2-y1)
+        if panel_sized(box, gray.shape) or covered(box, existing + output, .35):
+            continue
+        crop = gray[y1:y2, x1:x2]
+        if np.mean(crop > 225) < .75:
+            continue
+        # Reject lines touching adjacent art or another text row.
+        if ink[y1:y2, x1:x2].sum() == ink[top:top+height, left:left+width].sum():
+            output.append(rectangle(box))
+            if len(output) == 12:
+                break
     return output
