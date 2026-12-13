@@ -1,4 +1,4 @@
-"""Optional local Comic Text Detector for isolated text on flat backgrounds."""
+"""Optional local Comic Text Detector for isolated text on a light background."""
 
 from functools import lru_cache
 from hashlib import file_digest
@@ -9,7 +9,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from .ocr import Region, covered, panel_sized
+from .ocr import Region, covered
 
 MODEL = "comictextdetector.pt.onnx"
 URL = f"https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.3/{MODEL}"
@@ -58,12 +58,16 @@ def _load(path):
     return cv2.dnn.readNetFromONNX(str(path))
 
 
-def rectangle(box, dark=False):
+def rectangle(box):
     _, _, width, height = box
-    return Region(tuple(box), np.full((height, width), 255, dtype=np.uint8), detected_text=True, dark_background=dark)
+    return Region(tuple(box), np.full((height, width), 255, dtype=np.uint8), detected_text=True)
 
 
-def proposals(gray, existing, assets):
+DIAGNOSTIC_SCORE = 0.10
+MIN_SCORE = 0.36
+
+
+def proposals(gray, existing, assets, *, diagnostics=None):
     height, width = gray.shape
     scale = DIMENSION / max(height, width)
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
@@ -74,70 +78,58 @@ def proposals(gray, existing, assets):
     net.setInput(cv2.dnn.blobFromImage(cv2.cvtColor(canvas, cv2.COLOR_GRAY2BGR), 1 / 255))
     raw = net.forward("blk")[0]
     scores = raw[:, 4] * raw[:, 5:].max(axis=1)
-    xywh = raw[scores >= 0.36, :4] / scale
-    scores = scores[scores >= 0.36]
+    original_indices = np.flatnonzero(scores >= MIN_SCORE)
+    xywh = raw[original_indices, :4] / scale
     xywh[:, :2] -= xywh[:, 2:] / 2
+
+    def bounds(box, padding=0):
+        x, y, w, h = box
+        left, top = max(0, round(x) - padding), max(0, round(y) - padding)
+        right, bottom = min(width, round(x+w) + padding), min(height, round(y+h) + padding)
+        return left, top, right-left, bottom-top
+
+    def note(index, box, reason, accepted=False):
+        if diagnostics is not None and min(box[2:]) > 0:
+            diagnostics.append({"box": list(box), "score": float(scores[index]),
+                                "reason": reason, "accepted": accepted})
+
+    if diagnostics is not None:
+        for index in np.flatnonzero((scores >= DIAGNOSTIC_SCORE) & (scores < MIN_SCORE)):
+            box = raw[index, :4] / scale
+            box[:2] -= box[2:] / 2
+            note(index, bounds(box), "Unter der Modellschwelle (36 %)")
+
     if not len(xywh):
-        return isolated_lines(gray, existing)
-    chosen = cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), 0.36, 0.3)
+        return []
+    chosen = cv2.dnn.NMSBoxes(xywh.tolist(), scores[original_indices].tolist(), MIN_SCORE, 0.3)
     output = []
+    if diagnostics is not None:
+        kept = set(chosen)
+        for index, box in enumerate(xywh):
+            if index not in kept:
+                note(original_indices[index], bounds(box), "Überlappender Modellvorschlag unterdrückt")
     for index in chosen:
         x, y, w, h = xywh[index]
         # The box is only a candidate, the actual erase mask is still derived from OCR.
         padding = max(7, round(min(w, h) * .42))
-        left, top = max(0, round(x) - padding), max(0, round(y) - padding)
-        right, bottom = min(width, round(x+w) + padding), min(height, round(y+h) + padding)
-        if right - left < 27 or bottom - top < 23 or covered((left, top, right-left, bottom-top), existing + output, .52):
+        box = bounds((x, y, w, h), padding)
+        left, top, box_width, box_height = box
+        raw_box = bounds((x, y, w, h))
+        raw_index = original_indices[index]
+        if box_width < 27 or box_height < 23:
+            note(raw_index, raw_box, "Region zu klein oder am Seitenrand abgeschnitten")
             continue
-        crop = gray[top:bottom, left:right]
-        box = (left, top, right-left, bottom-top)
-        if panel_sized(box, gray.shape):
+        if covered(box, existing + output, .52):
+            note(raw_index, raw_box, "Region bereits durch einen anderen Rahmen abgedeckt")
             continue
-        dark = np.mean(crop < 80) >= .73
-        if dark:
-            crop = 255 - crop
+        crop = gray[top:top+box_height, left:left+box_width]
         if np.mean(crop >= 158) < .73:
+            note(raw_index, raw_box, "Zu wenig heller Hintergrund")
             continue
         background = crop[crop >= 158]
         if np.ptp(np.quantile(background, (.1, .9))) > 13:
+            note(raw_index, raw_box, "Hintergrund zu ungleichmäßig")
             continue
-        output.append(rectangle(box, dark))
-    return output + isolated_lines(gray, existing + output)
-
-
-def isolated_lines(gray, existing):
-    """Recover isolated rows of similar glyphs surrounded by clean paper."""
-    unit = max(8, round(min(gray.shape) / 80))
-    ink = (gray < 155).astype(np.uint8)
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(ink)
-    x, y, w, h, area = stats.T
-    glyphs = ((h >= unit * .7) & (h <= unit * 3) & (w >= 2) & (w <= h * 2)
-              & (area >= w * h * .12) & (area < w * h * .86))
-    glyphs[0] = False
-    rows = cv2.dilate(glyphs[labels].astype(np.uint8), np.ones((3, unit + 1), np.uint8))
-    output = []
-    for contour in cv2.findContours(rows, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
-        left, top, width, height = cv2.boundingRect(contour)
-        if width < height * 2.4 or height > unit * 3.5:
-            continue
-        indices = np.unique(labels[top:top+height, left:left+width])
-        letters = indices[glyphs[indices]]
-        if len(letters) < 4 or np.std(y[letters] + h[letters]) > height * .16:
-            continue
-        pad = max(8, height // 2)
-        x1, y1 = left - pad, top - pad
-        x2, y2 = left + width + pad, top + height + pad
-        if min(x1, y1, gray.shape[1] - x2, gray.shape[0] - y2) < 0:
-            continue
-        box = (x1, y1, x2-x1, y2-y1)
-        if panel_sized(box, gray.shape) or covered(box, existing + output, .35):
-            continue
-        crop = gray[y1:y2, x1:x2]
-        if np.mean(crop > 225) < .75:
-            continue
-        # Reject lines touching adjacent art or another text row.
-        if ink[y1:y2, x1:x2].sum() == ink[top:top+height, left:left+width].sum():
-            output.append(rectangle(box))
-            if len(output) == 12:
-                break
+        output.append(rectangle(box))
+        note(raw_index, raw_box, "An die OCR weitergegeben", accepted=True)
     return output

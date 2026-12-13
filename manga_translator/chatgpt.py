@@ -19,15 +19,29 @@ from .context import ContextualTranslator, ProviderUnavailable
 DEFAULT_MODEL = "GPT-6 Luna"
 LABEL = "ChatGPT"
 EFFORT = "low"
+TEST_SENTENCE = "The lantern is still burning."
+
+
+def _windows_cli_candidates():
+    for name in ("codex.exe", "codex.cmd"):
+        yield name
+    # The parent app may still have the PATH from before WinGet ran.
+    for variable, parts in (
+        ("LOCALAPPDATA", ("Microsoft", "WinGet", "Links", "codex.exe")),
+        ("ProgramFiles", ("WinGet", "Links", "codex.exe")),
+        ("APPDATA", ("npm", "codex.cmd")),
+    ):
+        if directory := os.environ.get(variable):
+            yield str(Path(directory, *parts))
 
 
 def _executable():
-    path = shutil.which("codex")
-    if not path and os.name == "nt" and (appdata := os.environ.get("APPDATA")):
-        path = shutil.which(str(Path(appdata) / "npm" / "codex.cmd"))
-    if not path:
-        raise ProviderUnavailable("Codex fehlt. Installiere einmalig die offizielle Codex CLI und öffne die App erneut.")
-    return path
+    candidates = _windows_cli_candidates() if os.name == "nt" else ("codex",)
+    for candidate in candidates:
+        if path := shutil.which(candidate):
+            return path
+    raise ProviderUnavailable("Codex fehlt. Führe unter Windows setup.cmd ohne -SkipCodex aus "
+                              "oder installiere die offizielle Codex CLI und öffne die App erneut.")
 
 
 def _error(method, error):
@@ -42,6 +56,15 @@ def _error(method, error):
         return ProviderUnavailable("Das ausgewählte ChatGPT-Modell ist nicht verfügbar.")
     message = str(error.get("message", "")).strip()
     return ProviderUnavailable(f"Codex App Server · {method}: {message or 'keine gültige Antwort'}")
+
+
+class CodexTimeout(ProviderUnavailable):
+    """The CLI did not send the expected reply before the local deadline."""
+
+    def __init__(self, phase, seconds):
+        self.phase = phase
+        self.seconds = seconds
+        super().__init__(f"Codex-Zeitüberschreitung bei {phase} ({seconds:g} Sek. ohne passende Antwort).")
 
 
 class AppServer:
@@ -149,7 +172,7 @@ class AppServer:
         except OSError as error:
             raise ProviderUnavailable("Die Verbindung zum Codex App Server wurde beendet.") from error
 
-    def _wait(self, matches, timeout):
+    def _wait(self, matches, timeout, *, phase="einer Serveranfrage"):
         for index, message in enumerate(self.pending):
             if matches(message):
                 return self.pending.pop(index)
@@ -161,7 +184,7 @@ class AppServer:
                     raise queue.Empty
                 message = self.messages.get(timeout=remaining)
             except queue.Empty as error:
-                raise ProviderUnavailable("Der Codex App Server hat nicht rechtzeitig geantwortet.") from error
+                raise CodexTimeout(phase, timeout) from error
             if message is None:
                 code = self.process.poll()
                 suffix = f" (Exitcode {code})" if code is not None else ""
@@ -177,7 +200,7 @@ class AppServer:
         self.request_id += 1
         identifier = self.request_id
         self._send({"id": identifier, "method": method, "params": params or {}})
-        reply = self._wait(lambda msg: msg.get("id") == identifier, timeout)
+        reply = self._wait(lambda msg: msg.get("id") == identifier, timeout, phase=method)
         if "error" in reply:
             raise _error(method, reply["error"])
         result = reply.get("result")
@@ -210,23 +233,51 @@ class AppServer:
             raise _error("ChatGPT-Anmeldung", {"message": completed.get("error")})
         return self.account()
 
-    def model(self, requested):
-        requested_key = re.sub(r"[\s-]+", "-", requested.casefold().strip())
+    def _models(self):
         cursor = None
+        seen = set()
         while True:
             result = self.call("model/list", {"modelProvider": "openai", "cursor": cursor})
             for entry in result.get("data", []):
-                names = {re.sub(r"[\s-]+", "-", entry[field].casefold())
-                         for field in ("id", "model", "displayName") if isinstance(entry.get(field), str)}
-                if requested_key in names and not entry.get("hidden"):
-                    if not any(option.get("reasoningEffort") == EFFORT
-                               for option in entry.get("supportedReasoningEfforts", [])):
-                        raise ProviderUnavailable(f"{requested} bietet in diesem Konto keine Denkstufe „Gering“ an.")
-                    return entry["model"]
-            next_cursor = result.get("nextCursor")
-            if not next_cursor or next_cursor == cursor:
-                raise ProviderUnavailable(f"{requested} ist in diesem ChatGPT-Konto nicht verfügbar.")
-            cursor = next_cursor
+                if isinstance(entry, dict) and isinstance(entry.get("model"), str) and not entry.get("hidden"):
+                    yield entry
+            cursor = result.get("nextCursor")
+            if not cursor or cursor in seen:
+                return
+            seen.add(cursor)
+
+    @staticmethod
+    def _supports_low(entry):
+        return any(isinstance(option, dict) and option.get("reasoningEffort") == EFFORT
+                   for option in entry.get("supportedReasoningEfforts", []))
+
+    def model_options(self):
+        options = {}
+        for entry in self._models():
+            if self._supports_low(entry):
+                name = entry.get("displayName")
+                options.setdefault(entry["model"], name if isinstance(name, str) and name.strip() else entry["model"])
+        return tuple(sorted(options.items(), key=lambda item: (item[1].casefold(), item[0])))
+
+    def model(self, requested):
+        requested_key = re.sub(r"[\s-]+", "-", requested.casefold().strip())
+        # Prefer an exact stable model ID over a potentially shared display alias.
+        alias = None
+        for entry in self._models():
+            names = {re.sub(r"[\s-]+", "-", entry[field].casefold().strip())
+                     for field in ("id", "model", "displayName") if isinstance(entry.get(field), str)}
+            if requested_key == entry["model"].casefold():
+                return self._compatible_model(entry, requested)
+            if requested_key in names and alias is None:
+                alias = entry
+        if alias is not None:
+            return self._compatible_model(alias, requested)
+        raise ProviderUnavailable(f"{requested} ist in diesem ChatGPT-Konto nicht verfügbar.")
+
+    def _compatible_model(self, entry, requested):
+        if not self._supports_low(entry):
+            raise ProviderUnavailable(f"{requested} bietet in diesem Konto keine Denkstufe „Gering“ an.")
+        return entry["model"]
 
     def included_quota(self, model):
         current = self.call("account/rateLimits/read")
@@ -275,7 +326,7 @@ class AppServer:
             raise _error("turn/start", None)
         completed = self._wait(lambda msg: msg.get("method") == "turn/completed"
                                and (msg.get("params") or {}).get("threadId") == thread_id
-                               and msg["params"].get("turn", {}).get("id") == turn_id, 240)["params"]["turn"]
+                               and msg["params"].get("turn", {}).get("id") == turn_id, 240, phase="der Übersetzungsantwort")["params"]["turn"]
         items = [msg["params"]["item"] for msg in self.pending
                  if msg.get("method") == "item/completed" and msg["params"].get("turnId") == turn_id]
         self.pending = [msg for msg in self.pending if (msg.get("params") or {}).get("turnId") != turn_id]
@@ -321,6 +372,13 @@ def sign_in():
         server.login()
 
 
+def model_options():
+    """Query the signed-in catalog without inference or quota consumption."""
+    with AppServer() as server:
+        server.account()
+        return server.model_options()
+
+
 def test_model(model):
     with ChatGPT(model) as engine:
-        return engine.translate("en", ["The lantern is still burning."], {})[0]
+        return engine.translate("en", [TEST_SENTENCE], {})[0]

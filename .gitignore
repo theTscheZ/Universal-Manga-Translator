@@ -7,3 +7,9 @@ demo-output/
 /node_modules/
 
 *.manga-work/
+
+# Local cloud credentials and provider CLI state.
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/

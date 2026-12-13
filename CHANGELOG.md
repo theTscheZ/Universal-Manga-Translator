@@ -1,6 +1,100 @@
 # Changelog
 
-- Der Comic-Textdetektor sucht auch auf einfarbig dunklen Flächen und nach einzelnen Zeilen auf Weiß. Der Satz orientiert sich am Originaltext. Identische Texte und verdächtige Änderungen an kurzen Ausrufen behalten ihre Originalschrift.
+## Gebündelte Übersetzung
+
+- Jede Blase hat einen festen Antwortschlüssel, damit vertauschte oder fehlende Seiten-/Blasen-IDs weniger Einzelanfragen auslösen. Ungültige Antworten werden weiterhin nicht eingesetzt.
+
+## Codex-Zeitüberschreitungen
+
+- Die Warteschlange pausiert mit genauerer Meldung, statt weitere Kapitel mit demselben Problem abzuarbeiten. Fortsetzen verwendet gespeicherte OCR und Übersetzungen.
+
+## Warteschlange
+
+- Ein eigener Schalter pausiert und startet die gesamte Warteschlange unabhängig von der Auswahl. Beim Fortsetzen bleiben manuell pausierte Aufträge pausiert.
+
+## Cloud-Upload
+
+- Fertige PDFs können an Backblazes offizielle Upload-Pods unter `backblaze.com` gesendet werden; HTTPS, Uploadpfad und Bucket bleiben geprüft.
+
+- Fertige PDFs in der Bibliothek einzeln oder gesammelt online hochladen. Optional neue Exporte automatisch übertragen. Der Verbindungsstatus ist getrennt von der lokalen PDF; Windows schützt gespeicherte Anmeldedaten.
+- Neue PDF-Exporte behalten direkt die kleinere, verlustfrei optimierte Fassung.
+
+- Optionaler privater Supabase-Katalog und B2-Upload für fertig exportierte Kapitel. Beim Upload wird nur eine kleinere, verlustfrei optimierte PDF verwendet; die lokale PDF bleibt unverändert.
+
+- „Schritt wiederholen“ setzt Ergebnisse ab dem gewählten Schritt im selben Auftrag zurück und läuft automatisch weiter. Originalseiten bleiben erhalten. Verwaiste Zielreservierungen ohne Dateien erzwingen kein Namenssuffix mehr. Neue Arbeitsordner nutzen einen gemeinsamen internen Ordner ohne Hash im Kapitelnamen.
+
+- Die ChatGPT-Übersetzung in der Warteschlange bündelt bis zu fünf benachbarte Seiten, vermeidet kleine Restblöcke und ordnet Antworten über geprüfte Seiten- und Blasen-IDs zu. Einzeltests und gespeicherter Fortschritt bleiben erhalten.
+
+- Seitentests lassen sich in der Warteschlange direkt mit kompakter Seitenwahl und Schrittauswahl starten. Der Dialog aus dem Kontextmenü öffnet sich beim Mauszeiger und passt sich seinem Inhalt an.
+- Das Hauptfenster startet beim ersten Mal maximiert und stellt danach die zuletzt verwendete Fenstergröße, Position und den Maximierungszustand wieder her.
+
+- „Text am Rand trotzdem einsetzen“ kann einen einzelnen fehlerhaften Buchstabenrahmen an einer ansonsten bestätigten Zeile korrigieren, ohne OCR und Übersetzung zu wiederholen.
+- Baberu prüft breite helle Schriftzüge auf farbigem Grund in überlappenden Wortgruppen. Unbestätigte Fehlablesungen werden nicht allein durch die Sprachprüfung freigegeben.
+
+- Seitenvergleich zeigt den laufenden OCR-Test und lädt danach dessen neue Rahmen und Lesungen. Übersetzen ist ein separater Klick; der ursprüngliche Export bleibt unverändert.
+- Knöpfe verwenden die für ihre sichtbaren Beschriftungen nötige Breite.
+
+- Bibliothek: Beim bestätigten Löschen werden auch leere Kapitelordner und eindeutig zugehörige Begleitdateien entfernt. Ordner mit fremdem Inhalt und übergeordnete Serienordner bleiben erhalten.
+
+- Bibliothek und Warteschlange: Klick auf einen Spaltenkopf sortiert auf- oder absteigend. Kapitelnummern und Startzeiten werden numerisch bzw. chronologisch sortiert; die Ausführungsreihenfolge bleibt unverändert.
+
+- Optionaler Textersatz am Rand: bestätigte Buchstaben dürfen angrenzende Zeichnung lokal übermalen. Nur bei aktivierter Einstellung; im Bericht gekennzeichnet.
+
+- Identische Übersetzungen lassen die Originalschrift stehen. Auffällige Baberu-Lesungen werden gezielt lokal erneut gelesen; schmale rot-weiß umrandete Texte auf Cyan erhalten einen eigenen OCR-Durchlauf.
+
+- Rechtsklick auf Textspalten in Bibliothek und Warteschlange öffnet wieder das Aktionsmenü statt des allgemeinen Kopiermenüs.
+
+- Tabellenspalten passen sich automatisch an die Überschrift und den breitesten Inhalt der gefilterten Liste an. Ziehen überschreibt die Breite, Doppelklick auf den Spaltentrenner schaltet zurück auf automatisch.
+
+- Bibliothek: heruntergeladene Originalbilder, gerenderte Seiten und fertige PDFs gemeinsam verwalten. Auswahlrahmen und Entf; bestätigte Löschung entfernt nur zugeordnete Dateien, keine privaten Importquellen.
+
+- Warteschlange, Bibliothek und Verlauf zeigen freie, verstellbare Spalten statt zusammengesetzter Zeilentitel; Datum basiert auf dem gespeicherten letzten Start.
+- Dropdowns sind kompakt und nicht als Textfelder markierbar. Der ChatGPT-Picker zeigt Modellnamen ohne wiederholte IDs.
+
+- Warteschlange: sichtbarer Auswahlrahmen mit fester Auftragsvorschau. Markierungszahl und letzte Rückmeldung stehen getrennt unten.
+
+- Kontextmenüs werden vor dem Öffnen vollständig aufgebaut; Windows zeichnet sie mit seinem Systemstil.
+- Entf entfernt markierte Aufträge aus der Warteschlange, ohne Dateien zu löschen. Die Einträge sind im Verlauf wiederherstellbar.
+
+- UI-Aufbau beschleunigt: nur die sichtbare Ansicht zeichnet, gerundete Elemente verwenden schnellere Flächen, und der Seitenvergleich zeigt Original und Deutsch gemeinsam.
+
+- Einheitliches Desktop-Design mit gerundeten Bedienelementen, neu gegliederten Ansichten, übersichtlichem Modellstatus und fest erreichbarem Speichern in den Einstellungen.
+
+- Warteschlange: Kapitelauswahl per Ziehen, Shift und Strg, Abwahl auf freien Flächen und direktes Rechtsklickmenü mit passenden Kapitelaktionen.
+
+- Überflüssige Scrollbalken ausgeblendet und Warteschlangenmenü nur noch beim Öffnen aktualisiert.
+
+- „Weiter“ und PDF-Export bleiben auf den ausgewählten Testseiten, auch bei älteren Testkopien. Die Warteschlange zeigt die nächste Aktion und Seitenauswahl deutlicher.
+
+- Sicher lokalisierte Zeilen an problematischen Blasenrändern sowie helle freistehende Umrisstexte verarbeiten; stufenförmig verbundene Kästen von rechts oben beginnen.
+
+- Einzelne Verarbeitungsschritte auf ausgewählten Seiten in nicht destruktiven Testkopien wiederholen.
+- Deutschen Satz mit lokalem Trennwörterbuch besser an schmale Sprechblasen anpassen.
+
+- Klare englische Baberu-Lesungen nur einmal prüfen; schwierige Blasen behalten die bisherigen Kontrollläufe.
+- ChatGPT-Modellmenü zeigt die Auswahl ohne dauerhaft markierten Text.
+
+- Kapiteldownload, OCR, Übersetzung, Textersatz und PDF-Export separat oder automatisch starten. OCR und Übersetzungen bleiben beim Zwischenstopp gespeichert.
+
+- Windows-Setup installiert eine fehlende Codex CLI für die optionale ChatGPT-Anmeldung; vorhandene Installationen bleiben unverändert.
+
+- Verlauf mit Suche, reversiblem Bereinigen und Wiederherstellen; die Bibliothek und ihre Dateien bleiben erhalten.
+- Lokale Downloads (Baberu, Textdetektoren, Bergamot und Ollama) mit Größe und einzeln bestätigtem Löschen.
+- Warteschlangen-Steuerung ohne Auswahl: alle pausieren/abbrechen oder den zuletzt bearbeiteten Auftrag fortsetzen.
+
+- Mehrzeilige englische Baberu-Lesungen werden bei Bedarf enger oder gruppiert erneut gelesen; der Bericht nennt angenommene Zweitlesungen.
+
+- Ansichten und Dialoge sind scrollbar. OCR-Ausgaben, Statusmeldungen und andere Infotexte sind mit der Maus markierbar und kopierbar.
+
+- Unsichere Baberu-Lesungen werden separat und lokal durch Gemma 3 geprüft. Nur freigegebene Texte gehen an den gewählten Übersetzer.
+
+- Baberu liefert in der Vorschau und in neuen Kapitelaufträgen den gesamten OCR-Text. Tesseract liefert nur Positionen. Gelesener Text und sichere Ersetzbarkeit werden getrennt ausgewiesen.
+
+- Koharu Layout HighRes als alternativer lokaler Zusatzdetektor für Vorschau und neue Kapitelaufträge.
+
+- Zweite Ebene in der OCR-Vorschau: Comic-Detektor-Vorschläge vor dem Filtern, mit Modellwert und Ablehnungsgrund.
+
+- Lokale OCR-Vorschau unter Dateiimport: Regionen auf der Originalseite anklicken und Lesung oder Grund fürs Überspringen sehen.
 
 - Sparsamer ChatGPT-Modus mit GPT-6 Luna als Standard, kleineren Kontextausschnitten und gemeinsamer Transkriptprüfung und Übersetzung.
 - Hellere Suchschwellen für fehlende Blasen, Trennung von verbundenen Blasen mit schmalem Übergang und lesbare Mindestgröße beim Satz.

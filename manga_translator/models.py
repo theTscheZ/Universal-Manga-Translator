@@ -67,15 +67,29 @@ def _find_executable():
     return None
 
 
-def _request(route, value=None, timeout=4):
+def _request(route, value=None, timeout=4, method=None):
     request = Request(BASE_URL + route, None if value is None else json.dumps(value).encode("utf-8"),
-                      {"Content-Type": "application/json"})
+                      {"Content-Type": "application/json"}, method=method)
     return CLIENT.open(request, timeout=timeout)
 
 
-def installed_models():
+def installed_model_details():
     with _request("/api/tags") as response:
-        return [model["name"] for model in json.load(response)["models"]]
+        return json.load(response)["models"]
+
+
+def installed_models():
+    return [model["name"] for model in installed_model_details()]
+
+
+def remove_model(name):
+    validate_model(name)
+    if not name or name not in installed_models():
+        raise ValueError("Dieses Ollama-Modell ist nicht mehr installiert.")
+    with _request("/api/delete", {"model": name}, timeout=30, method="DELETE"):
+        pass
+    if name in installed_models():
+        raise RuntimeError("Ollama meldet das Modell weiterhin als installiert.")
 
 
 def ensure_server(install=False):

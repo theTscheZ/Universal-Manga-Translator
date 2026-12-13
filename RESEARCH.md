@@ -1,5 +1,18 @@
 # Recherche und CPU-Benchmark
 
+## Sprachplausibilität nach Baberu
+
+- [Ollama-Bibliothek: Gemma 3 1B](https://ollama.com/library/gemma3:1b), ungefähr 806 MB, Gemma-Nutzungsbedingungen. Nur auf Nutzeranfrage geladen, Gewichte bleiben außerhalb des Projekts.
+- [Ollama: strukturierte Ausgaben](https://docs.ollama.com/capabilities/structured-outputs). Der lokale Check liefert nur Ja/Nein je Text-ID und darf nichts umschreiben. Sprachplausibilität allein beweist keine genaue Transkription.
+- Lokaler Kurztest mit dem Gemma-3-1B-Gewicht aus der Ollama-Bibliothek und llama.cpp: 13/13 synthetische englische, japanische und chinesische Beispiele wie erwartet, inklusive gedehnter Dialoge und Zeichenmüll. Keine Aussage über die Trefferquote auf ganzen Seiten; Ollama-HTTP und Übergabe an die Übersetzung sind zusätzlich mit Test-Doubles abgedeckt.
+
+Die OCR-Vorschau bietet [Baberu OCR v1.2](https://huggingface.co/genshiai-daichi/baberu-ocr) als lokalen Vergleich auf ausgewählten Ausschnitten. Die Apache-2.0-Modelldateien werden aus Revision `b986843` separat geladen und geprüft. Die Trainingsdaten stammen unter anderem aus Manga109-s; sie werden nicht mitgeliefert.
+
+## Koharu Layout HighRes
+
+- [Original](https://huggingface.co/mayocream/koharu-layout-highres), Mayo Takanashi, Apache 2.0. [ONNX-Export mit Lizenz und NOTICE](https://huggingface.co/erdeneetemp/koharu-layout-highres-onnx), unveränderte Gewichte der Originalrevision `68077eb`, SHA-256 im Installer festgelegt. Keine Modellgewichte oder Trainingsbilder im Repository.
+- Koharu unterscheidet Dialog/Text und SFX. Nur die beiden Textklassen erscheinen in der Vorschau; Koharu-Boxen und Masken lokalisieren die Region, die der bestehende OCR-/Renderpfad liest. Die normalen Regeln für sichere Bildbearbeitung bleiben aktiv.
+
 Stand 10. Dezember 2026. Revisionen wurden über Git ermittelt, öffentliche Releases separat über GitHub geprüft. Für die eigenen Repositories waren weder in den geprüften Ständen noch in den GitHub-Repositorydaten explizite Lizenzen ausgewiesen. Der Prototyp enthält eigenen Code. Für spätere Übernahme und Verteilung sind die Rechte an den jeweiligen Komponenten und Assets zu dokumentieren.
 
 ## Eigene Referenzprojekte
@@ -96,9 +109,3 @@ Der offizielle Codex App Server erkannte im Entwicklungsrechner die vorhandene C
 Die sparsame ChatGPT-Option bündelt beide Modellschritte. Eine synthetische Seite mit zwei Blasen durchläuft Transkript und PDF mit genau einer Modellanfrage gegen den Protokolltestserver. Auf den Beelzebub-Originalen wurden die Furuichi-Blase und die Aufforderung auf der Farbseite erkannt. Die miteinander verbundenen Blasen auf Seite 6 ergeben zwei getrennte OCR-Einträge. Das Wort „DOWN“ auf Seite 8 wurde bei einem gezielten Satzversuch vollständig aus der Blase entfernt. Für frei gesetzten Text auf strukturiertem Hintergrund und für die Übersetzungsqualität und Kontingentkosten mit Luna steht ein weiterer Vergleich aus.
 
 Auf den Beelzebub-Seiten 9 und 10 verbessert ein lokaler OCR-Zweitversuch mit entzerrter Schrift die Ausrufe „DON’T SPLIT HIM!!!“ und „ENOUGH!! …THAT’S IMPOSSIBLE!“. „ARE YOU MOCKING YOUR READERS?!“ wurde zuvor erkannt, bei der Bereinigung aber durch ein Randpixel im zusätzlichen Sicherheitsabstand blockiert. Alle drei Ausrufe ließen sich mit manuell eingesetzten deutschen Testtexten in ihre Originalblasen setzen. Freistehende Ausrufe über Zeichnungen bleiben offen.
-
-## Bildschutz und Text auf Schwarz
-
-Auf einer selbst erstellten Seite hat der lokale Comic-Textdetektor zusammen mit Tesseract drei Texte erkannt. Weiße Schrift und schwarz gefüllte Buchstaben mit weißer Kontur auf Schwarz erhielten jeweils weiße deutsche Schrift. Die ergänzende Zeilensuche fand den dritten Text neben einer Zeichnung auf Weiß. Die Zeichnung blieb im Pixelvergleich unverändert. Der Test prüft die Texterkennung und den Satz mit vorgegebenen deutschen Texten.
-
-Auf den Beelzebub-Originalseiten 8 bis 10 gelangen fünf gezielte Satzversuche in insgesamt rund 63 Sekunden inklusive Erkennung bei parallelem Testbetrieb. Der kleine schräge Zusatz unter „I’m going on a date“ wurde als „ein. eae“ fehlgelesen. Die abgesetzte unsichere Zeile bleibt als Original erhalten und erhält einen eigenen Berichtseintrag. Die Pixel in diesem unteren Bereich blieben unverändert. Zusätzliche Modellanfragen für diese Prüfung waren nicht nötig.

@@ -31,7 +31,7 @@ Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollstä
 
 ## Qualitätsrunde vor dem Android-Reader
 
-PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Die Texterkennung wurde mit einer zusätzlichen lokalen Option für schwierige Seiten erweitert. Der nächste Qualitätstest verwendet ein repräsentatives Kapitel und misst erkannte Dialoge, OCR-Fehler und die Übersetzung mit Qwen getrennt. Anschließend folgt der Android-Reader aus Meilenstein 4.
+PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Koharu und Baberu ergänzen die Texterkennung für schwierige Seiten. Ein lokaler Sprachcheck für unsichere Lesungen ist von der Wahl des Übersetzungsmodells getrennt. Der nächste Qualitätstest misst erkannte Dialoge, OCR-Fehler und Übersetzungsqualität getrennt auf einem repräsentativen Kapitel. Anschließend folgt der Android-Reader aus Meilenstein 4.
 
 ## Windows-Veröffentlichung
 
@@ -46,7 +46,3 @@ Geordnete Blasen und Panelhinweise werden im Ollama-Modus übergeben. Wortbetonu
 Die Transkriptprüfung und die anschließende Übersetzung von Satzgruppen sind eigene Schritte. Für den nächsten Vergleich dienen Transkript, Blasengruppen und PDF derselben Beelzebub-Seiten. Für einen automatischen Schriftvergleich sind ein lizenzierter Fontbestand und ein Vergleich der sichtbaren Buchstabenformen je Blase vorzubereiten.
 
 Der optionale ChatGPT-Modus verwendet den offiziellen Codex App Server. Der Kapitelablauf bis zum PDF ist mit einem Protokolltestserver geprüft. Der erste Live-Lauf hängt vom Zugriff auf das im Konto enthaltene Codex-Kontingent ab.
-
-## Qualität der Texterkennung
-
-Die Suche auf einfarbig dunklen Flächen und der Satz rund um die ursprünglichen Wörter sind umgesetzt. Als Nächstes bleiben Schrift über detailreichen Zeichnungen und die Unterscheidung von stilisierten Rufen und Dialogen zu prüfen.

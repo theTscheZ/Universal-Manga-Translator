@@ -8,6 +8,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from . import open_ink
+
 
 @lru_cache(maxsize=64)
 def _font(path, size):
@@ -98,6 +100,51 @@ def _words(text):
             for word in re.finditer(r"\S+", clean)]
 
 
+def line_bounds(boxes):
+    """Word geometry grouped in reading-line order (without trusting Tesseract text)."""
+    groups = []
+    for left, top, width, height in sorted(boxes, key=lambda box: box[1] + box[3] / 2):
+        center = top + height / 2
+        if groups and abs(groups[-1][0] - center) < min(groups[-1][1], height) * .55:
+            groups[-1][2].append((left, top, width, height))
+        else:
+            groups.append((center, height, [(left, top, width, height)]))
+    return [(min(b[0] for b in group), min(b[1] for b in group),
+             max(b[0] + b[2] for b in group), max(b[1] + b[3] for b in group))
+            for _, _, group in groups]
+
+
+def tiny_uncovered_rim(grayscale, region, reading, threshold):
+    """Flag a short word whose missing side stroke appears inside the balloon."""
+    height, width = grayscale.shape
+    if region.detected_text or width > 68 or reading.vertical or len(reading.words) != 1:
+        return None
+    x, y, w, h = reading.words[0]
+    if h < 6 or h > 23 or w < h * 2 or y < 5 or y + h + 5 >= height:
+        return None
+    mask = region.mask > 0
+    rows = np.r_[y - 4:y - 1, y + h + 1:y + h + 4]
+    spans = [np.flatnonzero(mask[row]) for row in rows]
+    if any(not len(span) for span in spans):
+        return None
+    lefts = [span[0] for span in spans]
+    rights = [span[-1] for span in spans]
+    if np.ptp(lefts) > 4 or np.ptp(rights) > 4:
+        return None
+    left, right = int(np.median(lefts)), int(np.median(rights))
+    y1, y2 = y - 1, y + h + 1
+    # Look just next to the placed word, inside a contour interpolated from
+    # clean rows above and below. Don't mistake the dark outline for a glyph.
+    for a, b in ((max(left + 2, x + w - 1), min(right - 1, x + w + h + 1)),
+                 (max(left + 2, x - h - 1), min(right - 1, x + 1))):
+        if b <= a:
+            continue
+        missing = (grayscale[y1:y2, a:b] < threshold) & ~mask[y1:y2, a:b]
+        if np.count_nonzero(missing) >= max(6, h) and np.count_nonzero(np.any(missing, axis=1)) >= h * .55:
+            return (left + 1, y, right, y + h)
+    return None
+
+
 def plain_text(text):
     return " ".join(word for word, _ in _words(text))
 
@@ -123,64 +170,282 @@ def _line(words, fonts):
             max(box[2] for box in bounds), max(box[3] for box in bounds)), runs
 
 
-def _layout(words, safe_region, paths, max_size, min_size=11):
+@lru_cache(maxsize=1)
+def _german_hyphenator():
+    try:
+        from pyphen import Pyphen
+        return Pyphen(lang="de_DE", left=3, right=3)
+    except (ImportError, OSError, KeyError):
+        # Existing installations still render if setup has not been rerun.
+        return None
+
+
+@lru_cache(maxsize=4096)
+def _word_breaks(word):
+    # Keep punctuation attached and avoid splitting acronyms, numbers, links
+    # or stylized non-dictionary tokens. Existing hyphens remain a valid break.
+    if len(word) > 64:
+        return ()
+    match = re.fullmatch(r"[„‚«»\"'(]*([A-Za-zÄÖÜäöüßẞ]+(?:-[A-Za-zÄÖÜäöüßẞ]+)*)(?:[.,!?…;:„“”‚‘’«»\"')]+)?", word)
+    if not match:
+        return ()
+    body = match[1]
+    offset = match.start(1)
+    breaks = []
+    dictionary = None
+    for part in body.split("-"):
+        if offset != match.start(1) and len(part) >= 2:
+            breaks.append((offset, ""))
+        if len(part) >= 6 and not part.isupper():
+            dictionary = dictionary or _german_hyphenator()
+            if dictionary:
+                # The algorithm inserts only a visible line-final hyphen. Skip
+                # any special patterns which would alter the spelling itself.
+                breaks.extend((offset + int(position), "-") for position in dictionary.positions(part)
+                              if not getattr(position, "data", None))
+        offset += len(part) + 1
+    return tuple(breaks)
+
+
+def _line_options(words, breaks, first):
+    """Yield the visible words and continuation state at each legal line end."""
+    index, offset = first
+    complete = []
+    for i in range(index, len(words)):
+        word, bold = words[i]
+        start = offset if i == index else 0
+        for split, suffix in breaks[i]:
+            if split - start >= 3:
+                yield (*complete, (word[start:split] + suffix, bold)), (i, split), bool(suffix)
+        complete.append((word[start:], bold))
+        yield tuple(complete), (i + 1, 0), False
+
+
+def _stepped_caption(mask):
+    """Find two rectangular text zones in a joined, upper-right to lower-left caption."""
+    ys = np.flatnonzero(np.any(mask != 0, axis=1))
+    if len(ys) < 30:
+        return None
+    top, height = ys[0], ys[-1] - ys[0] + 1
+    width = mask.shape[1]
+    tolerance = max(2, round(width * .018))
+
+    def band(start, end):
+        spans = []
+        for row in mask[top + round(height * start):top + round(height * end)]:
+            active = np.flatnonzero(row)
+            if not len(active) or len(active) < active[-1] - active[0] + 1 - tolerance:
+                return None
+            spans.append((active[0], active[-1]))
+        left, right = np.array(spans).T
+        if np.ptp(left) > tolerance or np.ptp(right) > tolerance:
+            return None
+        return float(np.median(left)), float(np.median(right))
+
+    upper, middle, lower = band(.12, .24), band(.43, .57), band(.77, .89)
+    if any(part is None for part in (upper, middle, lower)):
+        return None
+    left_top, right_top = upper
+    left_mid, right_mid = middle
+    left_bottom, right_bottom = lower
+    if not (abs(left_mid - left_bottom) <= tolerance and abs(right_mid - right_top) <= tolerance
+            and left_top - left_bottom >= width * .19 and right_top - right_bottom >= width * .19
+            and right_bottom - left_top >= max(6, width * .07)
+            and right_top - left_top >= width * .25 and right_bottom - left_bottom >= width * .25):
+        return None
+
+    # The shoulder and notch reconstruct the two overlapping rectangles.
+    # Let both blocks use their full height. A line can borrow a small
+    # amount of width at the join; the real outline still clips the mask.
+    shared = []
+    for y in ys:
+        xs = np.flatnonzero(mask[y])
+        if xs[0] <= (left_bottom + left_top) / 2 and xs[-1] >= (right_bottom + right_top) / 2:
+            shared.append(int(y))
+    if len(shared) < height * .12:
+        return None
+    borrow = max(3, round(width * .10))
+    return ((max(0, round(left_top) - borrow), int(top), round(right_top) + 1, shared[-1] + 1),
+            (round(left_bottom), shared[0], min(width, round(right_bottom) + 1 + borrow), int(ys[-1]) + 1))
+
+
+def _placement_bounds(layout):
+    line_boxes = []
+    for runs, x, baseline in layout:
+        boxes = [(left + x + offset, top + baseline, right + x + offset, bottom + baseline)
+                 for text, offset, font in runs
+                 for left, top, right, bottom in (font.getbbox(text, anchor="ls"),)]
+        line_boxes.append((min(box[0] for box in boxes), min(box[1] for box in boxes),
+                           max(box[2] for box in boxes), max(box[3] for box in boxes)))
+    return line_boxes
+
+
+def _separate_blocks(first, second, gap):
+    # The overlap is shared layout space, not part of either printed block.
+    # Avoid collisions, but don't leave an artificial horizontal gutter.
+    one, two = _placement_bounds(first), _placement_bounds(second)
+    return (one[0][1] < two[0][1] and
+            all(r1 + gap <= l2 or r2 + gap <= l1 or b1 + gap <= t2 or b2 + gap <= t1
+                for l1, t1, r1, b1 in one for l2, t2, r2, b2 in two))
+
+
+def _stepped_layout(words, safe, boxes, paths, maximum, minimum):
+    if not words or len(words) > 160:
+        return None
+    def text_masks(bounds):
+        return tuple(safe[y0:y1, x0:x1] for x0, y0, x1, y1 in bounds)
+
+    masks = text_masks(boxes)
+    if any(not mask.size for mask in masks):
+        return None
+
+    def place(group, index, size, bounds=boxes, regions=masks):
+        if (local := _layout(group, regions[index], paths, size, min_size=size)) is not None:
+            x0, y0, _, _ = bounds[index]
+            return [(runs, x + x0, baseline + y0) for runs, x, baseline in local]
+        return None
+
+    # A very short caption can read naturally as one block. For longer ones
+    # keep complete words in each box whenever the readable font range allows.
+    if len(words) < 4:
+        for size in range(maximum, minimum - 1, -1):
+            if (layout := place(words, 0, size)) is not None:
+                return layout
+    areas = [np.count_nonzero(mask) for mask in masks]
+    if not all(areas):
+        return None
+    upper_share = areas[0] / sum(areas)
+    lengths = [len(word) + 1 for word, _ in words]
+    cumulative = np.cumsum(lengths) / sum(lengths)
+
+    def cost(split):
+        prefix = words[split - 1][0].rstrip('”»“"’)')
+        boundary = .13 if prefix.endswith((".", "!", "?", "…", ";", ":")) else .08 if prefix.endswith(",") else 0
+        return abs(cumulative[split - 1] - upper_share) - boundary
+
+    min_words = 2 if len(words) >= 4 else 1
+    splits = sorted(range(min_words, len(words) - min_words + 1), key=cost)
+    upper, lower = boxes
+    seam = round((upper[3] + lower[1]) / 2)
+    for size in range(maximum, minimum - 1, -1):
+        gap = max(3, round(size * .35))
+        for split in splits:
+            first = place(words[:split], 0, size)
+            if first is not None and (second := place(words[split:], 1, size)) is not None:
+                if _separate_blocks(first, second, gap):
+                    return first + second
+        # If both centered blocks need the same pixels, use the invisible
+        # seam as a fallback instead of letting the blocks overlap.
+        divided = ((*upper[:3], seam - gap // 2),
+                   (lower[0], seam + (gap + 1) // 2, *lower[2:]))
+        trimmed = text_masks(divided)
+        if all(mask.size for mask in trimmed):
+            for split in splits:
+                first = place(words[:split], 0, size, divided, trimmed)
+                if first is not None and (second := place(words[split:], 1, size, divided, trimmed)) is not None:
+                    return first + second
+    return None
+
+
+def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, anchor_y=None):
     height, width = safe_region.shape
     if not words or len(words) > 160:
         return None
 
     # Integral sum checks the full text bounding box, including ascenders and descenders.
     blocked = cv2.integral((safe_region == 0).astype(np.uint8))
+    whole_words = ((),) * len(words)
+    hyphenated = None
+    end = (len(words), 0)
     for size in range(max_size, min_size - 1, -1):
         fonts = tuple(_font(path, size) for path in paths)
         ascent = max(font.getmetrics()[0] for font in fonts)
         descent = max(font.getmetrics()[1] for font in fonts)
         stride = round((ascent + descent) * 0.95)
-        possible = min(len(words), max(1, height // stride))
-        target_width = _line(words, fonts)[0][2]
+        possible = max(1, height // stride)
+        bounds = _line(words, fonts)[0]
+        target_width = bounds[2] - bounds[0]
 
-        @lru_cache(maxsize=None)
-        def line_layout(first, end):
-            return _line(words[first:end], fonts)
+        @lru_cache(maxsize=2048)
+        def position(bounds, baseline):
+            left, top, right, bottom = bounds
+            x = (width - right - left) // 2
+            x1, x2 = x + left, x + right + 1
+            y1, y2 = baseline + top, baseline + bottom + 1
+            if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+                return None
+            if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
+                columns = blocked[y2] - blocked[y1]
+                span = x2 - x1
+                starts = np.flatnonzero(columns[span:] == columns[:-span])
+                if not len(starts):
+                    return None
+                x = int(starts[np.argmin(abs(starts - x1))]) - left
+            return x
 
-        for lines in range(1, possible + 1):
-            start = (height - (lines - 1) * stride - ascent - descent) // 2 + ascent
-            target = target_width / lines
+        # Prefer natural word spacing at the same size, but allow dictionary
+        # breaks before shrinking text. Only load the dictionary when it helps.
+        for split_words in (False, True):
+            if split_words and hyphenated is None:
+                hyphenated = tuple(_word_breaks(word) for word, _ in words)
+            breaks = hyphenated if split_words else whole_words
+            if split_words and not any(breaks):
+                continue
+            max_lines = min(160, possible, len(words) + sum(map(len, breaks)))
 
-            @lru_cache(maxsize=None)
-            def fit(row, first):
-                if row == lines:
-                    return (0.0, ()) if first == len(words) else None
-
-                baseline = start + stride * row
-                last = len(words) - (lines - row - 1)
-                best = None
-                for end in range(first + 1, last + 1):
-                    (left, top, right, bottom), runs = line_layout(first, end)
-                    if right - left + 1 > width:
-                        break
-                    x = (width - right - left) // 2
-                    x1, x2 = x + left, x + right + 1
-                    y1, y2 = baseline + top, baseline + bottom + 1
-                    if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+            @lru_cache(maxsize=2048)
+            def visible_lines(first):
+                options = []
+                for pieces, after, with_hyphen in _line_options(words, breaks, first):
+                    extent, runs = _line(pieces, fonts)
+                    if extent[2] - extent[0] + 1 > width:
+                        # An appended hyphen may make a split wider than a
+                        # later unhyphenated end, so stop only at a whole word.
+                        if not after[1]:
+                            break
                         continue
-                    if blocked[y2, x2] - blocked[y1, x2] - blocked[y2, x1] + blocked[y1, x1]:
-                        columns = blocked[y2] - blocked[y1]
-                        span = x2 - x1
-                        starts = np.flatnonzero(columns[span:] == columns[:-span])
-                        if not len(starts):
+                    options.append((extent, runs, after, with_hyphen))
+                return options
+
+            for lines in range(min_lines, max_lines + 1):
+                span = (lines - 1) * stride + ascent + descent
+                start = (height - span) // 2 + ascent
+                if anchor_y is not None:
+                    # Shift the entire block, not just individual lines, and
+                    # keep ordinary line spacing and font metrics intact.
+                    start = int(np.clip(round(anchor_y - span / 2), 0, max(0, height - span))) + ascent
+                target = target_width / lines
+
+                @lru_cache(maxsize=None)
+                def fit(row, first):
+                    if row == lines:
+                        return (0.0, ()) if first == end else None
+                    if first == end:
+                        return None
+                    baseline = start + stride * row
+                    best = None
+                    for bounds, runs, after, with_hyphen in visible_lines(first):
+                        if (row + 1 == lines) != (after == end):
                             continue
-                        x = int(starts[np.argmin(abs(starts - x1))]) - left
-                    tail = fit(row + 1, end)
-                    if tail is None:
-                        continue
-                    penalty = (right - left - target) ** 2 + tail[0]
-                    if best is None or penalty < best[0]:
-                        best = penalty, ((runs, x, baseline), *tail[1])
-                return best
+                        x = position(bounds, baseline)
+                        if x is None:
+                            continue
+                        tail = fit(row + 1, after)
+                        if tail is None:
+                            continue
+                        left, _, right, _ = bounds
+                        penalty = (right - left - target) ** 2 + tail[0]
+                        if with_hyphen:
+                            penalty += (size * 1.5) ** 2
+                            if first[1]:
+                                penalty += size ** 2
+                        if best is None or penalty < best[0]:
+                            best = penalty, ((runs, x, baseline), *tail[1])
+                    return best
 
-            best = fit(0, 0)
-            if best is not None:
-                return best[1]
+                best = fit(0, (0, 0))
+                if best is not None:
+                    return best[1]
     return None
 
 
@@ -213,59 +478,267 @@ def _nearby_letters(raw, ink, interior, glyph_size, vertical):
     return out
 
 
-def plausible_text(region, reading):
-    # Reject isolated "words" the size of a face, and disconnected clusters
-    # that must never be treated as a single paragraph.
-    if not reading.words:
+def _exact_word_area(shape, words):
+    area = np.zeros(shape, np.uint8)
+    for x, y, w, h in words:
+        cv2.rectangle(area, (x, y), (x + w - 1, y + h - 1), 255, cv2.FILLED)
+    return area > 0
+
+
+def _small_rim_overlap(raw, safe, words):
+    confirmed = raw & _exact_word_area(raw.shape, words)
+    outside = np.count_nonzero(confirmed & ~safe)
+    inside = np.count_nonzero(confirmed & safe)
+    return 0 < outside <= 12 and outside <= .014 * inside
+
+
+def _verified_rim_clip(raw, interior, words):
+    """Allow a little clipping only when the exact OCR boxes mostly remain inside."""
+    confirmed = raw & _exact_word_area(raw.shape, words)
+    outside = np.count_nonzero(confirmed & ~interior)
+    inside = np.count_nonzero(confirmed & interior)
+    if not (inside >= 32 and 0 < outside <= 96 and outside <= .20 * inside):
         return False
-    if reading.language != "en" or reading.vertical:
-        return True
-    heights = [h for _, _, _, h in reading.words]
-    size = float(np.median(heights))
-    if size > 0.48 * min(region.mask.shape) and not region.detected_text:
-        return False
-    if max(heights) > size * 2.8:
-        return False
-    for axis in (0, 1):
-        edge = None
-        for word in sorted(reading.words, key=lambda item: item[axis]):
-            start, length = word[axis], word[axis + 2]
-            if edge is not None and start - edge > size * (2.5 if axis == 0 else 1.7):
-                return False
-            edge = max(edge or 0, start + length)
+    for x, y, w, h in words:
+        area = np.s_[max(0, y):y + h, max(0, x):x + w]
+        exact = confirmed[area]
+        # Never erase a word that's essentially outside the usable contour.
+        if np.count_nonzero(exact & ~interior[area]) > .28 * np.count_nonzero(exact):
+            return False
     return True
 
 
-def _anchored_layout(words, safe, paths, maximum, minimum, reading, size):
-    # Allow wrapping around the source block, never around a panel centre.
-    height, width = safe.shape
-    x1 = min(x for x, y, w, h in reading.words)
-    y1 = min(y for x, y, w, h in reading.words)
-    x2 = max(x + w for x, y, w, h in reading.words)
-    y2 = max(y + h for x, y, w, h in reading.words)
-    pad = round(size * 2)
-    left, top = max(0, x1 - pad), max(0, y1 - pad)
-    right, bottom = min(width, x2 + pad), min(height, y2 + pad)
-    layout = _layout(words, safe[top:bottom, left:right], paths, maximum, min_size=minimum)
-    if layout:
-        return [(runs, x + left, baseline + top) for runs, x, baseline in layout]
-    return None
+
+def _outlined_edge(rgb, region, reading, text, fonts, *, custom_fonts=None, dry_run=False):
+    """Large, saturated display letters with a pale rim and offset shadow."""
+    if not region.detected_text or reading.vertical or len(reading.words) < 2:
+        return None
+    source = region.crop(rgb)
+    height, width = source.shape[:2]
+    if min(height, width) < 120:
+        return None
+    _, sat, value = cv2.split(cv2.cvtColor(source, cv2.COLOR_RGB2HSV))
+    core = (sat >= 105) & (value <= 222)
+    pale = (sat < 33) & (value >= 231)
+    expected = _exact_word_area(core.shape, reading.words)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(core.astype(np.uint8))
+    def grow(mask, radius):
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+        return cv2.dilate(mask.astype(np.uint8), kernel) > 0
+
+    nominal = np.median([word[3] for word in reading.words])
+    rim_size = max(3, min(5, round(nominal * .03)))
+    glyphs = []
+    for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if not (8 <= h <= nominal * 1.12 and 4 <= w <= nominal and area >= 30
+                and area >= .14 * w * h):
+            continue
+        part = np.s_[max(0, y-rim_size):y+h+rim_size, max(0, x-rim_size):x+w+rim_size]
+        component = labels[part] == index
+        if np.count_nonzero(component & expected[part]) < .84 * area:
+            continue
+        collar = grow(component, rim_size) & ~component
+        if np.count_nonzero(collar & pale[part]) >= .54 * np.count_nonzero(collar):
+            glyphs.append((index, x, y, w, h))
+    body = [row for row in glyphs if row[4] >= max(18, nominal * .24)]
+    expected_count = sum(character.isalnum() or character in "!?" for character in reading.text)
+    if not 6 <= expected_count <= 75 or not .80 * expected_count <= len(body) <= 1.20 * expected_count:
+        return None
+    size = int(np.median([h for _, _, _, _, h in body]))
+    if size < 24 or any(not .69 * size <= h <= 1.5 * size for _, _, _, _, h in body):
+        return None
+    bodies = np.isin(labels, [entry[0] for entry in body])
+    if not all(np.count_nonzero(bodies[y:y+h, x:x+w]) >= size for x,y,w,h in reading.words):
+        return None
+    nearby = grow(bodies, max(6, round(size * .32)))
+    dots = [index for index,x,y,w,h in glyphs if h < .4 * size
+            and np.any(nearby[y:y+h, x:x+w])]
+    selected = bodies | np.isin(labels, dots)
+    outline = grow(selected, min(12, max(4, round(size * .08))))
+    # The visible text may cast an offset shadow. Only follow dark pixels a
+    # short distance down/right of the verified stroke, not connected art.
+    shadow_zone = np.zeros_like(core)
+    for dx, dy in ((.05, .06), (.08, .11), (.11, .16)):
+        sx, sy = round(size*dx), round(size*dy)
+        shadow_zone[sy:, sx:] |= outline[:-sy, :-sx]
+    erase = outline | (grow(shadow_zone & (value < 150), 2) & grow(outline, round(size * .20)))
+    if erase.mean() > .47 or np.any(erase[[0,-1]]) or np.any(erase[:,[0,-1]]):
+        return None
+    ys, xs = np.where(outline)
+    margin = max(4, round(size * .14))
+    top, bottom = max(0, int(ys.min()) - margin), min(height, int(ys.max()) + 1 + margin)
+    left, right = max(0, int(xs.min()) - margin), min(width, int(xs.max()) + 1 + margin)
+    allowed = np.full((bottom-top, right-left), 255, np.uint8)
+    allowed[[0, -1]] = 0
+    allowed[:, [0, -1]] = 0
+    font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
+    words = _words(text)
+    layout = _layout(words, allowed, (font, font), min(115, round(size * 1.02)), min_size=14,
+                     min_lines=min(3, len(words)))
+    if layout is None:
+        return None
+    if not dry_run:
+        rgb_colors = source.copy()
+        fallback_color = np.median(source[selected], axis=0)
+        # Multi-scale inpaint keeps a large brush-stroke repair local, without
+        # turning the entire detector rectangle into one flat color.
+        divisor = max(1, round(size / 28))
+        dimensions = (max(1, width//divisor), max(1, height//divisor))
+        small_image = cv2.resize(source, dimensions, interpolation=cv2.INTER_AREA)
+        small_mask = cv2.resize(erase.astype(np.float32), dimensions, interpolation=cv2.INTER_AREA) > .05
+        restored = cv2.inpaint(small_image, small_mask.astype(np.uint8), 3, cv2.INPAINT_TELEA)
+        restored = cv2.resize(restored, (width, height), interpolation=cv2.INTER_CUBIC)
+        source[erase] = restored[erase]
+        piece = source[top:bottom, left:right]
+        for line in layout:
+            glyph = Image.new("L", (right-left, bottom-top))
+            _draw_lines(ImageDraw.Draw(glyph), [line], 255)
+            alpha = np.asarray(glyph).astype(np.float32) / 255
+            ys_ink = np.flatnonzero(alpha.any(axis=1))
+            if not len(ys_ink):
+                continue
+            center = top + np.mean(ys_ink)
+            color_zone = selected[max(0, round(center-size*.55)):min(height, round(center+size*.55))]
+            original_zone = rgb_colors[max(0, round(center-size*.55)):min(height, round(center+size*.55))]
+            color = np.median(original_zone[color_zone], axis=0) if color_zone.any() else fallback_color
+            stroke_size = max(2, round(size * .046))
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*stroke_size+1, 2*stroke_size+1))
+            edge = cv2.dilate(alpha, kernel)
+            visible = edge > 0
+            piece[visible] = np.round(piece[visible]*(1-edge[visible,None]) +
+                                      (edge-alpha)[visible,None]*255 + alpha[visible,None]*color).astype(np.uint8)
+    return "übersetzt", "BoldItalic", "rand_erzwungen"
 
 
-def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None):
-    if not plausible_text(region, reading):
-        return "bildbereich_unsicher", None, None
-    target = region.crop(rgb)
-    source = target
+def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
+                    custom_fonts=None, dry_run=False):
+    """Last resort for confirmed positions: overpaint only near original glyphs."""
+    source = region.crop(rgb)
     grayscale = region.crop(gray)
-    if region.dark_background:
-        source = 255 - source
-        grayscale = 255 - grayscale
-        threshold = 138
+    height, width = grayscale.shape
+    boxes = reading.words
+    if not boxes or any(w < 2 or h < 2 or x < 0 or y < 0 or x+w > width or y+h > height
+                        for x, y, w, h in boxes):
+        return None
+    rows = len(line_bounds(boxes))
+    if (not reading.vertical and rows >= 3 and re.search(r"[~～〜]{4,}", reading.text)
+            and sum(char.isalnum() for char in reading.text) < 2 * rows):
+        return None
+    if outlined := _outlined_edge(rgb, region, reading, text, fonts,
+                                  custom_fonts=custom_fonts, dry_run=dry_run):
+        return outlined
+    core = _exact_word_area(grayscale.shape, boxes)
+    # A giant rectangular detector box on artwork is not a glyph mask.
+    if (region.detected_text and core.mean() > .42
+            and np.median([word[3] for word in boxes]) >= 48
+            and np.mean(np.ptp(source, axis=2) > 24) > .12):
+        return None
+    raw = grayscale < threshold
+    inside = region.mask > 0
+    exact = raw & core
+    if np.count_nonzero(exact) < 8:
+        return None
+    for x, y, w, h in boxes:
+        word = exact[y:y+h, x:x+w]
+        # An empty/misaligned box or one with no visible glyphs inside the old
+        # contour is not reliable enough to sacrifice the artwork around it.
+        if (np.count_nonzero(word) < 3 or
+                np.count_nonzero(word & inside[y:y+h, x:x+w]) < max(2, np.count_nonzero(word) * .40)):
+            return None
+
+    size = np.median([word[2 if reading.vertical else 3] for word in boxes])
+    pad = max(2, min(4, round(size * .20)))
+    dilate = lambda mask, n: cv2.dilate(mask.astype(np.uint8),
+                                       np.ones((n * 2 + 1, n * 2 + 1), np.uint8)) > 0
+    footprint = dilate(core, pad)
+    # Include antialiasing and just the adjacent dark ink, never propagate
+    # through a connected component that could include an entire drawing.
+    erase = dilate(raw & footprint, 1) & footprint
+    exterior = erase & ~inside
+    exterior_count = np.count_nonzero(exterior)
+    if exterior_count > max(32, .35 * np.count_nonzero(erase)):
+        # When a thin contour runs directly through several verified letters,
+        # the fraction outside can be misleading. Accept more only within a
+        # shallow strip next to this contour; every pixel must still be in the
+        # padded word stencil, never a flood-fill through attached artwork.
+        edge_width = max(3, min(9, round(size * .55)))
+        close_to_word = dilate(core, 1)
+        if (reading.vertical or region.detected_text or inside.mean() < .20
+                or exterior_count > .52 * np.count_nonzero(erase)
+                or exterior_count > .40 * np.count_nonzero(core)
+                or np.any(exterior & ~dilate(inside, edge_width))
+                or np.count_nonzero(exterior & ~close_to_word) > max(4, .15 * exterior_count)):
+            return None
+    pale = inside & ~footprint & (grayscale >= max(195, threshold + 15))
+    if np.count_nonzero(pale) < 18:
+        return None
+    lo, hi = np.quantile(source[pale], [.1, .9], axis=0)
+    textured = np.max(hi - lo) > 24
+    if textured:
+        # Use the surrounding light paper rather than a flat patch, but only
+        # on small lettering where the nearby background still gives enough
+        # support. A detector covering mostly illustration is not a mask.
+        surroundings = dilate(footprint, max(4, min(12, round(size * .58)))) & ~footprint & inside
+        if (reading.vertical or size > 35 or len(boxes) > 20 or np.mean(erase) > .27
+                or np.count_nonzero(pale & surroundings) < max(18, .38 * np.count_nonzero(surroundings))):
+            return None
+    # New lettering stays entirely within the existing contour, never over
+    # unrelated dark ink that is outside the localized erase footprint.
+    safe = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
+                     borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    safe[dilate(raw & ~erase, 1)] = 0
+    words = _words(text)
+    style = _style(exact, reading)
+    if any(bold for _, bold in words) and any(not bold for _, bold in words):
+        style = style.removeprefix("Bold") or "Regular"
+    bold = "BoldItalic" if style.endswith("Italic") else "Bold"
+    paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
+                  for name in (style, bold))
+    maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
+    layout = _layout(words, safe, paths, maximum, min_size=9)
+    if layout is None and not reading.vertical:
+        anchor = float(np.median([(top+bottom)/2 for _,top,_,bottom in line_bounds(boxes)]))
+        if abs(anchor - height/2) >= 2:
+            layout = _layout(words, safe, paths, maximum, min_size=9, anchor_y=anchor)
+    if layout is None:
+        return None
+    if not dry_run:
+        cleaned = source.copy()
+        if textured:
+            reconstructed = cv2.inpaint(source.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_TELEA)
+            cleaned[erase] = reconstructed[erase]
+        else:
+            cleaned[erase] = np.median(source[pale], axis=0)
+        rendered = Image.fromarray(cleaned)
+        color = tuple(int(channel) for channel in np.median(source[exact], axis=0))
+        _draw_lines(ImageDraw.Draw(rendered), layout, color)
+        source[:] = np.asarray(rendered)
+    return "übersetzt", style, "rand_erzwungen"
+
+
+
+def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
+            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False):
+    source = region.crop(rgb)
+    grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
     ink = (grayscale < threshold) & (allowed > 0) & (region.mask > 0)
     if not np.any(ink):
         return "keine_tintenmaske", None, None
+    isolated = None
+    if allow_rim_clip and region.detected_text:
+        # Only run this after a normal crop runs into its margin. For open
+        # text the rectangular crop is not a real contour of the lettering.
+        h, w = grayscale.shape
+        guard = max(3, round(min(h, w) * .065))
+        if (ink[:guard].any() or ink[-guard:].any() or ink[:, :guard].any() or ink[:, -guard:].any()):
+            isolated = open_ink.separate(grayscale, allowed, reading, threshold)
+            if isolated is not None:
+                ink = isolated[0]
+    if tiny_uncovered_rim(grayscale, region, reading, threshold):
+        # A partial mask must not produce translated text beside a surviving
+        # original letter, including when reusing an older OCR checkpoint.
+        return "tinte_am_rand", None, None
     words = _words(text)
     style = _style(ink, reading)
     if any(bold for _, bold in words) and any(not bold for _, bold in words):
@@ -275,83 +748,133 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
                   for name in styles)
     height, width = region.mask.shape
+    tall_shout = (not region.detected_text and not reading.vertical and height >= 1.65 * width
+                  and len(line_bounds(reading.words)) >= 3)
+    if tall_shout and re.search(r"[~～〜]{4,}", reading.text) and sum(
+            char.isalnum() for char in reading.text) < 2 * len(line_bounds(reading.words)):
+        # A stale full-crop reading may contain only an opening interjection
+        # and a long wave. Don't erase the untouched words from other rows.
+        return "tinte_am_rand", style, None
+    if tall_shout:
+        # Keep vocal stretching, but don't let an ornamental wave consume
+        # the entire line's width and force the dialogue to microscopic type.
+        words = [(re.sub(r"[~～〜]{4,}", "~~", word), bold) for word, bold in words]
     padding = max(3, round(min(height, width) * 0.065))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (padding * 2 + 1, padding * 2 + 1))
     safe = cv2.erode(region.mask, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    if isolated is not None:
+        safe = np.where((safe > 0) & isolated[2], 255, 0).astype(np.uint8)
 
     maximum = min(72, max(14, round(min(height, width) * 0.31)))
     glyph_axis = 2 if reading.vertical else 3
     original_size = np.median([word[glyph_axis] for word in reading.words])
-    # Freestanding lines have very little vertical padding. Their crop height
-    # is not a bubble diameter and would force the font down to 14 px.
-    maximum = min(72 if region.detected_text else maximum, max(14, int(original_size * 1.55)))
+    maximum = min(maximum, max(14, int(original_size * 1.55)))
     minimum = min(maximum, max(11, round(original_size * .85)))
-    # Components extending well beyond the OCR window are usually drawing
-    # strokes, even when Tesseract assigns them high confidence.
-    raw = (grayscale < threshold) & (region.mask > 0)
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
-    for label in np.unique(labels[ink]):
-        w, h = stats[label, 2:4]
-        if reading.vertical:
-            w, h = h, w
-        if h > original_size * 2.25 or w > original_size * 12:
-            return "bildbereich_unsicher", style, None
-    layout = _anchored_layout(words, safe, paths, maximum, minimum, reading, original_size)
-    tighter = layout is None and tight and not region.detected_text
-    if tighter:
+    boxes = None if region.detected_text else _stepped_caption(region.mask)
+
+    def fit(mask, floor=None, *, anchor_y=None):
+        if boxes:
+            # The two individual boxes are narrower than the joined mask.
+            # Let the text give up a little size instead of orphaning a word.
+            lobe_minimum = min(maximum, max(11, round(original_size * .78)))
+            return _stepped_layout(words, mask, boxes, paths, maximum,
+                                   lobe_minimum if floor is None else min(lobe_minimum, floor))
+        font_floor = minimum if floor is None else min(minimum, floor)
+        if tall_shout and len(words) >= 2:
+            moderate = min(3, len(words))
+            if result := _layout(words, mask, paths, maximum, min_size=font_floor, min_lines=moderate,
+                                 anchor_y=anchor_y):
+                return result
+        return _layout(words, mask, paths, maximum, min_size=font_floor, anchor_y=anchor_y)
+
+    margin = cv2.erode(region.mask, np.ones((13, 13), np.uint8),
+                       borderType=cv2.BORDER_CONSTANT, borderValue=0) if boxes and padding > 6 else safe
+    layout = fit(margin)
+    tighter = False
+    if layout is None:
+        # Keep the contour untouched, but give a long German line the usable
+        # inner rim before shrinking it below the normal relative font floor.
         narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
-        layout = _anchored_layout(words, narrow, paths, maximum, minimum, reading, original_size)
+        if isolated is not None:
+            narrow = np.where((narrow > 0) & isolated[2], 255, 0).astype(np.uint8)
+        if not region.detected_text:
+            layout = fit(narrow)
+        if layout is None:
+            layout = fit(narrow, floor=9)
+        if (layout is None and allow_rim_clip and not region.detected_text and not reading.vertical and not boxes):
+            # A balloon's tail or asymmetric border can displace the bounding
+            # box center from its actual lettering area. Use the confirmed
+            # source rows as alternative anchors, without borrowing outside the
+            # same inset contour or lowering the existing readability floor.
+            rows = line_bounds(reading.words)
+            if rows:
+                line_centers = [(top + bottom) / 2 for _, top, _, bottom in rows]
+                center = float(np.median(line_centers))
+                midpoint = height / 2
+                for anchor in (center, (midpoint + center) / 2, center - original_size / 2,
+                               center + original_size / 2):
+                    if abs(anchor - midpoint) >= 2 and (layout := fit(narrow, floor=9, anchor_y=anchor)):
+                        break
+        tighter = layout is not None
     if layout is None:
         return "text_passt_nicht", style, None
 
     # Typesetting needs a visual margin. Erasing recognised letters can go closer
     # to a known bubble boundary without erasing its outline.
     erase_area = safe
+    clipped = False
     if not region.detected_text:
         outline_margin = np.ones((5, 5), np.uint8)
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        raw = (grayscale < threshold) & (region.mask > 0)
         if np.any(ink & (erase_area == 0)):
-            # Padding can pick up the contour beside a letter. Preserve it,
-            # but keep the failure if actual OCR glyphs reach the edge.
-            word_boxes = np.zeros_like(erase_area)
-            for x, y, w, h in reading.words:
-                cv2.rectangle(word_boxes, (x, y), (x + w - 1, y + h - 1), 255, cv2.FILLED)
-            if np.any(ink & (erase_area == 0) & (word_boxes > 0)):
-                return "tinte_am_rand", style, None
+            # Preserve the rim. A verified tiny intrusion must not invalidate
+            # all the other letters; larger overlaps still stop the erase.
+            touches_word = np.any(ink & (erase_area == 0) & _exact_word_area(ink.shape, reading.words))
+            if touches_word:
+                tiny = allow_edge_sliver and _small_rim_overlap(raw, erase_area > 0, reading.words)
+                clipped = (not tiny and allow_rim_clip
+                           and _verified_rim_clip(raw, erase_area > 0, reading.words))
+                if not (tiny or clipped):
+                    return "tinte_am_rand", style, None
+                if clipped:
+                    ink &= _exact_word_area(ink.shape, reading.words)
             ink &= erase_area > 0
-        ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
-    erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
-    erase &= erase_area > 0
+            if not np.any(ink):
+                return "keine_tintenmaske", None, None
+        if not clipped:
+            ink = _nearby_letters(raw, ink, erase_area > 0, original_size, reading.vertical)
+    if isolated is not None:
+        erase = isolated[1]
+    else:
+        erase = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        erase &= erase_area > 0
     if np.any(ink & ~erase):
         return "tinte_am_rand", style, None
     background = source[(safe > 0) & ~erase & (grayscale >= threshold)]
     if not len(background):
         return "kein_sicherer_hintergrund", style, None
 
-    cleaned = source.copy()
     lo, hi = np.quantile(background, [0.1, 0.9], axis=0)
     if region.detected_text and np.max(hi - lo) > 10:
         return "kein_sicherer_hintergrund", style, None
-    if np.max(hi - lo) <= 8 or region.detected_text:
+    flat = np.max(hi - lo) <= 8 or region.detected_text
+    method = (("flach" if flat else "telea") + ("+schrift_getrennt" if isolated is not None else "")
+              + ("+rand_geclippt" if clipped else "")
+              + ("+enger_satz" if tighter else ""))
+    if dry_run:
+        return "übersetzt", style, method
+    cleaned = source.copy()
+    if flat:
         cleaned[erase] = np.median(background, axis=0)
-        method = "flach"
     else:
         reconstruction = cv2.inpaint(source.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_TELEA)
         cleaned[erase] = reconstruction[erase]
-        method = "telea"
 
     dark_core = ink & (grayscale <= np.quantile(grayscale[ink], 0.30))
     color = tuple(int(channel) for channel in np.median(source[dark_core], axis=0))
     rendered = Image.fromarray(cleaned)
     _draw_lines(ImageDraw.Draw(rendered), layout, color)
-    result = np.asarray(rendered)
-    if np.any(np.any(result != cleaned, axis=2) & raw & ~erase):
-        return "bildbereich_unsicher", style, None
-    if reading.detached:
-        x, y, w, h = reading.detached
-        aside = np.s_[max(0, y-2):y+h+2, max(0, x-2):x+w+2]
-        if np.any(result[aside] != source[aside]):
-            return "bildbereich_unsicher", style, None
-    target[:] = 255 - result if region.dark_background else result
-    return "übersetzt", style, method + ("+enger_satz" if tighter else "")
+    source[:] = np.asarray(rendered)
+    return "übersetzt", style, method

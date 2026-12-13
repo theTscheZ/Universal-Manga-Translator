@@ -1,7 +1,6 @@
 """Run and resume a chapter with persisted OCR and rendered-page checkpoints."""
 
 import json
-import shutil
 import sys
 from subprocess import TimeoutExpired
 from contextlib import nullcontext
@@ -12,21 +11,18 @@ from zipfile import BadZipFile
 import cv2
 from PIL import Image
 
-from . import formats, page
-from .chatgpt import ChatGPT
+from . import formats, ocr_language, page
+from .chatgpt import ChatGPT, CodexTimeout
 from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
+from .pdf_upload import compact_export
 from .translation import Bergamot
 from .providers import PROVIDERS
+from .workflow import cleanup_workspace, replay_scope, work_directory
 
 
 PROCESS_ERRORS = (OSError, ValueError, RuntimeError, BadZipFile, Image.DecompressionBombError,
                   cv2.error, formats.pdfium.PdfiumError, TimeoutExpired)
-
-
-def work_directory(job):
-    output = Path(job["output"])
-    return output.parent / f".{output.name}.{job['token'][:8]}.manga-work"
 
 
 def _write_json(path, value):
@@ -37,9 +33,12 @@ def _write_json(path, value):
 
 def _report(queue, job, settings, elapsed):
     records, failed = [], []
-    totals = {"translated": 0, "sound_effects": 0, "sound_effects_translated": 0,
-              "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0}
+    totals = {"translated": 0, "unchanged": 0, "sound_effects": 0, "sound_effects_translated": 0,
+              "uncertain": 0, "pages_without_translation": 0, "tight_typesetting": 0, "forced_edge": 0}
+    scope = replay_scope(settings)
     for item in queue.pages(job["id"]):
+        if scope is not None and item["number"] not in scope:
+            continue
         if item["result"] is None:
             failed.append({"number": item["number"], "source": item["name"],
                            "error": item["error"] or "Noch offen."})
@@ -48,15 +47,19 @@ def _report(queue, job, settings, elapsed):
         records.append(record)
         statuses = [region["status"] for region in record["regions"]]
         totals["translated"] += statuses.count("übersetzt")
-        totals["sound_effects"] += statuses.count("soundeffekt")
+        totals["unchanged"] += statuses.count(page.UNCHANGED)
+        totals["sound_effects"] += statuses.count("soundeffekt") + sum(
+            region["status"] == page.UNCHANGED and bool(region.get("sound_effect"))
+            for region in record["regions"])
         totals["sound_effects_translated"] += sum(region.get("sound_effect", False)
                                                   and region["status"] == "übersetzt"
                                                   for region in record["regions"])
-        totals["uncertain"] += sum(status not in {"übersetzt", "soundeffekt"} for status in statuses)
+        totals["uncertain"] += sum(status not in {"übersetzt", page.UNCHANGED, "soundeffekt"} for status in statuses)
         totals["tight_typesetting"] += sum(region.get("tight_typesetting", False) for region in record["regions"])
-        totals["pages_without_translation"] += "übersetzt" not in statuses
+        totals["forced_edge"] += sum(region.get("cleanup") == "rand_erzwungen" for region in record["regions"])
+        totals["pages_without_translation"] += not ({"übersetzt", page.UNCHANGED} & set(statuses))
     warnings = not settings.get("passthrough") and (
-        totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"])
+        totals["uncertain"] or totals["pages_without_translation"] or totals["tight_typesetting"] or totals["forced_edge"])
     status = "incomplete" if failed else "completed_with_warnings" if warnings else "completed"
     engine_name = settings["ollama_model"] or "Bergamot"
     if settings.get("passthrough"):
@@ -66,6 +69,8 @@ def _report(queue, job, settings, elapsed):
     return {"job_token": job["token"], "status": status, "pages": records, "failed_pages": failed,
             "translate_sound_effects": settings["translate_sfx"],
             "engine": engine_name,
+            **({"test": {"original_job": settings["replay_origin"], "step": settings["replay_step"],
+                         "pages": settings["replay_pages"]}} if settings.get("replay_step") else {}),
             "source_metadata": settings.get("catalog"), "target_language": "de",
             "totals": totals, "elapsed_seconds": elapsed}
 
@@ -87,15 +92,25 @@ def _retry(operation, on_error=None):
                 raise
 
 
-def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
+def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory, numbers=None):
+    plausibility = ocr_language.Plausibility()
     items = queue.pages(job_id)
-    recognized = sum(item["analysis"] is not None for item in items)
+    def already_recognized(item):
+        if item["analysis"] is None:
+            return False
+        return (settings.get("passthrough") or json.loads(item["analysis"]).get("reader") == "baberu"
+                or item["result"] and (page_directory / f"{item['number']:04d}.png").is_file())
+
+    target = lambda item: numbers is None or item["number"] in numbers
+    total = sum(target(item) for item in items)
+    recognized = sum(bool(already_recognized(item)) for item in items if target(item))
     phase = "import" if settings.get("passthrough") else "ocr"
-    queue.update_activity(job_id, phase, recognized, len(items))
+    queue.update_activity(job_id, phase, recognized, total)
+    last_backend = None
     for item, (_, load) in zip(items, descriptors, strict=True):
         if not _active(queue, job_id):
             return
-        if item["analysis"] is not None:
+        if not target(item) or already_recognized(item):
             continue
         number = item["number"]
         try:
@@ -106,32 +121,58 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets):
                     load(), settings["source"], settings["direction"] == "rtl", tesseract,
                     assets, settings["translate_sfx"], settings.get("ocr_revision", 1) >= 2,
                     settings.get("comic_detector", False),
+                    koharu_detector=settings.get("koharu_detector", False),
+                    baberu_plausibility=plausibility,
+                    exhaustive=settings.get("ocr_exhaustive", False),
+                    use_gpu=settings.get("ocr_use_gpu", True),
                 ))
+            backend = analysis.get("koharu_backend")
+            if backend and backend != last_backend:
+                label = ("NVIDIA-GPU (CUDA)" if backend == "cuda" else
+                         "CPU (CUDA nicht verfügbar)" if settings.get("ocr_use_gpu", True) else "CPU")
+                print(f"Koharu: {label}", flush=True)
+                last_backend = backend
             queue.store_analysis(job_id, number, analysis)
             recognized += 1
-            queue.update_activity(job_id, phase, recognized, len(items), item["name"])
+            queue.update_activity(job_id, phase, recognized, total, item["name"], backend=backend)
             print(f"OCR {number}/{len(descriptors)} · {item['name']}", flush=True)
         except PROCESS_ERRORS as error:
             queue.page_error(job_id, number, f"OCR: {error}")
             print(f"Seite {number} · OCR fehlgeschlagen: {error}", file=sys.stderr, flush=True)
 
 
-def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
-    original = load()
-    start = perf_counter()
-    transcript = []
+def _draft_page(load, analysis, context, engine, number, settings, assets, *, prepared=None):
     if settings.get("passthrough"):
-        image, regions, render_time, timing = original, [], 0.0, 0.0
-    else:
+        return {"translations": [], "transcript": [], "timing": 0.0, "tight": False, "learned": []}
+    started = perf_counter()
+    if prepared is None:
         translations, transcript = context.translate(engine, number, analysis)
-        timing = page.seconds(start)
+        shared_time = 0.0
+    else:
+        raw, transcript, shared_time = prepared
+        translations = [context._apply_terms(engine, analysis["language"], item["source"], german)
+                        for item, german in zip(transcript, raw, strict=True)]
+    timing = shared_time + page.seconds(started)
+    fonts = assets / "fonts"
+    custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+    tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)
+    proposals = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
+    fits_available = bool(proposals) and all(
+        ((custom / f"{name}.ttf") if custom else (fonts / f"ComicNeue-{name}.ttf")).is_file()
+        for name in ("Regular", "Bold", "Italic", "BoldItalic")
+    )
+    regions = []
+    if fits_available and isinstance(engine, ContextualTranslator):
+        original = load()
         right_to_left = settings["direction"] == "rtl"
-        fonts = assets / "fonts"
-        custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
-        tight = bool(settings.get("chatgpt_model")) or not isinstance(engine, ContextualTranslator)
-        image, regions, render_time = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                   tight=tight, custom_fonts=custom)
-    if isinstance(engine, ContextualTranslator):
+
+        def check(texts):
+            return page.typeset(original, analysis, texts, right_to_left, fonts, tight=tight,
+                                custom_fonts=custom, dry_run=True,
+                                force_text_at_edge=bool(settings.get("force_text_at_edge")))
+
+        _, regions, _ = check(translations)
+    if isinstance(engine, ContextualTranslator) and fits_available:
         open_regions = [proposal for proposal in analysis["regions"] if proposal["status"] == "offen"]
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -159,20 +200,46 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
                 print(f"Seite {number} · Überarbeitung fehlgeschlagen: {error}", file=sys.stderr)
             timing += page.seconds(start)
             if compact != translations:
-                image, regions, extra = page.typeset(original, analysis, compact, right_to_left, fonts,
-                                                      tight=tight, custom_fonts=custom)
-                render_time += extra
+                _, regions, _ = check(compact)
                 candidate_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                                      if proposal["status"] == "offen"]
                 fitting_groups = groups - {transcript[index]["group"] for index in cramped
-                                           if candidate_regions[index]["status"] != "übersetzt"}
+                                           if candidate_regions[index]["status"] != "übersetzt" and not (
+                                               candidate_regions[index]["status"] == page.UNCHANGED
+                                               and translated_regions[index]["status"] == page.UNCHANGED)}
                 for index in [index for index in cramped if transcript[index]["group"] in fitting_groups] + unreadable:
                     accepted = {"übersetzt"} if index not in unreadable else {"übersetzt", "text_passt_nicht"}
                     if candidate_regions[index]["status"] in accepted:
                         translations[index] = compact[index]
-            image, regions, extra = page.typeset(original, analysis, translations, right_to_left, fonts,
-                                                  tight=True, custom_fonts=custom)
-            render_time += extra
+            tight = True
+            _, regions, _ = check(translations)
+    if not regions:
+        regions = []
+        for proposal, translated in zip(proposals, translations, strict=True):
+            text, foreign = page._german_text(translated)
+            plain = page.render.plain_text(text)
+            if (not page.unchanged_translation(proposal["original"], translated)
+                    and not foreign and any(character.isalpha() for character in plain)):
+                regions.append({**proposal, "status": "übersetzt", "german": plain})
+    learned = [{key: region[key] for key in ("status", "original", "german", "sound_effect") if key in region}
+               for region in regions if region["status"] == "übersetzt"]
+    return {"translations": translations, "transcript": transcript, "timing": timing,
+            "tight": tight, "learned": learned}
+
+
+def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
+    original = load()
+    transcript = draft["transcript"]
+    timing = draft["timing"]
+    if settings.get("passthrough"):
+        image, regions, render_time = original, [], 0.0
+    else:
+        fonts = assets / "fonts"
+        custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
+        image, regions, render_time = page.typeset(original, analysis, draft["translations"],
+                                                   settings["direction"] == "rtl", fonts,
+                                                   tight=draft["tight"], custom_fonts=custom,
+                                                   force_text_at_edge=bool(settings.get("force_text_at_edge")))
     if transcript:
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)
                               if proposal["status"] == "offen"]
@@ -191,9 +258,29 @@ def _render_page(load, analysis, context, engine, number, name, settings, path, 
     }
 
 
+def _render_page(load, analysis, context, engine, number, name, settings, path, assets):
+    draft = _draft_page(load, analysis, context, engine, number, settings, assets)
+    return _typeset_page(load, analysis, draft, number, name, settings, path, assets)
+
+
 def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, assets):
     items = queue.pages(job_id)
-    analyses = {item["number"]: json.loads(item["analysis"]) for item in items if item["analysis"]}
+    analyses = {}
+    for item in items:
+        if item["analysis"]:
+            analysis = json.loads(item["analysis"])
+            if settings.get("passthrough") or analysis.get("reader") == "baberu":
+                analyses[item["number"]] = analysis
+    plausibility = ocr_language.Plausibility()
+    for item in items:
+        number = item["number"]
+        analysis = analyses.get(number)
+        if (analysis and not (item["result"] and (page_directory / f"{number:04d}.png").is_file())
+                and any(record.get("ocr_review_required") for record in analysis["regions"])):
+            if not _active(queue, job_id):
+                return
+            page.finish_ocr_review(analysis, plausibility)
+            queue.store_analysis(job_id, number, analysis)
     series, chapter = settings["series"], settings["chapter"]
     context = ChapterContext(analyses, settings, queue.memories(series, chapter), queue.glossary(series, chapter))
     rendered = sum(item["result"] is not None and (page_directory / f"{item['number']:04d}.png").is_file()
@@ -204,12 +291,12 @@ def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, 
         if not _active(queue, job_id):
             return
         number = item["number"]
-        if number not in analyses:
-            continue
         path = page_directory / f"{number:04d}.png"
         if item["result"] and path.is_file():
             context.learn(json.loads(item["result"]))
             print(f"Seite {number}/{len(items)} · Fortschritt übernommen", flush=True)
+            continue
+        if number not in analyses:
             continue
         try:
             result = _retry(
@@ -230,7 +317,28 @@ def _render_pages(queue, job_id, descriptors, settings, engine, page_directory, 
             print(f"Seite {number} · {error}", file=sys.stderr, flush=True)
 
 
+def _engine(settings, node, worker_script):
+    if settings.get("passthrough"):
+        return nullcontext(None)
+    if settings.get("chatgpt_model"):
+        return ChatGPT(settings["chatgpt_model"])
+    if settings["ollama_model"]:
+        if settings.get("desktop_ollama"):
+            from .models import ensure_server
+            ensure_server()
+        return nullcontext(Ollama(settings["ollama_url"], settings["ollama_model"]))
+    return Bergamot(node, worker_script)
+
+
 def process(queue, job, preflight, assets, worker_script):
+    from .staged_chapter import process_staged
+    settings = json.loads(job["settings"])
+    if "auto_steps" in settings or settings.get("restart_request") or queue.workflow(job["id"]):
+        return process_staged(queue, job, settings, preflight, assets, worker_script)
+    return _process_legacy(queue, job, preflight, assets, worker_script)
+
+
+def _process_legacy(queue, job, preflight, assets, worker_script):
     job_id = job["id"]
     if not queue.move(job_id, "running", ("queued", "running")):
         return
@@ -245,7 +353,7 @@ def process(queue, job, preflight, assets, worker_script):
                 pdf = published_pdf(output, report)
                 if pdf and report.get("job_token") == job["token"]:
                     if queue.publish(job_id, None, output, report, settings):
-                        shutil.rmtree(work, ignore_errors=True)
+                        cleanup_workspace(work)
                         print(f"PDF: {pdf}", flush=True)
                     return
             raise ValueError(f"Das Ausgabeverzeichnis existiert bereits: {output}")
@@ -290,7 +398,7 @@ def process(queue, job, preflight, assets, worker_script):
             if not descriptors:
                 raise ValueError("Keine lesbaren Bildseiten gefunden.")
             queue.prepare(job_id, fingerprint, [name for name, _ in descriptors])
-            _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets)
+            _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, page_directory)
             _render_pages(queue, job_id, descriptors, settings, translator, page_directory, assets)
 
         report = _report(queue, job, settings, page.seconds(started))
@@ -307,20 +415,24 @@ def process(queue, job, preflight, assets, worker_script):
         start = perf_counter()
         pdf = chapter_filename(settings, job["source"])
         formats.write_pdf([page_directory / Path(item["output"]).name for item in report["pages"]], stage / pdf)
+        compacted = compact_export(stage / pdf)
         if not keep_pages:
             for item in report["pages"]:
                 item.pop("output", None)
-        report.update(pdf=pdf, keep_pages=keep_pages, pdf_seconds=page.seconds(start),
+        report.update(pdf=pdf, keep_pages=keep_pages, pdf_lossless_compacted=compacted, pdf_seconds=page.seconds(start),
                       elapsed_seconds=page.seconds(started))
         _write_json(stage / "report.json", report)
         if queue.publish(job_id, stage, output, report, settings):
-            shutil.rmtree(work, ignore_errors=True)
+            cleanup_workspace(work)
             print(f"PDF: {output / pdf}\nBericht: {output / 'report.json'}", flush=True)
             if report["status"] == "completed_with_warnings":
                 print("Hinweis: Der Bericht enthält unveränderte Regionen oder Seiten ohne Übersetzung.",
                       file=sys.stderr)
     except KeyboardInterrupt:
         queue.move(job_id, "paused", ("running",))
+        raise
+    except CodexTimeout as error:
+        queue.set_queue_paused(True, interrupted=(job_id, str(error)))
         raise
     except PROCESS_ERRORS as error:
         queue.move(job_id, "failed", ("running",), str(error))

@@ -21,7 +21,7 @@ from PIL import Image
 
 LANGUAGES = {"de": "Deutsch", "en": "Englisch", "ja": "Japanisch", "ja-ro": "Japanisch (lateinisch)",
              "ko": "Koreanisch", "zh": "Chinesisch", "zh-hk": "Chinesisch (traditionell)"}
-OCR_LANGUAGES = {"en": "en", "ja": "ja", "ko": "ko", "zh": "zh", "zh-hk": "zh"}
+OCR_LANGUAGES = {"en": "en", "ja": "ja", "zh": "zh", "zh-hk": "zh"}
 
 
 @dataclass(frozen=True)

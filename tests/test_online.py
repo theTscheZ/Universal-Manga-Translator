@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.parse import urlsplit
 
 import numpy as np
@@ -116,6 +116,86 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(skipped, [])
         self.assertEqual(self.service.jobs()[-1]["status"], "queued")
         self.assertEqual(Path(self.service.jobs()[-1]["output"]).name, "Kapitel 2.5 – The signal (2)")
+
+    def test_discovery_ignores_stale_status_without_chapter_files(self):
+        manga = MangaDex._manga(manga_document())
+        chapter = MangaDex._chapter(chapter_document())
+        [identifier], _ = self.service.add_online(manga, [chapter], False)
+        from manga_translator.workflow import work_directory
+        with Queue(self.queue) as queue:
+            row = queue.get(identifier)
+            originals = work_directory(row) / "result" / "Originalseiten"
+            originals.mkdir(parents=True)
+            (originals / "manifest.json").touch()
+            queue.prepare(identifier, "old", ["one.png"])
+            queue.store_analysis(identifier, 1, {"regions": []})
+            queue.move(identifier, "cancelled", ("queued",))
+        job = self.service.jobs()[0]
+        self.assertEqual(job["status"], "cancelled")
+        self.assertIsNone(job["catalog_status"])
+        page = originals / "one.PNG"
+        page.write_bytes(self.data.read_bytes())
+        self.assertEqual(self.service.jobs()[0]["catalog_status"], "cancelled")
+        page.unlink()
+        with Queue(self.queue) as queue:
+            queue.move(identifier, "paused", ("cancelled",))
+        self.assertIsNone(self.service.jobs()[0]["catalog_status"])
+        new, skipped = self.service.add_online(manga, [chapter], False)
+        self.assertEqual((len(new), skipped), (1, []))
+        self.assertEqual(self.service.jobs()[-1]["catalog_status"], "queued")
+
+    def test_discovery_displays_no_status_for_missing_job_without_hiding_older_pdf(self):
+        from manga_translator.desktop import Desktop
+        app = object.__new__(Desktop)
+        chapter = MangaDex._chapter(chapter_document())
+        app.chapters = [chapter]
+        app.chapter_tree = MagicMock()
+        app.lang_filter = MagicMock()
+        app.lang_filter.get.return_value = "Alle Sprachen"
+        options = {"remote": {"chapter": chapter.id}}
+        missing = dict(options=options, status="cancelled", catalog_status=None)
+        with patch("manga_translator.desktop._set_rows") as rows:
+            app.jobs = {2: missing}
+            app._show_chapters()
+            self.assertEqual(rows.call_args.args[1][0][1][-1], "")
+            app.jobs = {1: dict(options=options, catalog_status="completed"), 2: missing}
+            app._show_chapters()
+            self.assertEqual(rows.call_args.args[1][0][1][-1], "Fertig")
+
+    def test_fresh_manga_run_never_reuses_current_chapter_checkpoints(self):
+        from manga_translator import chapter as pipeline
+        from manga_translator import staged_chapter
+        manga = MangaDex._manga(manga_document())
+        chapter = MangaDex._chapter(chapter_document())
+        [old], _ = self.service.add_online(manga, [chapter], False)
+        with patch.object(MangaDex, "_get", side_effect=self.remote):
+            with Queue(self.queue) as queue:
+                previous = dict(queue.get(old))
+                _run(queue, previous)
+                self.assertEqual(len(queue.checkpoints(old)), 2)
+                self.assertEqual(len(queue.drafts(old)), 2)
+        old_pdf = Path(previous["output"]) / "Kapitel 2.5 – The signal.pdf"
+        original_pdf = old_pdf.read_bytes()
+        prefs = self.service.settings()
+        self.service.save({**prefs, "auto_steps": []})
+        [fresh], _ = self.service.add_online(manga, [chapter], False, fresh=True)
+        self.assertEqual(self.service.add_online(manga, [chapter], False, fresh=True)[0], [])
+        self.downloads.clear()
+        with (patch.object(MangaDex, "_get", side_effect=self.remote),
+              patch.object(pipeline.page, "recognize", wraps=pipeline.page.recognize) as recognize,
+              patch.object(staged_chapter, "_draft_page", wraps=staged_chapter._draft_page) as translate):
+            with Queue(self.queue) as queue:
+                new = queue.get(fresh)
+                self.assertNotEqual(new["output"], previous["output"])
+                self.assertEqual(dict(queue.workflow(fresh)), {"stage": "download", "mode": "full"})
+                self.assertFalse(queue.checkpoints(fresh))
+                self.assertFalse(queue.drafts(fresh))
+                _run(queue, new)
+                self.assertIn(queue.get(fresh)["status"], {"completed", "completed_with_warnings"})
+            self.assertEqual(recognize.call_count, 2)
+            self.assertEqual(translate.call_count, 2)
+        self.assertEqual(len(self.downloads), 2)
+        self.assertEqual(old_pdf.read_bytes(), original_pdf)
 
     def test_series_profile_is_snapshotted_into_local_and_online_jobs(self):
         manga = MangaDex._manga(manga_document())
