@@ -282,11 +282,15 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     outlined = ({candidate.box: candidate for candidate in outlined_text.detect(pixels, regions)}
                 if extended and source in {"auto", "en"} else {})
     # An unconfirmed geometric guess must not suppress a model proposal.
+    retries = set()
     flat_reads = {}
     rejected = []
     for box, candidate in list(outlined.items()):
         if getattr(candidate, "paper", None) is not None:
             raw = outlined_text.read(candidate, assets)
+            if not raw and len(retries) < 5:
+                retries.add(box)
+                raw = baberu_retry.rescue(candidate.ocr_image, assets)
             if raw:
                 flat_reads[box] = raw
             else:
@@ -334,6 +338,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     records = []
     for panel_number, region, ink, crop, raw, original in samples:
         record = {"box": list(region.box), "status": "ocr_unsicher"}
+        if region.box in retries:
+            record["baberu_retry"] = "Kontrast und Entzerrung"
         if panel_number is not None:
             record["panel"] = panel_number
         if region.box in outlined or region.box in dark:
@@ -464,6 +470,14 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         original = refined
                 elif disagreement:
                     stable = False
+            if (extended and safe and not stable and language == "en" and not vertical
+                    and not malformed and len(retries) < 5):
+                retries.add(region.box)
+                retry = baberu_retry.rescue(crop, assets, original)
+                record["baberu_recheck_status"] = "bestätigt" if retry else "kein_konsens"
+                if retry:
+                    record.update(original=retry, baberu_first_pass=original, baberu_retry="Kontrast und Entzerrung")
+                    original, stable = retry, True
             key = _ocr_key(original)
             if (not safe and extended and language == "en" and not vertical
                     and (recovered := _recover_bubble_lettering(image, gray, region, original, assets))):

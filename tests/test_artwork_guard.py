@@ -98,3 +98,15 @@ class ArtworkGuardTests(TestCase):
             self.assertGreater(x, 35)
             self.assertLess(y, 40)
             self.assertGreater(y + h, 200)
+
+    def test_rescue_checks_inverted_lines_against_full_block(self):
+        image = Image.new("RGB", (110, 75), "black")
+        draw = ImageDraw.Draw(image)
+        for y in (10, 40):
+            draw.rectangle((20, y, 85, y+10), fill="white")
+        for ending, expected in (("HERE", "WAIT HERE"), ("THERE", None)):
+            answers = ["WAIT HERE", "WATT HERE", "WAIT", ending]
+            with patch.object(page.baberu, "read", side_effect=answers) as reader:
+                self.assertEqual(page.baberu_retry.rescue(image, ASSETS), expected)
+                self.assertEqual(reader.call_count, 4)
+                self.assertEqual(reader.call_args_list[0].args[0].getpixel((0, 0)), (255, 255, 255))

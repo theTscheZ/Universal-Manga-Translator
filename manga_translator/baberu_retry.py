@@ -5,7 +5,7 @@ import unicodedata
 from difflib import SequenceMatcher
 
 import numpy as np
-from PIL import ImageOps
+from PIL import Image, ImageOps
 
 from . import baberu
 
@@ -128,3 +128,46 @@ def retry(crop, ink, original, stable, assets, *, plausibility=None):
     if suspicious and not broken_quote and tighter and _normalized(tighter) == _normalized(original):
         return None, None, not stable
     return None, None, True
+
+
+def rescue(crop, assets, original=""):
+    """Retry a localized English block. Require two matching independent reads."""
+    gray = crop.convert("L")
+    pixels = np.asarray(gray)
+    if np.median(pixels) < 100:
+        gray = ImageOps.invert(gray)
+    gray = ImageOps.autocontrast(gray)
+    ink = np.asarray(gray) < 145
+    if not .015 < ink.mean() < .55:
+        return None
+    box = _ink_box(ink, 0, gray.height, 2)
+    if not box:
+        return None
+    tight = gray.crop(box)
+    scale = min(3, 900 / max(tight.size))
+    enlarged = tight.resize(tuple(max(1, round(n * scale)) for n in tight.size), Image.Resampling.LANCZOS)
+
+    def read(image):
+        padded = ImageOps.expand(image, border=8, fill="white").convert("RGB")
+        return " ".join(baberu.read(padded, assets).split())
+
+    def valid(text):
+        key = _letters(text)
+        return (len(key) >= 4 and len(set(key)) >= 3 and re.fullmatch("[a-z0-9]+", key)
+                and not suspicious_english(text) and (not original or _close(text, original)))
+
+    first = read(enlarged)
+    # Counteract right-leaning comic lettering with space for the shifted rows.
+    width, height = enlarged.size
+    straight = enlarged.transform((width + round(.25 * height), height), Image.Transform.AFFINE,
+                                  (1, -.25, 0, 0, 1, 0), Image.Resampling.BICUBIC, fillcolor=255)
+    second = read(straight)
+    if valid(first) and _normalized(first) == _normalized(second):
+        return first
+    bands = _line_bands(ink)
+    if 2 <= len(bands) <= 4 and (valid(first) or valid(second)):
+        pieces = [read(gray.crop(_ink_box(ink, top, bottom, 2))) for top, bottom in bands]
+        combined = " ".join(pieces)
+        if all(pieces) and valid(combined) and _normalized(combined) in {_normalized(first), _normalized(second)}:
+            return combined
+    return None
