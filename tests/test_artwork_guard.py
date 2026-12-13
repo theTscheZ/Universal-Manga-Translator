@@ -79,3 +79,22 @@ class ArtworkGuardTests(TestCase):
         output, records, _ = page.typeset(image, analysis, [mapping[s] for s in sources], True, ASSETS / "fonts")
         self.assertEqual(sum(r.get("cleanup") == "isolierte_schrift" for r in records), 3)
         np.testing.assert_array_equal(np.asarray(output)[:380, 310:], np.asarray(image)[:380, 310:])
+
+    def test_tall_dialogue_near_border_keeps_all_rows_in_preview(self):
+        image = Image.new("RGB", (480, 700), "white")
+        draw = ImageDraw.Draw(image)
+        draw.line((34, 0, 34, 270), fill="black", width=2)
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"), 20)
+        lines = ["WANT", "ME TO", "MAKE", "YOU", "INTO", "A WAX", "DOLL?!"]
+        for index, line in enumerate(lines):
+            draw.text((72, 45 + index * 25), line, font=font, anchor="mm", fill="black")
+        for reply, status in (("", "ocr_unsicher"), (" ".join(lines), "offen")):
+            with patch.object(page.baberu, "read", return_value=reply):
+                analysis = page.recognize(image, "en", True, "", ASSETS, False,
+                                          extended=True, diagnostics=True)
+            [record] = analysis["regions"]
+            self.assertEqual(record["status"], status)
+            x, y, w, h = record["box"]
+            self.assertGreater(x, 35)
+            self.assertLess(y, 40)
+            self.assertGreater(y + h, 200)

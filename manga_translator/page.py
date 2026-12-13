@@ -283,12 +283,16 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if extended and source in {"auto", "en"} else {})
     # An unconfirmed geometric guess must not suppress a model proposal.
     flat_reads = {}
+    rejected = []
     for box, candidate in list(outlined.items()):
         if getattr(candidate, "paper", None) is not None:
             raw = outlined_text.read(candidate, assets)
             if raw:
                 flat_reads[box] = raw
             else:
+                if diagnostics:
+                    rejected.append({"box": list(box), "status": "ocr_unsicher", "detector": "outlined",
+                                     "reason": "Freistehende Schrift erkannt, Lesungen nicht bestätigt"})
                 del outlined[box]
     if outlined:
         regions = [*regions, *(detector.rectangle(box) for box in outlined)]
@@ -519,6 +523,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     finish_ocr_review(result, baberu_plausibility)
     result["seconds"]["ocr"] = seconds(start)
     if diagnostics:
+        records.extend(rejected)
         result["comic_detector_trace"] = detector_trace
         if koharu_detector:
             result["detector_label"] = "Koharu vor Filtern"

@@ -32,20 +32,38 @@ def _kernel(radius):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
 
 
+def _letter_blocks(foreground, unit):
+    # A border close to one line can absorb the whole paragraph during
+    # dilation. Group glyph-sized components first, including across lines.
+    mask = foreground.astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    _, _, widths, heights, areas = stats.T
+    keep = (heights <= 4 * unit) & (widths <= 5 * unit) & (areas >= 3)
+    keep[0] = False
+    glyphs = keep[labels].astype(np.uint8)
+    kernel = np.ones((2 * unit + 1, 2 * unit + 1), np.uint8)
+    joined = cv2.dilate(glyphs, kernel)
+    for contour in cv2.findContours(joined, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if h < 5 * unit or w < 5 * unit:
+            continue
+        left, top, width, height = cv2.boundingRect(glyphs[y:y+h, x:x+w])
+        yield x + left, y + top, width, height, 3
+
+    joined = cv2.dilate(mask, np.ones((unit, unit + 4), np.uint8))
+    for contour in cv2.findContours(joined, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        yield (*cv2.boundingRect(contour), max(3, unit // 2))
+
+
 def _isolated_text(gray, existing):
     """Find compact lettering with an uninterrupted, flat margin on all sides."""
     height, width = gray.shape
     unit = max(7, round(min(gray.shape) / 75))
     found = []
     for paper, foreground in ((0, gray > 124), (255, gray < 145)):
-        # Join nearby letters, then lines. Artwork connected to the rest of
-        # the panel falls outside the size and clear-margin limits below.
-        joined = cv2.dilate(foreground.astype(np.uint8), np.ones((unit, unit + 4), np.uint8))
-        for contour in cv2.findContours(joined, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
-            x, y, w, h = cv2.boundingRect(contour)
-            if w < 4 * unit or h < unit * 1.6 or w > width * .52 or h > height * .21:
+        for x, y, w, h, pad in _letter_blocks(foreground, unit):
+            if w < 4 * unit or h < unit * 1.6 or w > width * .52 or h > height * .32:
                 continue
-            pad = max(3, unit // 2)
             x, y, w, h = x-pad, y-pad, w+2*pad, h+2*pad
             if min(x, y, width-x-w, height-y-h) < 0:
                 continue
