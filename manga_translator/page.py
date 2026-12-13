@@ -281,6 +281,15 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     regions = ocr.detect(gray, right_to_left, extended)
     outlined = ({candidate.box: candidate for candidate in outlined_text.detect(pixels, regions)}
                 if extended and source in {"auto", "en"} else {})
+    # An unconfirmed geometric guess must not suppress a model proposal.
+    flat_reads = {}
+    for box, candidate in list(outlined.items()):
+        if getattr(candidate, "paper", None) is not None:
+            raw = outlined_text.read(candidate, assets)
+            if raw:
+                flat_reads[box] = raw
+            else:
+                del outlined[box]
     if outlined:
         regions = [*regions, *(detector.rectangle(box) for box in outlined)]
     detector_trace = [] if (comic_detector or koharu_detector) and diagnostics else None
@@ -299,7 +308,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     dark = set()
     for panel_number, region in ordered:
         if candidate := outlined.get(region.box):
-            raw = outlined_text.read(candidate, assets)
+            raw = flat_reads.get(region.box) or outlined_text.read(candidate, assets)
             samples.append((panel_number, region, None, None, raw, " ".join(raw.split())))
             continue
         ink = ocr.positioning_ink(gray, region, extended)
@@ -326,7 +335,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         if region.box in outlined or region.box in dark:
             color_outline = region.box in outlined
             detector_name = "outlined" if color_outline else "koharu" if koharu_detector else "comic"
-            sound_effect = ocr.is_sound_effect(original)
+            sound_effect = ocr.is_sound_effect(original) or ocr.vocalization(original)
             if language == "en" and len(_ocr_key(original)) >= 5 and ocr.SCRIPT["en"].search(original):
                 reason = ("Freistehender Text mit getrennt lokalisierter Kontur" if color_outline else
                           "Freistehende Buchstaben von benachbarter Zeichnung getrennt")
@@ -364,6 +373,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         sound_effect = region.known_sound_effect or (ocr.is_sound_effect(original) and (
             region.detected_text or language != "en"
             or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", original))))
+        if language == "en" and ocr.vocalization(original):
+            sound_effect = True
         if sound_effect:
             record.update(sound_effect=True)
         if sound_effect and not translate_sfx:
@@ -538,9 +549,28 @@ UNCHANGED = "unverändert"
 
 
 def unchanged_translation(original, translated):
-    """Match the whole visible text, allowing only layout whitespace and emphasis."""
+    """Preserve identical text and minor typographic variations of short cries."""
     source = " ".join(original.split())
-    return bool(source) and (source == " ".join(translated.split()) or source == render.plain_text(translated))
+    plain = render.plain_text(translated)
+    if source and source in (" ".join(translated.split()), plain):
+        return True
+    # Short cries often come back with normalized punctuation or letter spacing.
+    key = _ocr_key(source)
+    target = _ocr_key(plain)
+    if ocr.vocalization(source) and ocr.vocalization(plain):
+        return re.sub(r"(.)\1+", r"\1", key) == re.sub(r"(.)\1+", r"\1", target)
+    return (key == target and len(key) <= 6
+            and re.fullmatch(r"[a-zA-Z]+[.!?…~–—-]*", source) is not None)
+
+
+def suspect_short_edit(original, translated):
+    source, target = _ocr_key(original), _ocr_key(translated)
+    return (3 <= len(source) <= 6 and len(source) == len(target)
+            and re.fullmatch(r"[A-Z]+[.!?…~–—-]*", original.strip()) is not None
+            and re.fullmatch(r"[A-Za-z]+[.!?…~–—-]*", translated.strip()) is not None
+            and sum(a != b for a, b in zip(source, target)) == 1
+            and (re.search(r"[-~…–—]{2,}", original) is not None
+                 or re.search(r"[bcdfghjklmnpqrstvwxz]j$", target) is not None))
 
 
 def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold, *,
@@ -604,6 +634,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             plain = render.plain_text(text)
             if unchanged_translation(proposal["original"], raw):
                 record.update(status=UNCHANGED, german=" ".join(proposal["original"].split()))
+            elif suspect_short_edit(proposal["original"], plain):
+                record.update(status="kurztext_unsicher", german=plain)
+            elif (not proposal.get("glyph_mask") and not proposal.get("region_slice")
+                  and ocr.panel_sized(proposal["box"], gray.shape)):
+                record.update(status="bildbereich_unsicher", german=plain)
             elif (proposal.get("region_slice") and not proposal.get("edge_sliver") and
                     proposal.get("reason", "").startswith("Nur sicher lokalisierte Zeilen")):
                 # Older OCR files could contain a cropped-out subset of a

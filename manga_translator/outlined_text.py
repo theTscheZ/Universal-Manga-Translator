@@ -20,6 +20,7 @@ class Candidate:
     outline: tuple[int, int, int]
     glyph_height: int
     banner_words: tuple[tuple[Image.Image, Image.Image], ...] = ()
+    paper: int | None = None
 
 
 def _hue_gap(a, b):
@@ -31,14 +32,72 @@ def _kernel(radius):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
 
 
+def _isolated_text(gray, existing):
+    """Find compact lettering with an uninterrupted, flat margin on all sides."""
+    height, width = gray.shape
+    unit = max(7, round(min(gray.shape) / 75))
+    found = []
+    for paper, foreground in ((0, gray > 124), (255, gray < 145)):
+        # Join nearby letters, then lines. Artwork connected to the rest of
+        # the panel falls outside the size and clear-margin limits below.
+        joined = cv2.dilate(foreground.astype(np.uint8), np.ones((unit, unit + 4), np.uint8))
+        for contour in cv2.findContours(joined, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+            x, y, w, h = cv2.boundingRect(contour)
+            if w < 4 * unit or h < unit * 1.6 or w > width * .52 or h > height * .21:
+                continue
+            pad = max(3, unit // 2)
+            x, y, w, h = x-pad, y-pad, w+2*pad, h+2*pad
+            if min(x, y, width-x-w, height-y-h) < 0:
+                continue
+            box = (x, y, w, h)
+            if covered(box, existing, .4) or covered(box, found, .4):
+                continue
+            crop = gray[y:y+h, x:x+w]
+            ink = foreground[y:y+h, x:x+w]
+            if not .035 < ink.mean() < .48:
+                continue
+            rim = np.concatenate((crop[:pad].ravel(), crop[-pad:].ravel(),
+                                  crop[:, :pad].ravel(), crop[:, -pad:].ravel()))
+            if np.max(cv2.absdiff(rim, paper)) > 40:
+                continue
+            # White outlines enclose dark letter shapes. Extract their cores
+            # for Baberu, retaining the complete original strokes for removal.
+            letters = ink.astype(np.uint8)
+            if paper == 0:
+                contours = cv2.findContours(letters, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+                inside = np.zeros_like(letters)
+                cv2.drawContours(inside, contours, -1, 1, cv2.FILLED)
+                inside[ink] = 0
+                if inside.sum() > .22 * ink.sum():
+                    letters = inside
+            _, _, stats, _ = cv2.connectedComponentsWithStats(letters)
+            glyphs = [gh for _, _, gw, gh, area in stats[1:]
+                      if unit * .6 <= gh <= unit * 4 and 2 <= gw <= gh * 2 and area >= gh]
+            if len(glyphs) < 5:
+                continue
+            size = int(np.median(glyphs))
+            if (max(stats[1:, 3]) > 1.7 * size or max(stats[1:, 2]) > 4 * size
+                    or sum(.65*size <= gh <= 1.4*size for gh in glyphs) < .8 * len(glyphs)):
+                continue
+            erase = cv2.dilate(ink.astype(np.uint8), _kernel(1)) > 0
+            if erase.mean() > .70 or np.mean(cv2.absdiff(crop, paper)[~erase] > 28) > .015:
+                continue
+            image = Image.fromarray(255 - letters * 255).convert("RGB")
+            found.append(Candidate(box, image, erase, (paper,)*3, size, paper=paper))
+            if len(found) == 16:
+                return found
+    return found
+
+
 def detect(rgb, existing=()):
     """Group adjacent, similarly styled outlined glyphs outside known balloons."""
     existing = tuple(existing)
     h, w = rgb.shape[:2]
+    flat = _isolated_text(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), existing)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     hue, saturation, light = cv2.split(hsv)
     if np.count_nonzero(saturation > 65) < .02 * h * w:
-        return list(_warm_on_cyan(rgb, hue, saturation, light, existing))
+        return flat + list(_warm_on_cyan(rgb, hue, saturation, light, existing))
     bright = ((light >= 196) & (saturation < 59)).astype(np.uint8)
     _, labels, stats, centers = cv2.connectedComponentsWithStats(bright, connectivity=8)
     dark_color = (saturation >= 53) & (light <= 165)
@@ -132,6 +191,7 @@ def detect(rgb, existing=()):
         ocr_crop = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
         output.append(Candidate(box, ocr_crop, erase, outline, size))
     output.extend(_warm_on_cyan(rgb, hue, saturation, light, [*existing, *output]))
+    output.extend(item for item in flat if not covered(item.box, output, .4))
     return sorted(output, key=lambda item: (item.box[1], item.box[0]))
 
 
@@ -277,7 +337,8 @@ def read(candidate, assets):
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
 
     key = _normalized(first)
-    if len(key) < 7 or key != _normalized(second) or len(set(key)) < 4:
+    minimum = 5 if getattr(candidate, "paper", None) is not None else 7
+    if len(key) < minimum or key != _normalized(second) or len(set(key)) < 4:
         return ""
     if not re.search(r"[^\W\d_]", first):
         return ""
@@ -303,6 +364,15 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
         return "text_passt_nicht", "Bold", None
     if dry_run:
         return "übersetzt", "Bold", "kontur_maske"
+
+    if candidate.paper is not None:
+        # Keep the original paper tone and draw only in this isolated block.
+        clean = source.copy()
+        clean[candidate.erase] = np.median(source[~candidate.erase], axis=0)
+        rendered = Image.fromarray(clean)
+        render._draw_lines(ImageDraw.Draw(rendered), layout, (255 - candidate.paper,) * 3)
+        source[:] = np.asarray(rendered)
+        return "übersetzt", "Bold", "isolierte_schrift"
 
     # Inpainting changes only the identified original glyph/outline pixels.
     restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 3, cv2.INPAINT_NS)

@@ -1,5 +1,9 @@
 # Changelog
 
+## Bildschutz und freistehende Schrift
+
+- Die englische Texterkennung prüft isolierte Schrift auf Schwarz und Weiß. Große panelähnliche Flächen werden auch beim erneuten Setzen geschützt. Kurze Ausrufe behalten bei reinen Schreibvarianten die Originalschrift.
+
 ## Gebündelte Übersetzung
 
 - Jede Blase hat einen festen Antwortschlüssel, damit vertauschte oder fehlende Seiten-/Blasen-IDs weniger Einzelanfragen auslösen. Ungültige Antworten werden weiterhin nicht eingesetzt.

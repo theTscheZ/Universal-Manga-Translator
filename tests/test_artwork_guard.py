@@ -1,0 +1,81 @@
+"""Regression cases for panel-sized masks, lettering and short exclamations."""
+
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from manga_translator import ocr, page, render
+
+
+ASSETS = Path(__file__).resolve().parents[1] / ".assets"
+
+
+class ArtworkGuardTests(TestCase):
+    def test_short_cries_keep_pixels_even_on_replay(self):
+        image = Image.new("RGB", (200, 200), "white")
+        image.putpixel((40, 35), (0, 0, 0))
+        for original, german, expected in (
+                ("DA!", "**Da!**", page.UNCHANGED),
+                ("DABJ----", "Dabj.", page.UNCHANGED),
+                ("DABU", "Dabj.", "kurztext_unsicher"),
+                ("G Y A A A A H H H", "Gyaaaahhh!", page.UNCHANGED)):
+            proposal = dict(status="offen", box=[10, 10, 90, 90], original=original)
+            output, [record], _ = page.typeset(image, {"regions": [proposal]}, [german], True, None)
+            self.assertEqual(record["status"], expected)
+            self.assertEqual(output.tobytes(), image.tobytes())
+        self.assertTrue(ocr.vocalization("G Y A A A A H H H"))
+        self.assertFalse(ocr.vocalization("NOOO! STOP!"))
+        self.assertFalse(page.suspect_short_edit("MAN", "Mann"))
+
+    def test_panel_guard_also_applies_to_saved_proposals(self):
+        image = Image.new("RGB", (820, 1200), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((50, 70, 760, 420), outline="black", width=4)
+        draw.ellipse((520, 160, 690, 300), outline="black", width=3)
+        proposal = dict(status="offen", box=[54, 74, 703, 343], original="Hey!", text_confirmed=True)
+        for probe in (False, True):
+            output, [record], _ = page.typeset(image, {"regions": [proposal]}, ["Hallo!"], True,
+                                               None, dry_run=probe, force_text_at_edge=True)
+            self.assertEqual(record["status"], "bildbereich_unsicher")
+            self.assertEqual(output.tobytes(), image.tobytes())
+
+    def test_position_follows_original_in_asymmetric_space(self):
+        gray = np.full((220, 180), 255, dtype=np.uint8)
+        gray[35:48, 22:66] = 0
+        rgb = np.repeat(gray[:, :, None], 3, axis=2)
+        region = ocr.Region((0, 0, 180, 220), np.full_like(gray, 255))
+        reading = ocr.Reading("en", "Wait!", 99, [(22, 35, 44, 13)], False)
+        result = render.replace(rgb, gray, region, reading, "Halt!", ASSETS / "fonts")
+        self.assertEqual(result[0], "übersetzt")
+        self.assertTrue(np.any(rgb[:80, :95] < 128))
+        self.assertTrue(np.all(rgb[80:] == 255))
+        self.assertTrue(np.all(rgb[:, 95:] == 255))
+
+    def test_isolated_lettering_on_white_and_black(self):
+        image = Image.new("RGB", (820, 1200), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((40, 380, 780, 770), fill="black")
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"), 26)
+        draw.text((220, 125), "JUST WAIT!", font=font, anchor="mm", fill="black")
+        draw.rectangle((40, 50, 780, 355), outline="black", width=3)
+        draw.ellipse((535, 110, 680, 255), outline="black", width=4)
+        for i, line in enumerate(("WHY ARE", "YOU HERE?")):
+            draw.text((235, 510 + i*32), line, anchor="mm", font=font, fill="black",
+                      stroke_width=2, stroke_fill="white")
+        draw.text((610, 510), "GO AWAY!", font=font, anchor="mm", fill="white")
+        def read(crop, assets):
+            if crop.height > 55:
+                return "WHY ARE YOU HERE?"
+            return "GO AWAY!" if crop.width < 155 else "JUST WAIT!"
+
+        with patch.object(page.baberu, "read", side_effect=read):
+            analysis = page.recognize(image, "en", True, "", ASSETS, False, extended=True)
+        mapping = {"JUST WAIT!": "Warte!", "WHY ARE YOU HERE?": "Was willst du?", "GO AWAY!": "Hau ab!"}
+        sources = [r["original"] for r in analysis["regions"] if r["status"] == "offen"]
+        self.assertCountEqual(sources, mapping)
+        output, records, _ = page.typeset(image, analysis, [mapping[s] for s in sources], True, ASSETS / "fonts")
+        self.assertEqual(sum(r.get("cleanup") == "isolierte_schrift" for r in records), 3)
+        np.testing.assert_array_equal(np.asarray(output)[:380, 310:], np.asarray(image)[:380, 310:])

@@ -46,3 +46,5 @@ Geordnete Blasen und Panelhinweise werden im Ollama-Modus übergeben. Wortbetonu
 Die Transkriptprüfung und die anschließende Übersetzung von Satzgruppen sind eigene Schritte. Für den nächsten Vergleich dienen Transkript, Blasengruppen und PDF derselben Beelzebub-Seiten. Für einen automatischen Schriftvergleich sind ein lizenzierter Fontbestand und ein Vergleich der sichtbaren Buchstabenformen je Blase vorzubereiten.
 
 Der optionale ChatGPT-Modus verwendet den offiziellen Codex App Server. Der Kapitelablauf bis zum PDF ist mit einem Protokolltestserver geprüft. Der erste Live-Lauf hängt vom Zugriff auf das im Konto enthaltene Codex-Kontingent ab.
+
+Für die Prüfung der isolierten Schrift mit Baberu stehen Originalseiten mit weiß umrandetem Dialog auf Schwarz und kleine schräge Zusätze aus.

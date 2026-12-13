@@ -219,6 +219,7 @@ def _draft_page(load, analysis, context, engine, number, settings, assets, *, pr
             text, foreign = page._german_text(translated)
             plain = page.render.plain_text(text)
             if (not page.unchanged_translation(proposal["original"], translated)
+                    and not page.suspect_short_edit(proposal["original"], plain)
                     and not foreign and any(character.isalpha() for character in plain)):
                 regions.append({**proposal, "status": "übersetzt", "german": plain})
     learned = [{key: region[key] for key in ("status", "original", "german", "sound_effect") if key in region}

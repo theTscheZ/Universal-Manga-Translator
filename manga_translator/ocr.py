@@ -48,6 +48,14 @@ class Reading:
     word_texts: list[str] | None = None
 
 
+def panel_sized(box, shape):
+    """Exclude broad panel interiors before they hide smaller text proposals."""
+    _, _, w, h = box
+    height, width = shape[:2]
+    return (min(w, h) >= 145 and
+            (w > width * .62 or (w * h > height * width * .065 and min(w, h) > min(shape[:2]) * .28)))
+
+
 def _outlined_regions(gray, threshold, conservative):
     light = cv2.inRange(gray, threshold, 255)
     contours, hierarchy = cv2.findContours(light, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
@@ -62,6 +70,8 @@ def _outlined_regions(gray, threshold, conservative):
         min_side, max_side = ((max(28, min(gray.shape) * 0.035), min(gray.shape) * 0.11)
                               if conservative else (23, max(43, min(gray.shape) * 0.055)))
         if min(w, h) < min_side or max(w, h) < max_side or min(x, y, width - x - w, height - y - h) < 2:
+            continue
+        if panel_sized((x, y, w, h), gray.shape):
             continue
         area = cv2.contourArea(contour)
         if not ((0.50 if conservative else 0.46) * w * h < area < 0.32 * height * width):
@@ -233,6 +243,13 @@ def preferred_language(texts):
     if counts["ja"] > counts["zh"]:
         return "ja" if counts["ja"] >= counts["en"] else "en"
     return "zh" if counts["zh"] > counts["en"] else "en"
+
+
+def vocalization(text):
+    if not text.isascii() and any(c.isalpha() and not c.isascii() for c in text):
+        return False
+    letters = re.sub("[^a-z]", "", text.lower())
+    return bool(re.fullmatch(r"(?:(?:ha|he|hi|ho){2,}|[gdwyhr]*[aeiou]{3,}h*|[ghmra]{1,3}h{3,})", letters))
 
 
 def is_sound_effect(text: str) -> bool:

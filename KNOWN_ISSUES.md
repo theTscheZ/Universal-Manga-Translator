@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+- Die Suche nach isolierter Schrift braucht einen gleichmäßigen Rand. Raster, angeschnittene Konturen und Text über Zeichnungen können die Erkennung verhindern. Der Größenschutz kann auch sehr große Sprechblasen auslassen. Die Prüfung kurzer Ausrufe deckt einzelne verdächtige Änderungen ab.
+
 - Gemma 3 bewertet Sprachplausibilität, nicht die Übereinstimmung mit dem Bild. Kurze Fragmente können falsch eingestuft werden; falsch gelesene, aber plausible Wörter können durchkommen. Ohne lokales Modell werden diese OCR-Kandidaten nicht übersetzt.
 - Baberu liest Englisch, Japanisch und Chinesisch, derzeit kein Koreanisch. Bei Text ohne ausreichend sichere Koordinaten bleibt das Original im Bild stehen, auch wenn die Vorschau den Text grün markiert.
 - Bergamot übersetzt satzweise. Bei Japanisch, Koreanisch und Chinesisch kostet das englische Zwischenmodell Nuancen. Aus „Warten wir hier bis zum Morgen“ wurde im japanischen Beispiel „Ich werde hier bis zum Morgen warten“. Der optionale Ollama-Modus verwendet Kapitelkontext. Die CLI unterstützt ein Glossar.

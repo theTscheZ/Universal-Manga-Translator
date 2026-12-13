@@ -68,7 +68,9 @@ def text_stage_status(region, rendered, german):
         return "Soundeffekt beibehalten"
     if "[unleserlich]" == german.strip().casefold():
         return "Nicht eingesetzt: Modell konnte den Text nicht lesen"
-    reasons = {"text_passt_nicht": "Text passt nicht lesbar in die Region",
+    reasons = {"kurztext_unsicher": "Verdächtige Änderung eines kurzen Ausrufs",
+               "bildbereich_unsicher": "Text und Zeichnung nicht sicher trennbar",
+               "text_passt_nicht": "Text passt nicht lesbar in die Region",
                "tinte_am_rand": "Text und Zeichnung am Rand nicht sicher trennbar",
                "keine_tintenmaske": "keine sichere Buchstabenmaske",
                "kein_sicherer_hintergrund": "Hintergrund nicht sicher rekonstruierbar",

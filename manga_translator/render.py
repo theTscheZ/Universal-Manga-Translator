@@ -768,11 +768,28 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     maximum = min(72, max(14, round(min(height, width) * 0.31)))
     glyph_axis = 2 if reading.vertical else 3
     original_size = np.median([word[glyph_axis] for word in reading.words])
-    maximum = min(maximum, max(14, int(original_size * 1.55)))
+    maximum = min(72 if region.detected_text else maximum, max(14, int(original_size * 1.55)))
     minimum = min(maximum, max(11, round(original_size * .85)))
     boxes = None if region.detected_text else _stepped_caption(region.mask)
 
+    # Limit off-centre dialogue to a window around the source glyphs. Preserve
+    # the dedicated two-lobe layout and the confirmed tall-balloon fallback.
+    window = None
+    if not boxes and not reading.vertical and not tall_shout:
+        rows = line_bounds(reading.words)
+        left, top = min(r[0] for r in rows), min(r[1] for r in rows)
+        right, bottom = max(r[2] for r in rows), max(r[3] for r in rows)
+        if abs(left + right - width) > 3 * original_size or abs(top + bottom - height) > 3 * original_size:
+            pad = round(original_size * 2)
+            window = (max(0, left-pad), max(0, top-pad), min(width, right+pad), min(height, bottom+pad))
+
     def fit(mask, floor=None, *, anchor_y=None):
+        if window:
+            x, y, end_x, end_y = window
+            layout = _layout(words, mask[y:end_y, x:end_x], paths, maximum,
+                             min_size=minimum if floor is None else min(minimum, floor),
+                             anchor_y=(top + bottom) / 2 - y)
+            return [(runs, dx+x, baseline+y) for runs, dx, baseline in layout] if layout else None
         if boxes:
             # The two individual boxes are narrower than the joined mask.
             # Let the text give up a little size instead of orphaning a word.
