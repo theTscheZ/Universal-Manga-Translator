@@ -13,7 +13,7 @@ from .outlined_text import _kernel, _normalized
 def _lines(gray, labels, stats):
     x, y, w, h, area = stats.T
     valid = ((h >= 10) & (h <= 110) & (w >= .20*h) & (w <= 2.45*h)
-             & (area >= .14*w*h) & (area <= .90*w*h)
+             & (area >= .14*w*h) & ((area <= .90*w*h) | ((h > 40) & (w < .35*h) & (area <= .95*w*h)))
              & (x >= 2) & (y >= 2) & (x+w <= gray.shape[1]-2) & (y+h <= gray.shape[0]-2))
     ids = []
     for i in np.flatnonzero(valid):
@@ -43,26 +43,74 @@ def _lines(gray, labels, stats):
     return sorted(lines)
 
 
+def _trailing_marks(stats, row):
+    """Pair detached !/? tops with baseline dots, even past the word margin."""
+    _, top, right, bottom, size, _ = row
+    x, y, w, h, area = stats.T
+    tail = (x >= right-size*.16) & (x <= right+size*2.7) & (area >= 4)
+    dots = np.flatnonzero(tail & (abs(y+h-bottom) <= size*.15) & (h <= size*.32) & (w >= size*.07)
+                          & (w <= size*.40) & (area >= w*h*.42))
+    stems = np.flatnonzero(tail & (abs(y-top) <= size*.16) & (h >= size*.52)
+                           & (h <= size*.83) & (w <= size*.94) & (area >= w*h*.27))
+    found = []
+    edge = right
+    for i in dots[np.argsort(x[dots])]:
+        if x[i]-edge > size*.48:
+            break
+        # A slanted mark can have its dot slightly left of the stem.
+        pair = [j for j in stems if j not in found and -.06*size <= y[i]-y[j]-h[j] <= .20*size
+                and x[i]-.16*size <= x[j] <= x[i]+.35*size]
+        if pair:
+            stem = min(pair, key=lambda j: abs(int(x[j]-x[i])))
+            found.append(stem)
+            edge = max(edge, x[stem]+w[stem])
+        elif size > 40 or h[i] > size*.25:
+            break
+        found.append(i)
+        edge = max(edge, x[i]+w[i])
+    return found
+
+
 def detect(gray):
     _, labels, stats, _ = cv2.connectedComponentsWithStats((gray < 115).astype(np.uint8))
     lines = _lines(gray, labels, stats)
     while lines:
-        left, top, right, bottom, size, ids = lines.pop(0)
+        first = lines.pop(0)
+        left, top, right, bottom, size, group = first
+        ids = list(group)
+        rows = [first]
         for row in lines.copy():
             a, b, c, d, height, group = row
             if (abs(height-size) <= size*.24 and max(a, left) < min(c, right)
                     and 0 < max(b-bottom, top-d) < size*.85):
                 lines.remove(row)
+                rows.append(row)
                 left, top, right, bottom = min(left, a), min(top, b), max(right, c), max(bottom, d)
                 ids.extend(group)
-        if not 5 <= len(ids) <= 48 or right-left < 2.6*size or bottom-top > 6*size:
+        large = size > 40
+        if len(ids) < 3 or len(ids) > 48 or bottom-top > 6*size:
             continue
-        margin = max(7, round(size*.85))
+        for row in rows:
+            for i in _trailing_marks(stats, row):
+                ids.append(i)
+                right = max(right, int(stats[i, 0]+stats[i, 2]))
+        short = len(ids) == 3 and not large and right-left >= 2.3*size
+        if short:
+            a, b, w, h, area = stats.T
+            dash = np.flatnonzero((a >= right) & (a-right <= size*.32) & (abs(b-top-size*.45) < size*.2)
+                                   & (w >= .3*size) & (w <= .65*size) & (h <= size*.23) & (area > 5))
+            if len(dash) != 1:
+                continue
+            ids.append(dash[0])
+            right = int(a[dash[0]]+w[dash[0]])
+        if len(ids) < (4 if large or short else 5) or right-left < (2.1 if large else 2.6)*size:
+            continue
+        margin = 10 if large else max(7, round(size*.85))
         x, y = max(0, left-margin), max(0, top-margin)
         end, base = min(gray.shape[1], right+margin), min(gray.shape[0], bottom+margin)
         local = labels[y:base, x:end]
         # Include nearby dots, apostrophes and exclamation marks, never rays.
-        for i in np.unique(local):
+        for i in (() if large else np.unique(local)):
             a, b, w, h, area = stats[i]
             if (i and area >= 3 and w <= size*.88 and h <= size*.81
                     and left-size*.2 <= a and a+w <= right+margin-1
@@ -73,7 +121,7 @@ def detect(gray):
                 if rim.any() and np.mean(gray[part][rim] > 160) >= .68:
                     ids.append(i)
         ink = np.isin(local, ids)
-        if not .045 <= ink.mean() <= .44:
+        if not .045 <= ink.mean() <= (.72 if large else .44):
             continue
         near = cv2.dilate(ink.astype(np.uint8), _kernel(min(6, max(3, round(.21*size))))) > 0
         other = (local > 0) & ~ink
@@ -93,12 +141,12 @@ def detect(gray):
         image = ImageOps.expand(Image.fromarray(np.where(tight, 0, 255).astype(np.uint8)).convert("RGB"),
                                 border=4, fill="white")
         yield dark_lettering.Candidate((x, y, end-x, base-y), image, near & ~other, safe*255,
-                                       size, outlined=True, floating=True)
+                                       size, outlined=True, floating=True, display_ink=ink if large else None)
 
 
-def _plausible(text):
+def _plausible(text, minimum=5):
     key = _normalized(text)
-    return (re.fullmatch(r"[a-zA-Z ,.!?'-]+", text) and len(key) >= 5
+    return (re.fullmatch(r"[a-zA-Z ,.!?'-]+", text) and len(key) >= minimum
             and len(re.findall(r"\b[A-Z]\b", text)) < 3
             and re.search("[aeiouy]", key) and len(set(key)) >= 3)
 
@@ -106,13 +154,27 @@ def _plausible(text):
 def read(candidate, assets):
     crop = candidate.ocr_image
     first = " ".join(baberu.read(crop, assets).split())
-    if not _plausible(first):
+    large = candidate.display_ink is not None
+    minimum = 4 if large else 5
+    if not large and re.fullmatch("[a-zA-Z]{3}-", first):
+        minimum = 3
+    if not _plausible(first, minimum):
         return ""
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
-    if _normalized(first) == _normalized(second):
+    if large:
+        # All large capitals were segmented individually. Do not typeset
+        # a partial word or remove punctuation omitted from the reading.
+        count = cv2.connectedComponents(candidate.display_ink.astype(np.uint8))[0]-1
+        if (count != len(_normalized(first))+2*len(re.findall("[?!]", first))
+                or first.casefold() != second.casefold()):
+            return ""
         return first
-    if _plausible(second):
+    if _normalized(first) == _normalized(second) and (minimum != 3 or first == second):
+        return first
+    if _plausible(second, minimum) and minimum != 3:
         wider = baberu.read(ImageOps.expand(crop, border=9, fill="white"), assets)
+        if _normalized(first) == _normalized(wider):
+            return first
         if _normalized(second) == _normalized(wider):
             return second
     return ""

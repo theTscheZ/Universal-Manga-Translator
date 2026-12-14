@@ -18,8 +18,45 @@ class Candidate:
     rows: tuple
 
 
+def _fine_line(row, words, assets):
+    """Vote at word boundaries so a bad token cannot shift the rest of a line."""
+    votes = [{} for _ in words]
+
+    def sample(start, end, margin=2):
+        x0 = max(0, words[start][0, 0]-margin)
+        x1 = words[end-1][-1, 1]+margin
+        image = Image.fromarray(255-row[:, x0:x1]).convert("RGB")
+        tokens = baberu.read(image, assets).split()
+        if len(tokens) != end-start:
+            return
+        for i, token in enumerate(tokens, start):
+            if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9,.!?'/’:-]*", token):
+                key = token.casefold()
+                old, count = votes[i].get(key, (token, 0))
+                votes[i][key] = old, count+1
+
+    def winner(i):
+        ranked = sorted(votes[i].values(), key=lambda item: -item[1])
+        if not ranked or ranked[0][1] < 2 or (len(ranked) > 1 and ranked[1][1] == ranked[0][1]):
+            return ""
+        return ranked[0][0]
+
+    for i in range(len(words)-1):
+        sample(i, i+2)
+    for i in range(len(words)):
+        if not winner(i):
+            start = max(0, min(len(words)-3, i-1))
+            sample(start, start+3)
+        if not winner(i):
+            sample(i, i+1)
+            if not winner(i):
+                sample(i, i+1, 4)
+    tokens = [winner(i) for i in range(len(words))]
+    return " ".join(token or "[…]" for token in tokens) if sum(map(bool, tokens)) >= .85*len(words) else None
+
+
 def dark_footer(gray, box, assets):
-    """Reflow very wide fine print for the inspector. Preserve credit lines."""
+    """Read very wide fine print for the inspector. Preserve credit lines."""
     x, y, w, h = box
     if not (w >= .75*gray.shape[1] and y >= .88*gray.shape[0] and 10*h <= w and h >= 24):
         return None
@@ -31,7 +68,7 @@ def dark_footer(gray, box, assets):
     bands = np.split(active, np.flatnonzero(np.diff(active) > 2)+1)
     if len(bands) != 2 or min(map(len, bands)) < h*.24:
         return None
-    cut = (int(bands[0][-1])+int(bands[1][0]))//2
+    cut = min(max(h//2, int(bands[0][-1])+1), int(bands[1][0]))
     readings = []
     for row in (crop[:cut], crop[cut:]):
         spans = np.flatnonzero(np.diff(np.r_[False, (row > 100).any(axis=0), False])).reshape(-1, 2)
@@ -39,12 +76,8 @@ def dark_footer(gray, box, assets):
         words = np.split(spans, np.flatnonzero(gaps >= max(4, round(.09*h)))+1)
         if not 10 <= len(words) <= 35:
             return None
-        parts = [row[:, max(0, words[i][0, 0]-2):words[min(i+2, len(words)-1)][-1, 1]+2]
-                 for i in range(0, len(words), 3)]
-        width = max(part.shape[1] for part in parts)
-        lines = np.vstack([np.pad(part, ((0, 0), (0, width-part.shape[1]))) for part in parts])
-        text = " ".join(baberu.read(Image.fromarray(255-lines).convert("RGB"), assets).split())
-        if not re.fullmatch(r"[a-zA-Z0-9 ,.!?'/’:-]+", text) or len(text.split()) < 8:
+        text = _fine_line(row, words, assets)
+        if not text:
             return None
         readings.append(text)
     return "\n".join(readings)

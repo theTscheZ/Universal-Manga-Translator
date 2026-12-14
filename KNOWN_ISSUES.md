@@ -1,5 +1,8 @@
 # Bekannte Einschränkungen
 
+- Große Schrift braucht einzeln trennbare Buchstaben und einen gleichmäßigen weißen Saum. Die App kann verdeckte Rasterpunkte und Linien nur annähern. Bei Überschneidungen und farbigen Hintergründen greift der Bildschutz. Sehr kleine Schrift auf dunklen Fußleisten dient der Sichtprüfung. Fehlende Wortbestätigungen erscheinen dort als „[…]“.
+- Zusammengesetzte Glossarbegriffe über mehrere Rahmen benötigen eine eindeutige Wiederholung und passende Geometrie. Grammatische Beugung, Sprecherwechsel und Anrede bleiben im lokalen Modell fehleranfällig. Die Mehrseitenprüfung wurde mit simulierten Modellantworten getestet.
+
 - Auch zwei übereinstimmende OCR-Lesungen können denselben Buchstaben verwechseln. Kleine Nebenbemerkungen, frei stehende Silben und winzige Credits sind weiterhin fehleranfällig. Bei sehr großer Schrift vor dichtem Raster oder Strahlen kann der erkannte Text im Bericht stehen, während die Originalschrift im Bild erhalten bleibt. Stellenweise kann das Raster um eingesetzte Schrift weicher wirken.
 - Bergamot wechselt gelegentlich die Anrede oder übersetzt wörtlich. Ein geändertes Profil wirkt auf künftige Schritte. Für bereits übersetzte Seiten ab Übersetzung, für geänderte OCR ab Texterkennung neu starten.
 

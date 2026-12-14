@@ -48,6 +48,8 @@ class RecoveryTests(TestCase):
         self.assertEqual(len(found), 1)
         with patch.object(baberu, "read", side_effect=["LET ME GO!", "LET US GO!", "LET HIM GO!"]):
             self.assertFalse(free_rows.read(found[0], Path(".")))
+        with patch.object(baberu, "read", side_effect=["LET ME GO!", "LET US GO!", "LET ME GO!"]):
+            self.assertEqual(free_rows.read(found[0], Path(".")), "LET ME GO!")
         region = ocr.Region((10, 15, 205, 110), np.full((110, 205), 255, np.uint8))
         with patch.object(baberu, "read") as read:
             self.assertEqual(page._supplement_rows(gray, [region], Path("."), {}, {}), ([region], {}))

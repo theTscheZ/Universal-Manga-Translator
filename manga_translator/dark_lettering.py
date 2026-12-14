@@ -20,6 +20,7 @@ class Candidate:
     light_halo: bool = False
     outlined: bool = False
     floating: bool = False
+    display_ink: np.ndarray | None = None
 
 
 def read(candidate, assets):
@@ -318,6 +319,40 @@ def positioned_candidate(rgb, region, reading):
     return None
 
 
+def _dot_texture(gray, erase, paper):
+    """Carry the phase of a repeating halftone into the interpolated tone."""
+    residual = gray.astype(np.float32) - cv2.GaussianBlur(gray, (5, 5), 0)
+    known = cv2.dilate(erase.astype(np.uint8), _kernel(2)) == 0
+    textured = known & (gray < 230)
+    adjacent = known[1:] & known[:-1]
+    if (textured.sum() < .18*gray.size or adjacent.sum() < 100
+            or np.mean((residual[1:]*residual[:-1])[adjacent]) > -200):
+        return paper
+    best, period = .55, None
+    for step in range(2, min(len(gray)//3, 13)):
+        pairs = known[step:] & known[:-step]
+        a, b = residual[step:][pairs], residual[:-step][pairs]
+        score = 2*np.sum(a*b)/max(1., np.sum(a*a+b*b))
+        if score > best and len(a) >= 100:
+            best, period = score, step
+    if period is None:
+        return paper
+    # Copy only the fine variations. Dark edges and highlights are bounded
+    # by the underlying tone, and no known pixels are written back.
+    texture = np.zeros_like(residual)
+    for shift in range(period, len(gray), period):
+        for offset in (shift, -shift):
+            valid = np.roll(known, offset, axis=0)
+            if offset > 0:
+                valid[:offset] = False
+            else:
+                valid[offset:] = False
+            use = valid & erase & (texture == 0)
+            texture[use] = np.roll(residual, offset, axis=0)[use]
+    limit = np.minimum(paper, 255-paper).astype(np.float32)
+    return (paper + np.clip(texture, -limit, limit)).astype(np.uint8)
+
+
 def _restore_screen(source, erase, size):
     """Interpolate the local paper tone without sampling individual screen dots."""
     gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
@@ -342,6 +377,7 @@ def _restore_screen(source, erase, size):
     small = np.clip(values / np.maximum(weight, .01), 0, 255).astype(np.uint8)
     restored = cv2.inpaint(small, (weight < .55).astype(np.uint8), 3, cv2.INPAINT_NS)
     paper = cv2.resize(restored, (w, h), interpolation=cv2.INTER_CUBIC)
+    paper = _dot_texture(gray, erase, paper)
     source[erase] = paper[erase, None]
 
 
@@ -394,6 +430,8 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
         alpha = np.asarray(glyphs).astype(np.float32) / 255
         if candidate.outlined:
             stroke = cv2.dilate(alpha, _kernel(max(1, round(min(32, candidate.glyph_height)*.12))))
+            if candidate.floating:
+                stroke[(candidate.safe == 0) & ~candidate.erase & (alpha == 0)] = 0
             source[:] = np.round(source*(1-stroke[..., None]) + 255*stroke[..., None]).astype(np.uint8)
         visible = alpha > 0
         blend = np.round(source * (1 - alpha[..., None]) + 27 * alpha[..., None]).astype(np.uint8)

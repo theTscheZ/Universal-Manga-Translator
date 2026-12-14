@@ -38,6 +38,11 @@ class GermanHyphenationTests(TestCase):
         self.assertEqual(layout[0][0][0][0], "Schnell hierher!")
         self.assertEqual(layout[0][0][0][2].size, 24)
 
+    def test_short_shout_prefers_two_complete_words(self):
+        layout = render._layout(render._words("Teilen Sie"), np.full((198, 104), 255, np.uint8),
+                                PATHS, 56, min_size=32)
+        self.assertEqual([runs[0][0] for runs, _, _ in layout], ["Teilen", "Sie"])
+
     def test_narrow_bubble_is_rendered_without_touching_outline_or_outside_pixels(self):
         original = Image.new("RGB", (140, 146), "#abcdef")
         draw = ImageDraw.Draw(original)

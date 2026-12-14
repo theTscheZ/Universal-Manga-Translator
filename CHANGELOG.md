@@ -1,5 +1,11 @@
 # Changelog
 
+## 14. Dezember 2026 · Großschrift und Glossar
+
+- Die erweiterte englische Erkennung mit Koharu findet auch kurze Titelzeilen, getrennte Ausrufezeichen und abgebrochene Wörter. Große Buchstaben bekommen einen eigenen Satz auf weißem Grund, auf Raster und zwischen Aktionslinien. Freie Zeilen behalten nach Möglichkeit die Struktur des Rasters.
+- Der längste Glossareintrag hat am Fundort Vorrang. Ein gleichlautender manueller Eintrag geht älteren Schreibweisen im Kapitelgedächtnis vor. Auch übersetzte Seitenblöcke werden nachgeprüft. Bergamot kann eine übersetzte Bezeichnung direkt im deutschen Satz ersetzen und zusammenhängende Satzteile gemeinsam lesen.
+- Schmale Blasen bevorzugen bei kurzen Ausrufen ganze Wörter, wenn sie in gut lesbarer Größe hineinpassen. Zweizeiliges Kleingedrucktes auf schwarzem Grund wird in überlappenden Gruppen zur Prüfung gelesen. Es bleibt im Bild erhalten.
+
 ## 14. Dezember 2026 · Weitere OCR-Korrekturen und Manga-Kontext
 
 - Bibliothek und Warteschlange öffnen den Manga-Kontext über Schaltfläche und Rechtsklick. Bei einer Mehrfachauswahl müssen alle Kapitel zum selben Manga gehören. Ein bereits eingereihter Auftrag lädt Glossar und Notizen beim nächsten Übersetzungsschritt und die Schrift beim nächsten Satz. Gespeicherte Ergebnisse bleiben bis zur erneuten Verarbeitung erhalten.

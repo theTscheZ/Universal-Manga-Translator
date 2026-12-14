@@ -9,7 +9,7 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from .translation import sentence_case
+from .translation import Bergamot, sentence_case
 
 
 def _normalized(text):
@@ -79,6 +79,10 @@ def _repeated_line(layout, answer):
         if len(words) < 2 or "**" in german or key(german) == phrase:
             continue
         ratio = len(left)/(len(left)+len(right))
+        if first["box"] and second["box"]:
+            areas = [item["box"][2]*item["box"][3] for item in (first, second)]
+            if min(areas) > 0 and .75 <= areas[0]/areas[1] <= 1.33:
+                ratio = areas[0]/sum(areas)
         split = min(range(1, len(words)), key=lambda n: abs(len(" ".join(words[:n]))/len(german) - ratio))
         answer[i], answer[i+1] = " ".join(words[:split]), " ".join(words[split:])
 
@@ -278,6 +282,7 @@ class ChapterContext:
                              if settings.get("chatgpt_model") or settings["ollama_model"]]
         self.prior_terms = {(item["language"], item["source"]): item["german"] for item in prior_terms}
         self.proper_names = Counter()
+        self.local_terms = {}
         self.recent = []
 
     def learn(self, record):
@@ -298,8 +303,21 @@ class ChapterContext:
         entries.update({name: target for (lang, name), target in self.prior_terms.items() if lang in {"*", language}})
         entries.update({item["source"]: item["target"] for item in self.settings["glossary"]
                         if item.get("language") in {None, language}})
-        return {source: entries[source] for source in sorted(entries, key=len, reverse=True)
-                if re.search(_term_pattern(source), text, flags=re.IGNORECASE)}
+        explicit = {item["source"].casefold(): item["source"] for item in self.settings["glossary"]
+                    if item.get("language") in {None, language}}
+        # A shorter term counts only where it occurs outside a longer one.
+        # Keep both for "a devil and the devil king", just one for "devil king".
+        result = {}
+        used = set()
+        for source in sorted(entries, key=len, reverse=True):
+            if explicit.get(source.casefold(), source) != source:
+                continue
+            for match in re.finditer(_term_pattern(source), text, flags=re.IGNORECASE):
+                span = range(*match.span())
+                if used.isdisjoint(span):
+                    result[source] = entries[source]
+                    used.update(span)
+        return result
 
     def model_context(self, number, language, texts, *, target_pages=()):
         chapter = self.settings["chapter"]
@@ -397,7 +415,10 @@ class ChapterContext:
             number = entry["page"]
             local = reviewed[number]
             transcript = self._build_transcript(entry["bubble_layout"], local)
-            result[number] = ([local[line["index"]]["german"] for line in transcript], transcript)
+            answer = [self._apply_terms(engine, language, line["source"], local[line["index"]]["german"])
+                      for line in transcript]
+            self._display_terms(language, [r for r in self.analyses[number]["regions"] if r["status"] == "offen"], answer)
+            result[number] = (answer, transcript)
         return result
 
     @staticmethod
@@ -440,8 +461,10 @@ class ChapterContext:
             economical = bool(self.settings.get("chatgpt_model"))
             transcript, reviewed = self._dialogue_transcript(engine, number, language, layout, translate=economical)
             if economical:
-                return [self._apply_terms(engine, language, item["source"], reviewed[item["index"]]["german"])
-                        for item in transcript], transcript
+                answer = [self._apply_terms(engine, language, item["source"], reviewed[item["index"]]["german"])
+                          for item in transcript]
+                self._display_terms(language, records, answer)
+                return answer, transcript
             answer = []
             start = 0
             while start < len(records):
@@ -459,6 +482,7 @@ class ChapterContext:
                 answer.extend(self._apply_terms(engine, language, original, german)
                               for original, german in zip(texts, translated, strict=True))
                 start = end
+            self._display_terms(language, records, answer)
             return answer, transcript
 
         answer = []
@@ -492,19 +516,77 @@ class ChapterContext:
             if (language == "en" and re.fullmatch(r"(?i)(eh|huh)\?+!?", key[0])
                     and (sum(c.isalpha() for c in german) <= 1 or german.startswith("- "))):
                 german = "Hä" + re.search(r"[?!]+$", key[0])[0]
+            if (language == "en" and isinstance(engine, Bergamot) and not key[1]
+                    and not self.terms(language, key[0])):
+                german = self._check_compound(engine, key[0], german)
             answer[index] = self._apply_terms(engine, language, key[0], german)
         if language == "en":
             _repeated_line(layout, answer)
-            self._split_questions(engine, records, layout, answer)
+            self._join_fragments(engine, records, layout, answer)
+        self._display_terms(language, records, answer)
         return answer, []
 
-    def _split_questions(self, engine, records, layout, answer):
-        """Recover an interrogative mistaken for an acronym or a detached verb."""
+    @staticmethod
+    def _check_compound(engine, source, german):
+        """Check malformed compounds against both the noun pair and its parts."""
+        match = re.search(r"(?i)\ban? ([a-z]{3,}) ([a-z]{4,})[.?!]*$", source)
+        if not match:
+            return german
+        nouns = re.findall(r"\b[A-ZÄÖÜ][a-zäöüß]{8,}\b", german)
+        if len(nouns) != 1:
+            return german
+        parts = [s.lower() for s in match.groups()]
+        pair, first, last = engine.translate("en", [" ".join(parts), *parts])
+        if (pair != first + " " + last or not all(re.fullmatch(r"[A-ZÄÖÜ][a-zäöüß]{3,}", word)
+                                                    for word in (first, last))):
+            return german
+        word = nouns[0]
+        compound = first + last.lower()
+        if (word.startswith(compound[:len(first)+1]) and not word.startswith(compound)
+                and word[-1] == compound[-1] and abs(len(word)-len(compound)) <= 2):
+            return re.sub(_term_pattern(word), compound, german)
+        return german
+
+    def _display_terms(self, language, records, answer):
+        """A repeated title can span two aligned rows separated by artwork."""
+        titles = [(i, r) for i, r in enumerate(records)
+                  if r.get("display_lettering") and r.get("panel") is not None and not r.get("sound_effect")]
+        for (i, first), (j, second) in zip(titles, titles[1:]):
+            if first["panel"] != second["panel"] or not answer[i].isalpha() or not answer[j].isalpha():
+                continue
+            x, y, w, h = first["box"]
+            a, b, c, d = second["box"]
+            if b <= y+h or abs((x+w/2)-(a+c/2)) > min(w, c)*.25 or abs(h-d) > max(h, d)*.25:
+                continue
+            phrase = first["original"] + " " + second["original"]
+            if not any(r["panel"] == first["panel"] and r["original"].rstrip("?!… .").casefold() == phrase.casefold()
+                       for _, r in titles):
+                continue
+            for term, target in self.terms(language, phrase).items():
+                if (term.casefold() == phrase.casefold() and target.isalpha()
+                        and target.lower().endswith(answer[j].lower())
+                        and target.lower().startswith(answer[i].lower())):
+                    answer[i] = target[:-len(answer[j])] + "-"
+
+    def _join_fragments(self, engine, records, layout, answer):
+        """Translate linked fragments together, retaining their original boxes."""
         for i, (left, right) in enumerate(zip(layout, layout[1:])):
             if (left["panel"] != right["panel"] or left["sound_effect"] or right["sound_effect"]
                     or left["emphasis"] or right["emphasis"]):
                 continue
             start, end = left["text"], right["text"]
+            if (isinstance(engine, Bergamot) and left["panel"] is not None
+                    and re.search(r"(?i)\b(really|very|quite|so|too)$", start)
+                    and re.match(r"(?i)^[a-z]{3,}ed\b", end)
+                    and not self.terms("en", start + " " + end)):
+                # Use the model's word alignment to split a predicate back
+                # at the same intensifier, without guessing a German offset.
+                whole, = engine.translate("en", [start.capitalize()+" "+end.lower()],
+                                          emphasis=[(start.split()[-1],)])
+                split = re.fullmatch(r"([^*]+)\*\*([^*]+)\*\* +([^*]+)", whole)
+                if split and split[2].isalpha() and answer[i].casefold().endswith(split[2].casefold()):
+                    answer[i:i+2] = [split[1]+split[2], split[3]]
+                continue
             isolated = (left["panel"] is not None and start.lower() in {"who", "where", "what", "why", "how", "when"}
                         and answer[i].casefold() == start.casefold() and "?" in end
                         and re.match(r"(?i)(is|are|was|were|do|does|did|can|will)\b", end))
@@ -523,6 +605,20 @@ class ChapterContext:
             word, _, rest = german.partition(" ")
             if word.lower() in {"wer", "wen", "wem", "wo", "was", "warum", "wie", "wann"} and "?" in rest:
                 answer[i:i+2] = [word, rest]
+                if detached and len(rest.split()) >= 3:
+                    verb, _, tail = rest.partition(" ")
+                    if verb.isalpha() and len(word + verb) <= 10:
+                        answer[i:i+2] = [word + " " + verb, tail]
+                # The speaker may start the same question twice, breaking
+                # off the first time. Preserve that interruption in German.
+                if i and detached and len(word) >= 3:
+                    fragment = layout[i-1]["text"]
+                    if (re.fullmatch(r"[a-zA-Z]{2,4}-", fragment)
+                            and start.lower().startswith(fragment[:-1].lower())
+                            and answer[i-1].lower() == fragment.lower()
+                            and records[i-1].get("glyph_mask") == "floating"
+                            and not layout[i-1]["sound_effect"] and not self.terms("en", fragment)):
+                        answer[i-1] = word[:min(len(word)-1, len(fragment)-1)] + "-"
 
     def retry_translation(self, engine, number, language, records, indices, transcript, translations, compact):
         layout = bubble_layout(records)
@@ -541,15 +637,29 @@ class ChapterContext:
 
     def _apply_terms(self, engine, language, source, german):
         terms = self.terms(language, source)
-        if not terms:
+        if not terms or not german.strip() or "[unleserlich]" in german.casefold():
             return german
         missing = {term: target for term, target in terms.items()
                    if not re.search(_term_pattern(target), german, flags=re.IGNORECASE)}
         if not missing:
             return german
         for term, target in missing.items():
+            # Keep punctuation around an isolated glossary word verbatim.
+            if re.fullmatch(r"[^\w]*" + re.escape(term) + r"[^\w]*", source, re.I):
+                return re.sub(re.escape(term), lambda _: target, source, count=1, flags=re.I)
             # Most proper names survive translation unchanged and can be replaced in context.
             german = re.sub(_term_pattern(term), lambda _: target, german, flags=re.IGNORECASE)
+            if isinstance(engine, Bergamot) and not re.search(_term_pattern(target), german, re.I):
+                # Local term alignment keeps German verbs and articles in
+                # place. Splitting the English sentence can reverse their order.
+                key = (language, term)
+                if key not in self.local_terms:
+                    self.local_terms[key] = engine.translate(language, [term])[0].strip()
+                word = self.local_terms[key]
+                if (word and len(re.findall(_term_pattern(word), german, re.I)) == 1
+                        and len(re.findall(_term_pattern(term), source, re.I)) == 1):
+                    german = re.sub(_term_pattern(word), lambda _: target.upper() if german.isupper() else target,
+                                    german, flags=re.I)
         if all(re.search(_term_pattern(target), german, flags=re.IGNORECASE) for target in missing.values()):
             return german
         # The lightweight engine cannot constrain decoding. Translate the surrounding spans

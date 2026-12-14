@@ -356,8 +356,11 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
     blocked = cv2.integral((safe_region == 0).astype(np.uint8))
     whole_words = ((),) * len(words)
     hyphenated = None
+    fallback = None
     end = (len(words), 0)
     for size in range(max_size, min_size - 1, -1):
+        if fallback and size < fallback[0]:
+            break
         fonts = tuple(_font(path, size) for path in paths)
         ascent = max(font.getmetrics()[0] for font in fonts)
         descent = max(font.getmetrics()[1] for font in fonts)
@@ -398,9 +401,9 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                 x = int(starts[np.argmin(abs(starts - x1))]) - left
             return x
 
-        # Prefer natural word spacing at the same size, but allow dictionary
-        # breaks before shrinking text. Only load the dictionary when it helps.
-        for split_words in (False, True):
+        # In a short shout, try a slightly smaller unbroken word before
+        # committing to a dictionary break. Keep the best split as a fallback.
+        for split_words in ((False,) if fallback else (False, True)):
             if split_words and hyphenated is None:
                 hyphenated = tuple(_word_breaks(word) for word, _ in words)
             breaks = hyphenated if split_words else whole_words
@@ -460,8 +463,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
 
                 best = fit(0, (0, 0))
                 if best is not None:
+                    if split_words and 1 < len(words) <= 8 and size >= 18:
+                        ratio = .65 if size >= 36 and len(words) == 2 else .76
+                        fallback = (max(14, round(size*ratio)), best[1])
+                        break
                     return best[1]
-    return None
+    return fallback[1] if fallback else None
 
 
 def compact_layout(words, safe, paths, maximum, anchor=None):
@@ -800,6 +807,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     original_size = np.median([word[glyph_axis] for word in reading.words])
     maximum = min(72 if region.detected_text else maximum, max(14, int(original_size * 1.55)))
     minimum = min(maximum, max(11, round(original_size * .85)))
+    if height > width*1.5 and len(words) == 2 and original_size >= 40:
+        minimum = min(minimum, round(original_size*.75))
     boxes = None if region.detected_text else _stepped_caption(region.mask)
 
     # Limit off-centre dialogue to a window around the source glyphs. Preserve

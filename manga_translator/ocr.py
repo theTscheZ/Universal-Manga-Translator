@@ -249,6 +249,10 @@ def vocalization(text):
     if not text.isascii() and any(c.isalpha() and not c.isascii() for c in text):
         return False
     letters = re.sub("[^a-z]", "", text.lower())
+    sounds = re.findall("[a-z]+", text.lower())
+    if (len(sounds) >= 2 and any("gh" in word for word in sounds)
+            and all(re.fullmatch(r"[coghstu]{4,}", word) and ("gh" in word or "cou" in word) for word in sounds)):
+        return True
     return bool(re.fullmatch(r"(?:(?:ha|he|hi|ho){2,}|(?:geh)?y?a?h?a+(?:h+a+){2,}h*|"
                              r"[gdwyhr]*[aeiou]{3,}h*|[ghmra]{1,3}h{3,})", letters))
 

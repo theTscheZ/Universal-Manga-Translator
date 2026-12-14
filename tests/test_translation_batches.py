@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from manga_translator.context import ContextualTranslator, InvalidPageBatch, ProviderUnavailable
+from manga_translator.context import ChapterContext, ContextualTranslator, InvalidPageBatch, ProviderUnavailable
 from manga_translator.jobs import Queue, job_settings
 from manga_translator.staged_chapter import _page_batches, _translate
 
@@ -41,6 +41,26 @@ class Engine(ContextualTranslator):
 
 
 class BatchTests(TestCase):
+    def test_batch_uses_longest_glossary_term_and_preserves_a_split_title(self):
+        settings = job_settings(chatgpt_model="test", glossary=[
+            {"source": "Storm", "target": "Sturm"}, {"source": "Storm King", "target": "Sturmkönig"}])
+        labels = [("STORM KING?!", 10), ("STORM", 130), ("KING", 250)]
+        data = {"language": "en", "regions": [
+            {"status": "offen", "display_lettering": True, "panel": 2, "box": [100, y, 150, 70],
+             "original": text} for text, y in labels]}
+        chapter = ChapterContext({1: data, 2: data}, settings, [], [
+            {"language": "en", "source": "STORM KING", "german": "Wetterkönig"}])
+        self.assertEqual(chapter.terms("en", "Storm King?!"), {"Storm King": "Sturmkönig"})
+        self.assertEqual(len(chapter.terms("en", "Storm King and Storm")), 2)
+        engine = Engine()
+        reviewed = [{"index": i, "page": n, "source": "", "uncertain": False, "continues_previous": False,
+                     "german": word} for n in (1, 2) for i, word in enumerate(("Wetterkönig?!", "Unwetter", "König"), 1)]
+        with patch.object(engine, "review_pages", return_value=reviewed):
+            output = chapter.translate_pages(engine, (1, 2))
+        for n in (1, 2):
+            self.assertEqual(output[n][0], ["Sturmkönig?!", "Sturm-", "König"])
+        self.assertFalse(engine.calls)
+
     def setUp(self):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

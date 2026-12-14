@@ -1,5 +1,22 @@
 # Recherche und CPU-Benchmark
 
+## Dritte Windows-Stichprobe vom 14. Dezember 2026
+
+Lokale Prüfung mit Koharu auf der RTX 4060 Laptop GPU, Baberu, Bergamot und dem aktuellen Serienglossar. Die OCR lief auf ganzen Seiten, die Übersetzung und der Satz anschließend jeweils für alle freigegebenen Texte der Seite. Das Profil wurde nur gelesen. Eine separate HTML-Datei zeigt 64 gezielt ausgewählte Stellen auf 24 Seiten. 59 wurden eingesetzt, zwei lautgleiche Texte und zwei Soundeffekte blieben erhalten. Eine Fußzeile wurde nur zur Prüfung gelesen. Die Auswahl misst weder die kapitelweite Erkennungsrate noch die sprachliche Qualität. Die Cloud-Übersetzung wurde nicht aufgerufen.
+
+| Seite | Erkennung und OCR | Übersetzung | Satz | Sichtprüfung |
+|---|---:|---:|---:|---|
+| 24 | 10,20 s | 0,51 s | 0,79 s | Einzeilige Frage auf dunklem Raster mit der Glossarform „Dämon?“ |
+| 26 | 9,50 s | 0,10 s | 0,33 s | Titel zweimal als „Dämonenkönig“, einmal über zwei räumlich getrennte Stellen |
+| 36 | 8,94 s | 0,08 s | 0,29 s | Verzerrter Ausruf einschließlich beider Satzzeichen, Wortlaut unverändert |
+| 52 | 9,22 s | 0,05 s | 0,16 s | Unterbrochene Frage in drei Teilen, senkrechter Laut erhalten |
+| 54 | 5,38 s | 0,02 s | 0,51 s | Vollständige Satzzeichen und wiederholtes Punktraster in Wolken |
+| 58 | 21,69 s | 0,02 s | 0,06 s | Beide kleingedruckten Zeilen in Wortpaaren gelesen, im Original belassen |
+
+Für die vier großen Schriftstellen auf Seite 24 und 26 wurde der Satz zusätzlich isoliert mit beiden Stellungen der Randoption wiederholt. Beide Läufe veränderten jeweils 24 675 Pixel auf Seite 24 und 25 268 Pixel auf Seite 26. Außerhalb der um sechs Pixel nach innen versetzten OCR-Rahmen änderte sich kein Pixel. Das prüft die räumliche Begrenzung. Die Rekonstruktion innerhalb der Schrift erfordert weiterhin Sichtkontrolle.
+
+Die Zeiten sind Einzelmessungen. Die frühere Satzprobe verwendete ein leeres Glossar. Mit dem aktuellen Profil führte ein kürzerer Eintrag innerhalb eines längeren Begriffs zu unnötigen Nachübersetzungen. Der Abgleich erfolgt daher pro Vorkommen. Die deutsche Wortstellung wurde bei einer längeren Frage durch Ersetzen der übersetzten Bezeichnung im vollständigen Satz erhalten. Förmliche und vertraute Anrede wechseln bei Bergamot weiterhin.
+
 ## Zweite Windows-Stichprobe vom 14. Dezember 2026
 
 20 ausgewählte Seiten, davon 34 einzeln betrachtete Stellen. Lokale Originale, OCR-Daten und der HTML-Vergleich bleiben außerhalb des Repositorys. Englische OCR mit Baberu und Koharu auf CUDA, anschließender deutscher Probesatz mit Bergamot und aktivierter Randoption. 30 Stellen wurden eingesetzt. Zwei große Aufschriften und eine sehr kleine Fußzeile blieben zur Prüfung stehen, ein gedehnter Laut blieb als Soundeffekt erhalten. Die Stichprobe ist gezielt ausgewählt und liefert keine kapitelweite Trefferquote. Die Modellwahl des Nutzers für die eigentliche Übersetzung wurde nicht verändert.

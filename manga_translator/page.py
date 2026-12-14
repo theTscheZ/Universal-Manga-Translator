@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import (baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector,
+from . import (baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
                footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
 
 
@@ -346,7 +346,7 @@ def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
         if text := free_rows.read(candidate, assets):
             if merge and _ocr_key(text) != _ocr_key(" ".join(flat_reads[r.box] for r in pair)):
                 continue
-            found[candidate.box] = (text, candidate.glyph_height)
+            found[candidate.box] = (text, candidate)
             replaced = {r.box for r in collisions}
             regions = [r for r in regions if r.box not in replaced]
             regions.append(detector.rectangle(candidate.box))
@@ -414,6 +414,17 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             continue
         if candidate := outlined.get(region.box):
             raw = flat_reads.get(region.box) or outlined_text.read(candidate, assets)
+            if raw and len(_ocr_key(raw)) >= 8 and np.median(region.crop(gray)) < 45:
+                # Thin counters may close in the binary mask (C becomes G).
+                # Only accept a single substitution corroborated on the
+                # unaltered image and its negative.
+                x, y, w, h = region.box
+                natural = image.crop((x, y, x+w, y+h))
+                direct = " ".join(baberu.read(natural, assets).split())
+                if (len(direct) == len(raw) and sum(a != b for a, b in zip(raw, direct)) == 1
+                        and re.fullmatch(r"[a-zA-Z ,.!?'-]+", direct)
+                        and direct == " ".join(baberu.read(ImageOps.invert(natural), assets).split())):
+                    raw = direct
             samples.append((panel_number, region, None, None, raw, " ".join(raw.split())))
             continue
         ink = ocr.positioning_ink(gray, region, extended)
@@ -437,6 +448,9 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if (original_key and .89 <= len(masked_key) / len(original_key) <= 1.12
                         and _text_agrees(original_key, masked_key, .91)):
                     dark.add(region.box)
+                    if (re.match(r"(?i)^I\s+(this|that|these|those)\s+(is|are|was|were)\b", raw)
+                            and original_key == "i" + masked_key):
+                        raw = masked
         samples.append((panel_number, region, ink, crop, raw, " ".join(raw.split())))
     language = ocr.preferred_language([sample[-1] for sample in samples]) if source == "auto" else source
 
@@ -455,7 +469,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     record["sound_effect"] = True
                     if not translate_sfx:
                         record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
-                elif floating[region.box][1] > 40 and np.mean(region.crop(gray) > 225) < .68:
+                candidate = floating[region.box][1]
+                if candidate.display_ink is not None:
+                    record["display_lettering"] = True
+                if (candidate.display_ink is not None and record["status"] == "offen"
+                        and not display_lettering.background(region.crop(gray), candidate.display_ink)):
                     record.update(status="ocr_unsicher",
                                   reason="Text gelesen, Hintergrund der Großschrift nicht sicher rekonstruierbar")
                 records.append(record)
@@ -563,6 +581,18 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     records.append(record)
                     continue
                 rescued = _restore_tall_read(crop, reading, original, region, assets)
+                if extended and not rescued and len(render.line_bounds(boxes)) == 2 and (
+                        re.fullmatch(r"[A-Z]{4,}-[A-Z]{3,}[!?]*", original)
+                        or (re.fullmatch("[A-Z]{3,5}", original) and min(b[3] for b in boxes) <= .3*max(b[3] for b in boxes))):
+                    x, y, w, h = region.box
+                    natural = image.crop((x, y, x+w, y+h))
+                    direct = " ".join(baberu.read(natural, assets).split())
+                    if "-" in original and direct == original.replace("-", ""):
+                        rescued = direct
+                    elif ("-" not in original and len(direct) == len(original) and direct[:-1] == original[:-1]
+                          and direct[-1].isalpha() and direct != original
+                          and baberu.read(ImageOps.expand(natural, border=4, fill="white"), assets).strip() == direct):
+                        rescued = direct
                 if rescued:
                     record.update(original=rescued, baberu_first_pass=original, baberu_retry="enger Zeilenbereich")
                     original = rescued
@@ -882,6 +912,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     colored = proposal.get("detector") == "outlined"
                     candidate = (outlined if colored else dark).get(box)
                     replacement = outlined_text.replace if colored else dark_lettering.replace
+                    if not colored and candidate and candidate.display_ink is not None:
+                        replacement = display_lettering.replace
                     status, style, method = (replacement(pixels, candidate, text, fonts, **options)
                                              if candidate else ("keine_tintenmaske", None, None))
                 elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows"}:
