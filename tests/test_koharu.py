@@ -5,6 +5,7 @@ import shutil
 import tempfile
 from pathlib import Path
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 import numpy as np
 
@@ -38,7 +39,11 @@ class KoharuTests(TestCase):
     @skipUnless(koharu.model_path(ASSETS).is_file() and importlib.util.find_spec("onnxruntime")
                 and shutil.which("tesseract"), "Optionales Koharu-Modell fehlt")
     def test_real_model_recovers_open_dialogue_through_preview(self):
-        with tempfile.TemporaryDirectory() as temp:
+        # The independent flat-paper detector now finds this caption too.
+        # Isolate the actual Koharu fallback so that the test still proves
+        # it can recover the dialogue without that earlier proposal.
+        with (tempfile.TemporaryDirectory() as temp,
+              patch("manga_translator.outlined_text._isolated_text", return_value=[])):
             path = Path(temp) / "comic.png"
             sample().save(path)
             _, _, base = ocr_preview.analyze(path, 1, "en", ASSETS)

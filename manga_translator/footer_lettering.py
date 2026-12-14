@@ -121,7 +121,7 @@ def read(candidate, assets):
     return " ".join(result) if all(result) else ""
 
 
-def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False):
+def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     x, y, w, h = found.box
     target = rgb[y:y+h, x:x+w]
     safe = np.ones((h, w), np.uint8)
@@ -130,6 +130,8 @@ def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False):
     glyph_height = found.rows[1]-found.rows[0]
     layout = render._layout(render._words(text), safe, (font, font), max(14, round(glyph_height*1.10)),
                             min_size=max(10, round(glyph_height*.54)))
+    if layout is None and compact:
+        layout = render.compact_layout(render._words(text), safe, (font, font), 14)
     if layout is None:
         return "text_passt_nicht", "Bold", None
     if not dry_run:

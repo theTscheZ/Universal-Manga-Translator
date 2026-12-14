@@ -1,5 +1,11 @@
 # Changelog
 
+## 14. Dezember 2026 · Dialogerkennung und Platzmangel
+
+- Die Randoption gilt auch beim Neustart ab Texterkennung oder Übersetzung. Bei Platzmangel prüft der Satz engere Umbrüche und leicht versetzte Positionen. Fortsetzen behält die Auftragswerte.
+- Fehlende Wortpositionen können aus sichtbaren Zeilen rekonstruiert werden. Die Vorschau zeigt nur bestätigte, positionierte Kandidaten grün. Getrennte Nachsätze werden unabhängig gelesen. Eine gescheiterte Bildnachprüfung kann die Sprachprüfung allein nicht mehr aufheben.
+- Hohe Ausrufe zwischen Linien, umrandeter Text auf Schwarz und kurze, ausgerichtete Menüzeilen erhalten eigene Masken. Gedehnte Wiederholungen können eine Lesehilfe aus derselben Seite erhalten.
+
 ## Bildschutz und freistehende Schrift
 
 - Die englische Texterkennung prüft isolierte Schrift auf Schwarz und Weiß. Große panelähnliche Flächen werden auch beim erneuten Setzen geschützt. Kurze Ausrufe behalten bei reinen Schreibvarianten die Originalschrift.

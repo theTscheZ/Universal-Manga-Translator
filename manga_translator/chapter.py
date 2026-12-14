@@ -168,7 +168,7 @@ def _draft_page(load, analysis, context, engine, number, settings, assets, *, pr
 
         def check(texts):
             return page.typeset(original, analysis, texts, right_to_left, fonts, tight=tight,
-                                custom_fonts=custom, dry_run=True,
+                                custom_fonts=custom, dry_run=True, transcript=transcript,
                                 force_text_at_edge=bool(settings.get("force_text_at_edge")))
 
         _, regions, _ = check(translations)
@@ -239,7 +239,7 @@ def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
         custom = Path(settings["font_directory"]) if settings.get("font_directory") else None
         image, regions, render_time = page.typeset(original, analysis, draft["translations"],
                                                    settings["direction"] == "rtl", fonts,
-                                                   tight=draft["tight"], custom_fonts=custom,
+                                                   tight=draft["tight"], custom_fonts=custom, transcript=transcript,
                                                    force_text_at_edge=bool(settings.get("force_text_at_edge")))
     if transcript:
         translated_regions = [result for proposal, result in zip(analysis["regions"], regions, strict=True)

@@ -10,7 +10,9 @@
 - Die Erkennung verwendet eine bevorzugte Ausgangssprache pro Seite. Seiten mit gemischten Sprachen und Seiten mit sehr wenig Text profitieren von einer expliziten Sprachwahl.
 - Comic Neue ist die Standardschrift. Eine mitgelieferte Originalschrift lässt sich im Manga-Profil hinterlegen. Die automatische Identifikation der Schriftfamilie, Kontureffekte und absichtliche Verzerrungen fehlen. Hervorhebungen einzelner Wörter hängen von OCR, gemessener Strichstärke und der Zuordnung zur Übersetzung ab. Wenn die deutsche Fassung bei der Mindestgröße nicht in die Blase passt, wird sie im Bericht als offen ausgewiesen.
 - OpenCV Telea eignet sich für kleine Masken in leichten Texturen. Für komplexe Zeichnungen und Raster sind weitere Modelltests nötig.
-- Unter Linux verifiziert. Installation und Inferenz unter Windows sowie GPU-Messungen stehen aus.
+- Unter Windows wurden Koharu mit CUDA, Baberu auf der CPU, Gemma 3 1B und Bergamot lokal geprüft. Eine ausgelastete GPU kann die Laufzeit erheblich verlängern. Die Prüfung einer frischen Windows-Installation steht aus.
+- Die Zeilensuche kann verdeckte Buchstaben oder gerasterte Hintergründe weiterhin ablehnen. Auch bei zwei gleichen Lesungen kommen Buchstabenverwechslungen vor. Nach dem Entfernen von Konturschrift können helle Restpunkte oder veränderte Raster sichtbar sein. Kleine Beschriftungen können mit der Randoption bis auf Schriftgröße 8 schrumpfen.
+- Bereits exportierte Seiten und gespeicherte OCR-Texte werden nicht automatisch korrigiert. Für neue Lesungen ab Texterkennung neu starten. Ein reiner Satzlauf verwendet die gespeicherten Texte und verwirft widersprüchliche Lesungen.
 
 ## Kapitelverarbeitung
 

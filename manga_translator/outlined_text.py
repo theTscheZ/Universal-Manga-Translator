@@ -21,6 +21,7 @@ class Candidate:
     glyph_height: int
     banner_words: tuple[tuple[Image.Image, Image.Image], ...] = ()
     paper: int | None = None
+    list_item: bool = False
 
 
 def _hue_gap(a, b):
@@ -55,6 +56,42 @@ def _letter_blocks(foreground, unit):
         yield (*cv2.boundingRect(contour), max(3, unit // 2))
 
 
+def _white_list(gray, unit):
+    """Short labels need evidence from adjacent rows, e.g. a game menu."""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((gray > 124).astype(np.uint8))
+    _, _, widths, heights, areas = stats.T
+    keep = (heights <= 2.7*unit) & (widths <= 2.7*unit) & (areas >= 4)
+    keep[0] = False
+    strokes = keep[labels].astype(np.uint8)
+    joined = cv2.dilate(strokes, np.ones((5, max(5, round(unit*.9))), np.uint8))
+    rows = []
+    for contour in cv2.findContours(joined, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if not (3*unit <= w <= 19*unit and unit <= h <= 3*unit):
+            continue
+        dx, dy, w, h = cv2.boundingRect(strokes[y:y+h, x:x+w])
+        x, y = x+dx, y+dy
+        if min(x, y, gray.shape[1]-x-w, gray.shape[0]-y-h) < 4:
+            continue
+        crop = gray[y-4:y+h+4, x-4:x+w+4]
+        ink = crop > 124
+        if ink[:3].any() or ink[-3:].any() or ink[:, :3].any() or ink[:, -3:].any():
+            continue
+        parts = cv2.connectedComponentsWithStats(ink.astype(np.uint8))[2][1:]
+        if sum(.55*h <= gh <= h and 2 <= gw <= h for _, _, gw, gh, _ in parts) < 3:
+            continue
+        erase = cv2.dilate(ink.astype(np.uint8), _kernel(1)) > 0
+        if not .08 < ink.mean() < .46 or np.mean(crop[~erase] > 40) > .005:
+            continue
+        image = ImageOps.invert(Image.fromarray(crop)).convert("RGB")
+        rows.append(Candidate((x-4, y-4, w+8, h+8), image, erase, (0,)*3, h, paper=0, list_item=True))
+    for row in rows:
+        x, y, _, h = row.box
+        if sum(abs(xx-x) <= .45*unit and abs(yy-y) <= 5*h and abs(hh-h) <= .35*h
+               for xx, yy, _, hh in (item.box for item in rows)) >= 3:
+            yield row
+
+
 def _isolated_text(gray, existing):
     """Find compact lettering with an uninterrupted, flat margin on all sides."""
     height, width = gray.shape
@@ -76,7 +113,9 @@ def _isolated_text(gray, existing):
                 continue
             rim = np.concatenate((crop[:pad].ravel(), crop[-pad:].ravel(),
                                   crop[:, :pad].ravel(), crop[:, -pad:].ravel()))
-            if np.max(cv2.absdiff(rim, paper)) > 40:
+            # A few JPEG fringe pixels can exceed 40 even in a clear gap.
+            deviation = cv2.absdiff(rim, paper)
+            if deviation.max() > 95 or np.mean(deviation > 40) > .005:
                 continue
             # White outlines enclose dark letter shapes. Extract their cores
             # for Baberu, retaining the complete original strokes for removal.
@@ -104,6 +143,17 @@ def _isolated_text(gray, existing):
             found.append(Candidate(box, image, erase, (paper,)*3, size, paper=paper))
             if len(found) == 16:
                 return found
+    for item in _white_list(gray, unit):
+        if covered(item.box, existing, .4):
+            continue
+        # A long row can also have been detected as standalone lettering.
+        # Keep its original OCR mask but align it like the shorter neighbors.
+        overlap = next((c for c in found if covered(item.box, [c], .4)), None)
+        if overlap:
+            if overlap.paper == 0 and abs(item.box[1]-overlap.box[1]) <= unit:
+                overlap.list_item = True
+        elif len(found) < 16:
+            found.append(item)
     return found
 
 
@@ -355,17 +405,33 @@ def read(candidate, assets):
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
 
     key = _normalized(first)
-    minimum = 5 if getattr(candidate, "paper", None) is not None else 7
-    if len(key) < minimum or key != _normalized(second) or len(set(key)) < 4:
+    short = getattr(candidate, "list_item", False)
+    minimum = 3 if short else 5 if getattr(candidate, "paper", None) is not None else 7
+    if key != _normalized(second) and getattr(candidate, "paper", None) == 255 and crop.height > 1.6*crop.width:
+        # A tall crop gets squeezed to a square. Compare two wider views.
+        first = second
+        key = _normalized(first)
+        second = baberu.read(ImageOps.expand(crop, border=12, fill="white"), assets)
+    if len(key) < minimum or key != _normalized(second) or len(set(key)) < (3 if short else 4):
         return ""
     if not re.search(r"[^\W\d_]", first):
         return ""
     return first
 
 
-def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
+def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     """Replace only the inferred glyphs; render upright German with a contrast stroke."""
     x, y, w, h = candidate.box
+    erase = candidate.erase
+    if candidate.list_item:
+        # Use the empty remainder of this row up to the next border. Keep
+        # both the pointer on the left and the original OCR box untouched.
+        end = min(rgb.shape[1], x + max(w, 8*candidate.glyph_height))
+        extra = rgb[y:y+h, x+w:end]
+        obstacles = np.flatnonzero((extra > 45).any(axis=(0, 2)))
+        grow = int(obstacles[0]) if len(obstacles) else extra.shape[1]
+        erase = np.pad(erase, ((0, 0), (0, grow)))
+        w += grow
     source = rgb[y:y+h, x:x+w]
     allowed = np.full((h, w), 255, dtype=np.uint8)
     allowed[:3] = allowed[-3:] = allowed[:, :3] = allowed[:, -3:] = 0
@@ -378,6 +444,8 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
         allowed[:] = 255
         allowed[:2] = allowed[-2:] = allowed[:, :2] = allowed[:, -2:] = 0
         layout = render._layout(words, allowed, (font, font), maximum, min_size=min(minimum, 9))
+    if layout is None and compact:
+        layout = render.compact_layout(words, allowed, (font, font), min(14, maximum))
     if layout is None:
         return "text_passt_nicht", "Bold", None
     if dry_run:
@@ -386,7 +454,10 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     if candidate.paper is not None:
         # Keep the original paper tone and draw only in this isolated block.
         clean = source.copy()
-        clean[candidate.erase] = np.median(source[~candidate.erase], axis=0)
+        clean[erase] = np.median(source[~erase], axis=0)
+        if candidate.list_item:
+            left = int(np.flatnonzero(erase.any(axis=0))[0])
+            layout = [(runs, min(dx, left), baseline) for runs, dx, baseline in layout]
         rendered = Image.fromarray(clean)
         render._draw_lines(ImageDraw.Draw(rendered), layout, (255 - candidate.paper,) * 3)
         source[:] = np.asarray(rendered)

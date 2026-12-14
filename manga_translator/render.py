@@ -363,8 +363,23 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
         descent = max(font.getmetrics()[1] for font in fonts)
         stride = round((ascent + descent) * 0.95)
         possible = max(1, height // stride)
-        bounds = _line(words, fonts)[0]
-        target_width = bounds[2] - bounds[0]
+        if len(words) > 24:
+            # Measuring a whole paragraph with getbbox also rasterizes its
+            # glyphs. Only a width estimate is needed for balancing lines.
+            advances = {item: fonts[int(item[1])].getlength(item[0]) for item in set(words)}
+            target_width = sum(advances[item] for item in words) + (len(words)-1)*fonts[0].getlength(" ")
+        else:
+            bounds = _line(words, fonts)[0]
+            target_width = bounds[2] - bounds[0]
+        # Skip impossible sizes before enumerating all hyphenation paths.
+        # Allow generous slack for kerning and omitted spaces at line ends.
+        min_rows = max(min_lines, int(np.ceil(target_width / ((width + size) * 1.15))))
+        if min_rows > possible:
+            continue
+
+        @lru_cache(maxsize=2048)
+        def measure(pieces):
+            return _line(pieces, fonts)
 
         @lru_cache(maxsize=2048)
         def position(bounds, baseline):
@@ -397,7 +412,7 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
             def visible_lines(first):
                 options = []
                 for pieces, after, with_hyphen in _line_options(words, breaks, first):
-                    extent, runs = _line(pieces, fonts)
+                    extent, runs = measure(pieces)
                     if extent[2] - extent[0] + 1 > width:
                         # An appended hyphen may make a split wider than a
                         # later unhyphenated end, so stop only at a whole word.
@@ -407,7 +422,7 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                     options.append((extent, runs, after, with_hyphen))
                 return options
 
-            for lines in range(min_lines, max_lines + 1):
+            for lines in range(min_rows, max_lines + 1):
                 span = (lines - 1) * stride + ascent + descent
                 start = (height - span) // 2 + ascent
                 if anchor_y is not None:
@@ -446,6 +461,16 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                 best = fit(0, (0, 0))
                 if best is not None:
                     return best[1]
+    return None
+
+
+def compact_layout(words, safe, paths, maximum, anchor=None):
+    """Last fit attempt for opt-in rendering, keeping the same pixel mask."""
+    center = round(safe.shape[0] / 2 if anchor is None else anchor)
+    for offset in (0, -1, 1, -2, 2, -4, 4):
+        layout = _layout(words, safe, paths, maximum, min_size=8, anchor_y=center+offset)
+        if layout:
+            return layout
     return None
 
 
@@ -627,6 +652,11 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     if outlined := _outlined_edge(rgb, region, reading, text, fonts,
                                   custom_fonts=custom_fonts, dry_run=dry_run):
         return outlined
+    # Oversized word boxes can contain an entire part of the drawing.
+    # For open lettering never use those boxes as an erase stencil.
+    if (region.detected_text and not reading.vertical and len(boxes) >= 3
+            and max(b[3] for b in boxes) > .48*height):
+        return None
     core = _exact_word_area(grayscale.shape, boxes)
     # A giant rectangular detector box on artwork is not a glyph mask.
     if (region.detected_text and core.mean() > .42
@@ -695,11 +725,10 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
                   for name in (style, bold))
     maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
-    layout = _layout(words, safe, paths, maximum, min_size=9)
-    if layout is None and not reading.vertical:
-        anchor = float(np.median([(top+bottom)/2 for _,top,_,bottom in line_bounds(boxes)]))
-        if abs(anchor - height/2) >= 2:
-            layout = _layout(words, safe, paths, maximum, min_size=9, anchor_y=anchor)
+    anchor = None if reading.vertical else float(np.median([(t+b)/2 for _,t,_,b in line_bounds(boxes)]))
+    layout = compact_layout(words, safe, paths, maximum, anchor)
+    if layout is None and anchor is not None and abs(anchor-height/2) > 4:
+        layout = compact_layout(words, safe, paths, maximum)
     if layout is None:
         return None
     if not dry_run:
@@ -718,7 +747,7 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
 
 
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
-            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False):
+            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False):
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
@@ -732,7 +761,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         h, w = grayscale.shape
         guard = max(3, round(min(h, w) * .065))
         if (ink[:guard].any() or ink[-guard:].any() or ink[:, :guard].any() or ink[:, -guard:].any()):
-            isolated = open_ink.separate(grayscale, allowed, reading, threshold)
+            isolated = open_ink.framed_rows(grayscale, reading) or open_ink.separate(
+                grayscale, allowed, reading, threshold)
             if isolated is not None:
                 ink = isolated[0]
     if tiny_uncovered_rim(grayscale, region, reading, threshold):
@@ -819,6 +849,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
             layout = fit(narrow)
         if layout is None:
             layout = fit(narrow, floor=9)
+        if layout is None and compact and not boxes and not window:
+            layout = compact_layout(words, narrow, paths, min(maximum, 14))
         if (layout is None and allow_rim_clip and not region.detected_text and not reading.vertical and not boxes):
             # A balloon's tail or asymmetric border can displace the bounding
             # box center from its actual lettering area. Use the confirmed

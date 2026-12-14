@@ -77,7 +77,7 @@ def text_stage_status(region, rendered, german):
                "übersetzung_unplausibel": "Übersetzung nicht plausibel",
                "übersetzung_leer": "keine nutzbare Übersetzung"}
     if status in reasons:
-        detail = rendered.get("replacement_warning") if status == "tinte_am_rand" else None
+        detail = rendered.get("replacement_warning")
         return f"Nicht eingesetzt: {reasons[status]}" + (f" · {detail}" if detail else "")
     if status == "offen":
         return "Übersetzt · noch nicht im Bild" if german else "Erkannt · noch nicht übersetzt"
@@ -86,7 +86,7 @@ def text_stage_status(region, rendered, german):
         return "Original vollständig belassen · sonst bliebe ein Teil des Texts stehen"
     if region.get("position_warning"):
         return "Erkannt · nicht übersetzt: sichere Buchstabenpositionen fehlen"
-    return "Nicht übernommen: " + (region.get("reason") or "Lesung unsicher")
+    return "Nicht übernommen: " + (rendered.get("reason") or region.get("reason") or "Lesung unsicher")
 
 
 def chapter_range(chapters, first, last):

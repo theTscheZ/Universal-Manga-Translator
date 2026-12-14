@@ -1,5 +1,9 @@
 # Roadmap
 
+## Laufende Qualitätsarbeit · 14. Dezember 2026
+
+Vier englische Problemseiten unter Windows geprüft. Die lokale Erkennung findet getrennte Nachsätze, hohe Dialogblöcke und weitere Schrift auf schwarzem Grund. In einer Stichprobe mit 18 früheren Positionswarnungen ließen sich zehn Texte wieder einsetzen. Offen bleiben schwer trennbare Konturen, die deutsche Wortwahl und die Sichtung der Ergebnisse durch den Nutzer.
+
 | Meilenstein | Umfang | Stand |
 | --- | --- | --- |
 | 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Erster lokaler Test vom Nutzer bestätigt. Vertikale OCR und weitere Seitenstile bleiben Qualitätsschwerpunkte. |

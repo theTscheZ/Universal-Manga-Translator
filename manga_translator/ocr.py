@@ -249,7 +249,8 @@ def vocalization(text):
     if not text.isascii() and any(c.isalpha() and not c.isascii() for c in text):
         return False
     letters = re.sub("[^a-z]", "", text.lower())
-    return bool(re.fullmatch(r"(?:(?:ha|he|hi|ho){2,}|[gdwyhr]*[aeiou]{3,}h*|[ghmra]{1,3}h{3,})", letters))
+    return bool(re.fullmatch(r"(?:(?:ha|he|hi|ho){2,}|(?:geh)?y?a?h?a+(?:h+a+){2,}h*|"
+                             r"[gdwyhr]*[aeiou]{3,}h*|[ghmra]{1,3}h{3,})", letters))
 
 
 def is_sound_effect(text: str) -> bool:

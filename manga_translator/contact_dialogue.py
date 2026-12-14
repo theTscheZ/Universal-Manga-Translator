@@ -131,7 +131,7 @@ def full_read(image, region, found, partial, assets):
     return readings[0] if _key(readings[0]) == _key(readings[1]) else None
 
 
-def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False):
+def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     """Overpaint only the audited rows, then render the German as one block."""
     source = region.crop(rgb)
     y1 = max(0, found.rows[0][1] - found.glyph_height // 2)
@@ -139,6 +139,8 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
     font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
     layout = render._layout(render._words(text), found.safe[y1:y2], (font, font),
                             max(11, min(34, round(found.glyph_height * 1.55))), min_size=9)
+    if layout is None and compact:
+        layout = render.compact_layout(render._words(text), found.safe[y1:y2], (font, font), 14)
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:

@@ -18,6 +18,78 @@ class Candidate:
     safe: np.ndarray
     glyph_height: int
     light_halo: bool = False
+    outlined: bool = False
+
+
+def outlined_candidate(rgb, box):
+    """Find horizontal rows of dark letter cores enclosed by a white stroke.
+
+    Looking for connected white components alone merges the outline into
+    hair or the face. Work from the dark counters and measure their rims.
+    """
+    x, y, w, h = box
+    source = rgb[y:y+h, x:x+w]
+    if not (38 <= h <= 240 and 45 <= w <= 380 and source.shape[:2] == (h, w)):
+        return None
+    gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    if np.mean(gray < 170) < .32 or np.mean(np.ptp(source, axis=2) > 24) > .08:
+        return None
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((gray < 115).astype(np.uint8))
+    letters = []
+    for i, (a, b, width, height, area) in enumerate(stats[1:], 1):
+        if (min(a, b, w-a-width, h-b-height) < 2 or not (7 <= height <= min(42, h*.39))
+                or not (2 <= width <= 2.6*height) or area < height):
+            continue
+        part = np.s_[b-2:b+height+2, a-2:a+width+2]
+        glyph = labels[part] == i
+        rim = (cv2.dilate(glyph.astype(np.uint8), _kernel(2)) > 0) & ~glyph
+        if np.mean(gray[part][rim] > 180) >= .49:
+            letters.append(i)
+    if not 8 <= len(letters) <= 100:
+        return None
+    size = int(np.median(stats[letters, 3]))
+    rows = []
+    for i in sorted(letters, key=lambda j: sum(stats[j, [1, 3]])):
+        _, b, _, height, _ = stats[i]
+        if not .65*size <= height <= 1.45*size:
+            continue
+        if not rows or b+height - rows[-1][0] > .36*size:
+            rows.append((b+height, []))
+        rows[-1][1].append(i)
+    if (len(rows) < 2 or min(len(ids) for _, ids in rows) < 3 or
+            any(not .95*size <= b-a <= 2.1*size for (a, _), (b, _) in zip(rows, rows[1:]))):
+        return None
+    picked = []
+    for baseline, ids in rows:
+        left = min(stats[ids, 0])
+        right = max(stats[ids, 0] + stats[ids, 2])
+        for i, (a, b, width, height, area) in enumerate(stats[1:], 1):
+            if (left <= a <= right+size and width <= size*.6 and height <= size*.65
+                    and area >= 2 and abs(b+height-baseline) <= size*.35
+                    and np.mean(gray[b-1:b+height+1, a-1:a+width+1] > 175) > .25
+                    and np.mean(gray[b-1:b+height+1, a-1:a+width+1] > 225) > .23):
+                ids.append(i)
+        picked.extend(ids)
+    ink = np.isin(labels, picked)
+    if not .04 < ink.mean() < .36:
+        return None
+    # Keep the new lettering in the original text footprint, away from
+    # nearby illustrations. Remove only the letter and its narrow light rim.
+    radius = max(3, round(size*.27))
+    near = cv2.dilate(ink.astype(np.uint8), _kernel(radius)) > 0
+    erase = ink | (near & (gray >= 115))
+    if np.median(gray) < 30:
+        # Include the soft outer white fringe on black paper.
+        erase |= near & (gray > 30)
+    area = np.zeros_like(gray)
+    cv2.fillConvexPoly(area, cv2.convexHull(cv2.findNonZero(ink.astype(np.uint8))), 255)
+    safe = cv2.dilate(area, _kernel(max(3, size//3)))
+    # Avoid spans bridging a separate, strong mark between two rows.
+    if np.median(gray) < 30:
+        safe[(gray > 180) & ~near] = 0
+    safe[:3] = safe[-3:] = safe[:, :3] = safe[:, -3:] = 0
+    image = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).convert("RGB")
+    return Candidate(box, image, erase, safe, size, outlined=True)
 
 
 def candidate_from_box(rgb, box):
@@ -186,7 +258,7 @@ def positioned_candidate(rgb, region, reading):
     return None
 
 
-def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
+def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     """Draw only inside the available light area, protecting line art."""
     x, y, w, h = candidate.box
     source = rgb[y:y+h, x:x+w]
@@ -194,7 +266,11 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
     maximum = max(11, min(38, round(candidate.glyph_height * 1.65)))
     minimum = max(8, round(candidate.glyph_height * .68))
     words = render._words(text)
-    layout = render._layout(words, candidate.safe, (font, font), maximum, min_size=minimum)
+    anchor = None
+    if candidate.outlined:
+        rows = np.flatnonzero(candidate.safe.any(axis=1))
+        anchor = (int(rows[0])+int(rows[-1]))/2
+    layout = render._layout(words, candidate.safe, (font, font), maximum, min_size=minimum, anchor_y=anchor)
     if layout is None:
         # Borrow only nearby light pixels inside this independently verified
         # lettering crop. Leave dark artwork and original-glyph cleanup alone.
@@ -206,10 +282,18 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
         borrowed[:2] = borrowed[-2:] = borrowed[:, :2] = borrowed[:, -2:] = False
         allowed = np.where((candidate.safe > 0) | borrowed, 255, 0).astype(np.uint8)
         layout = render._layout(words, allowed, (font, font), maximum, min_size=min(minimum, 9))
+    if layout is None and compact:
+        layout = render.compact_layout(words, candidate.safe, (font, font), min(14, maximum), anchor)
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:
-        if candidate.light_halo:
+        if candidate.outlined:
+            restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 3, cv2.INPAINT_NS)
+            if np.median(source) < 30:
+                # Suppress bright fringes left by JPEG around the white stroke.
+                restored[np.max(restored, axis=2) < 90] = np.median(source, axis=(0, 1))
+            source[candidate.erase] = restored[candidate.erase]
+        elif candidate.light_halo:
             # The original letter is already printed on a deliberate white
             # knockout. Restore that underlying white, not the artwork behind it.
             source[candidate.erase] = 248
@@ -219,6 +303,9 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False):
         glyphs = Image.new("L", (w, h))
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs).astype(np.float32) / 255
+        if candidate.outlined:
+            stroke = cv2.dilate(alpha, _kernel(max(1, round(candidate.glyph_height*.12))))
+            source[:] = np.round(source*(1-stroke[..., None]) + 255*stroke[..., None]).astype(np.uint8)
         visible = alpha > 0
         blend = np.round(source * (1 - alpha[..., None]) + 27 * alpha[..., None]).astype(np.uint8)
         source[visible] = blend[visible]

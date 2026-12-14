@@ -33,10 +33,54 @@ def preserved_names(original, german):
 
 
 def bubble_layout(records):
-    return [{"index": index, "box": item.get("box"), "panel": item.get("panel"),
+    layout = [{"index": index, "box": item.get("box"), "panel": item.get("panel"),
              "text": item["original"], "emphasis": item.get("emphasis", []),
              "sound_effect": item.get("sound_effect", False)}
             for index, item in enumerate(records, 1)]
+    # A stretched shout may repeat a line from the same page. Keep the
+    # transcript verbatim and only supply a reading hint when another
+    # balloon actually contains the complete, unstretched phrase.
+    for bubble in layout:
+        if bubble["sound_effect"]:
+            continue
+        short = re.sub(r"([a-z])(?:\s*\1){2,}", r"\1", bubble["text"], flags=re.I)
+        if short == bubble["text"]:
+            continue
+        phrase = short.strip(" .!?…")
+        if len(phrase) >= 3 and any(
+                other is not bubble and not other["sound_effect"]
+                and re.search(_term_pattern(phrase), other["text"], re.I) for other in layout):
+            bubble["unstretched_text"] = short
+    return layout
+
+
+def _repeated_line(layout, answer):
+    """Keep local sentence-by-sentence translation from reversing a negation.
+
+    Only reuse an earlier, complete sentence when both consecutive shouts
+    are independently identified as stretched repetitions in the same panel.
+    """
+    def key(text):
+        return " ".join(text.casefold().split()).rstrip(".!?…")
+
+    for i, (first, second) in enumerate(zip(layout, layout[1:])):
+        if (not first.get("unstretched_text") or not second.get("unstretched_text")
+                or first["panel"] is None or first["panel"] != second["panel"]
+                or first["emphasis"] or second["emphasis"]):
+            continue
+        left, right = first["unstretched_text"], second["unstretched_text"]
+        phrase = key(left + " " + right)
+        matches = {answer[j] for j, earlier in enumerate(layout[:i])
+                   if not earlier["sound_effect"] and key(earlier["text"]) == phrase}
+        if len(matches) != 1:
+            continue
+        german = matches.pop()
+        words = german.split()
+        if len(words) < 2 or "**" in german or key(german) == phrase:
+            continue
+        ratio = len(left)/(len(left)+len(right))
+        split = min(range(1, len(words)), key=lambda n: abs(len(" ".join(words[:n]))/len(german) - ratio))
+        answer[i], answer[i+1] = " ".join(words[:split]), " ".join(words[split:])
 
 
 def read_entries(path, required, label):
@@ -119,14 +163,18 @@ class ContextualTranslator:
                "Ordne genau einen Eintrag je angeforderter Blasen-ID in Lesereihenfolge zu. ") +
             "Übernimm den OCR-Text in source und korrigiere ausschließlich offensichtliche Lesefehler, "
             "wenn Nachbarblasen oder Kapitelkontext sie eindeutig machen. source bleibt in der Ausgangssprache; nicht umschreiben. "
-            "Wenn du beim Originaltext unsicher bist, setze uncertain wahr. "
+            "Prüfe auch jeden Nachsatz. Wenn du beim Originaltext unsicher bist, setze uncertain wahr. "
+            "Erfinde keine Namen. "
             "Setze continues_previous wahr, wenn diese Blase den Satz oder dieselbe Äußerung in der "
             "unmittelbar vorherigen Blase fortsetzt. Thematische Ähnlichkeit allein genügt nicht. "
             "Beachte Sprecherwechsel, Panelgrenzen, Satzzeichen und den Kapitelkontext. "
             "Ein Lautwort zählt als eigene Einheit."
             + (" Lass source leer, wenn der OCR-Text unverändert bleibt. Fülle german. Übersetze zusammenhängende Aussagen zuerst vollständig ins "
                "natürliche Deutsche und verteile sie auf die ursprünglichen IDs. Nutze box als Platzhinweis, "
-               "vermeide Wiederholungen und halte dich an das Glossar. Wenn zwei benachbarte Blasen Platz "
+               "vermeide Wiederholungen und halte dich an das Glossar. Erkenne über Zeilen gedehnte Wörter "
+               "und erhalte die Betonung an der passenden Stelle im Deutschen. unstretched_text ist eine "
+               "Lesehilfe aus derselben Seite. Bei unverständlichen Wortfolgen gib als german [unleserlich] aus. "
+               "Wenn zwei benachbarte Blasen Platz "
                "teilen, verteile die Wörter dort gleichmäßig. Übertrage erkennbare Fettschrift mit **. "
                "Nutze lateinische Buchstaben und übliche deutsche Satzzeichen." if translate else "")
         ), {"language": language, "stage": "transcript", **context}, "bubbles")
@@ -422,7 +470,9 @@ class ChapterContext:
                 pending.append(len(answer) - 1)
 
         # Send bounded batches, keeping variants with different emphasis distinct.
-        keys = {index: (records[index]["original"], tuple(records[index].get("emphasis", ())))
+        layout = bubble_layout(records)
+        keys = {index: (layout[index].get("unstretched_text", records[index]["original"]),
+                        tuple(records[index].get("emphasis", ())))
                 for index in pending}
         unique = list(dict.fromkeys(keys.values()))
         translated = {}
@@ -435,6 +485,8 @@ class ChapterContext:
         for index in pending:
             key = keys[index]
             answer[index] = self._apply_terms(engine, language, key[0], translated[key])
+        if language == "en":
+            _repeated_line(layout, answer)
         return answer, []
 
     def retry_translation(self, engine, number, language, records, indices, transcript, translations, compact):

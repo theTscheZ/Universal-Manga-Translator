@@ -2414,10 +2414,12 @@ class Desktop:
 
         render = section_card(frame, "Text ersetzen", "Bestimmt, wie Übersetzungen am Rand eingesetzt werden.")
         self.force_text_at_edge = tk.BooleanVar(value=self.preferences.get("force_text_at_edge", False))
-        ttk.Checkbutton(render, text="Text am Rand trotzdem einsetzen", variable=self.force_text_at_edge,
+        ttk.Checkbutton(render, text="Text am Rand und bei Platzmangel trotzdem einsetzen", variable=self.force_text_at_edge,
                         style="Switch.TCheckbutton").pack(anchor="w")
-        SelectableLabel(render, text="Zeichnung am Rand kann dabei stellenweise übermalt werden. "
-                                    "Gilt nach dem Speichern für neue Aufträge und wenn du „Text ersetzen“ startest.",
+        SelectableLabel(render, text="Versucht engeren Satz und kleine Übermalungen am Rand. "
+                                    "Unbestätigte Lesungen und nicht trennbare Zeichnungen bleiben erhalten. "
+                                    "Gilt für neue Aufträge und Neustarts ab Texterkennung, Übersetzung oder "
+                                    "„Text ersetzen“. Fortsetzen behält die Auftragswerte.",
                         style="PanelMuted.TLabel", wraplength=480).pack(fill="x")
 
         online = section_card(frame, "Privater Cloud-Speicher",

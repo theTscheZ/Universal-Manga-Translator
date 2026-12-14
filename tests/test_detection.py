@@ -73,7 +73,10 @@ class DetectionTests(unittest.TestCase):
 
     def test_grey_caption_is_recovered_by_extended_geometry(self):
         self.assertEqual(self.recognize(extended=False), ["Wait here!"])
-        self.assertEqual(self.recognize(extended=True), ["The lamp is gone.", "Wait here!"])
+        # Isolated dialogue is also available without the optional model.
+        self.assertEqual(self.recognize(extended=True), [
+            "The lamp is gone.", "Wait here!", "The gate is still open. We have time to leave.",
+        ])
 
     @unittest.skipUnless(model_path(ASSETS).is_file(), "Optionaler Comic-Textdetektor fehlt")
     def test_comic_detector_recovers_unframed_dialogue_and_ignores_art(self):

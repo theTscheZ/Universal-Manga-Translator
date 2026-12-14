@@ -1,5 +1,9 @@
 # Architektur
 
+Bei fehlender Wortgeometrie sucht die englische OCR zusammenhängende Buchstabenzeilen auf hellem Papier. Zwei Baberu-Lesungen der Maske müssen zum Ausgangstext passen. Die Maske wird beim Satz aus dem Original rekonstruiert. Für schwarzen Text mit weißer Kontur prüft die Erkennung die dunklen Buchstabenkerne und den hellen Saum. Kurze weiße Menütexte benötigen weitere ausgerichtete Zeilen.
+
+Ein großer vertikaler Abstand innerhalb einer Blase löst getrennte Lesungen aus. Der vollständige Text braucht Übereinstimmung pro Teil und einen im ersten Durchlauf erkannten Textblock. Bei gespeicherten Widersprüchen bleibt die Position in der Übersetzungsliste erhalten, die zugehörigen Bildpixel bleiben unverändert. Die Option für Rand und Platzmangel wirkt erst nach der OCR. Sie kann weder unbestätigten Text freigeben noch eine nicht vorhandene Maske ersetzen.
+
 Die erweiterte englische Erkennung gruppiert isolierte Schrift auf einfarbigem Grund. Baberu muss auf zwei unterschiedlich gepolsterten Ausschnitten dieselbe Lesung bestätigen, bevor die Region weitere Modellvorschläge blockiert. Der Satz rekonstruiert die Maske aus der Originalseite. Für deutlich versetzte Textblöcke begrenzen die Wortpositionen den Umbruch.
 
 Die OCR-Vorschau liest eine einzelne Seite über den gemeinsamen Import und die reguläre Regionensuche. Der Diagnosemodus erhält auch verworfene Kandidaten, ohne die Kapitelwarteschlange, Übersetzer oder Renderer aufzurufen. Tkinter zeichnet die Markierungen separat auf der Vorschau. Koharu ist ein optionaler ONNX-Zusatzdetektor für Vorschau und neue Kapitelaufträge. Die Auswahl wird beim Einreihen gespeichert; alte Aufträge behalten ihren Detektor. Koharu nutzt die lokale CPU und ersetzt weder OCR noch die sicheren Renderregeln.

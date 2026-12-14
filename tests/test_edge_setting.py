@@ -60,6 +60,14 @@ class ForceEdgeSettingsTests(TestCase):
         self.assertEqual(self.service.schedule_stage([job], "render"), ([job], []))
         self.assertEqual(self.options(job), before)
 
+    def test_restart_passes_saved_edge_preference_to_later_render_stage(self):
+        for stage in ("ocr", "translate", "render"):
+            self.save(False)
+            job = self.add(stage)
+            self.save(True)
+            self.service.restart_stage(job, stage, "")
+            self.assertTrue(self.options(job)["restart_request"]["preferences"]["force_text_at_edge"])
+
     def test_render_replay_uses_current_preference_without_changing_original(self):
         job = self.add("Original")
         with Queue(self.service.queue) as queue:
@@ -76,6 +84,6 @@ class ForceEdgeSettingsTests(TestCase):
         render = self.service.replay_stage(job, "render", "1")
         ocr = self.service.replay_stage(job, "ocr", "1")
         self.assertTrue(self.options(render)["force_text_at_edge"])
-        self.assertFalse(self.options(ocr)["force_text_at_edge"])
+        self.assertTrue(self.options(ocr)["force_text_at_edge"])
         self.assertFalse(self.options(job)["force_text_at_edge"])
         self.assertEqual(pdf.read_bytes(), b"untouched")

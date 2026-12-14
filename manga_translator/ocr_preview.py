@@ -148,9 +148,9 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
                             "Orange: verworfen · Schwächere Vorschläge werden nicht angezeigt.")
         else:
             regions = ocr_regions
-            green = sum(bool(region.get("text_confirmed")) for region in regions)
-            summary.set(f"{len(regions)} Regionen · Grün: {green} lesbar · "
-                        f"Gelb: {len(regions) - green} unsicher oder übersprungen. Klick zeigt, ob die Position zum Ersetzen reicht.")
+            green = sum(region["status"] == "offen" and bool(region.get("text_confirmed")) for region in regions)
+            summary.set(f"{len(regions)} Regionen · Grün: {green} mit Position · "
+                        f"Gelb: {len(regions) - green} unsicher oder übersprungen. Klick zeigt den Grund.")
         details.set("Klick auf einen Rahmen für Details. Mehrfachklick wechselt bei Überlappungen."
                     if regions else "In dieser Ebene sind keine Rahmen sichtbar.")
         refresh_baberu()
@@ -176,7 +176,7 @@ def show(parent, name, image, result, *, assets=None, run_task=None):
             if layer.get() == "detector":
                 color = "#40a9ff" if region["accepted"] else "#ff8b38"
             else:
-                color = "#16c273" if region.get("text_confirmed") else "#ffbf24"
+                color = "#16c273" if region["status"] == "offen" and region.get("text_confirmed") else "#ffbf24"
             canvas.create_rectangle(x0 + x * scale, y0 + y * scale,
                                     x0 + (x + w) * scale, y0 + (y + h) * scale,
                                     outline=color, width=3 if index == selected else 2)

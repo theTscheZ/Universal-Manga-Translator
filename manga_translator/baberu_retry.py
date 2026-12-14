@@ -74,6 +74,36 @@ def _line_bands(ink):
     return [(int(group[0]), int(group[-1]) + 1) for group in groups if len(group) >= 3]
 
 
+def separated_blocks(crop, ink, original, assets):
+    """A small, often tilted aside can disappear in the square full-balloon input.
+
+    None means ordinary spacing. An empty string means a detected split failed
+    verification, so the full reading cannot be cleared by a language vote.
+    """
+    bands = _line_bands(ink)
+    if not 3 <= len(bands) <= 14 or len(_letters(original)) < 10:
+        return None
+    size = float(np.median([end - start for start, end in bands]))
+    gap, seam = max((b - a, (a + b) // 2) for (_, a), (b, _) in zip(bands, bands[1:]))
+    if gap < max(8, size * 1.65):
+        return None
+    boxes = [_ink_box(ink, start, end, 3) for start, end in ((0, seam), (seam, crop.height))]
+    if any(not box or box[2] - box[0] < size * 2 or box[3] - box[1] < size for box in boxes):
+        return None
+    pieces = []
+    for box in boxes:
+        piece = _agree(crop.crop(box), assets, 5)
+        if not piece or not re.fullmatch("[a-z0-9]{2,}", _letters(piece)) or suspicious_english(piece):
+            return ""
+        pieces.append(piece)
+    # At least one complete block must also be anchored in the initial read.
+    first, last = map(_letters, pieces)
+    key = _letters(original)
+    if not ((len(first) >= 5 and key.startswith(first)) or (len(last) >= 5 and key.endswith(last))):
+        return ""
+    return " ".join(pieces)
+
+
 def retry(crop, ink, original, stable, assets, *, plausibility=None):
     """Return a confirmed alternative, its source, and whether recheck found disagreement."""
     broken_quote = broken_latin_quote(original)

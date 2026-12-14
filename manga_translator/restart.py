@@ -30,8 +30,8 @@ def request_restart(queue_path, identifier, step, pages, current):
             raise ValueError("Warte, bis die Originalseiten vollständig heruntergeladen sind.")
         if (count := len(queue.pages(identifier))) and pages.strip():
             page_selection(pages, count)
-        preferences = {"ocr": ("comic_detector", "koharu_detector", "ocr_exhaustive", "ocr_use_gpu"),
-                       "translate": ("chatgpt_model", "ollama_model", "desktop_ollama", "ollama_url"),
+        preferences = {"ocr": ("comic_detector", "koharu_detector", "ocr_exhaustive", "ocr_use_gpu", "force_text_at_edge"),
+                       "translate": ("chatgpt_model", "ollama_model", "desktop_ollama", "ollama_url", "force_text_at_edge"),
                        "render": ("force_text_at_edge",)}.get(step, ())
         settings["restart_request"] = {"step": step, "pages": pages,
                                        "preferences": {key: current[key] for key in preferences if key in current}}

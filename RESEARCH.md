@@ -1,5 +1,20 @@
 # Recherche und CPU-Benchmark
 
+## Windows-Stichprobe vom 14. Dezember 2026
+
+Englisch, erweiterte Geometrie, Koharu auf der RTX 4060 Laptop GPU mit CUDA, Baberu auf der CPU. Lokale Originale und Ergebnisse bleiben außerhalb von Git. Die Zeiten sind Einzelmessungen in Sekunden. Den Satz mit gespeicherten und redigierten Texten separat geprüft.
+
+| Seite | Regionen | OCR | Satz | Befund |
+| --- | ---: | ---: | ---: | --- |
+| 9 | 5,60 | 8,72 | 1,15 | Gedehnte Wiederholung in zwei Feldern. Im geprüften Gesichtsausschnitt und am linken Panelrand keine geänderten Pixel. |
+| 10 | 2,85 | 17,23 | 0,95 | Zwei getrennte Lesungen pro Teil bestätigen auch den kleinen schrägen Nachsatz. |
+| 14 | 6,29 | 6,32 | 0,51 | Alle fünf Menüoptionen und beide weiß umrandeten Dialoggruppen erkannt. |
+| 17 | 4,32 | 4,29 | 0,39 | Siebenzeiliger Block vollständig gelesen. Einzelne andere Buchstaben bleiben falsch. |
+
+Gemma 3 1B hielt auch den vorher fehlerhaften Nachsatz für plausibel. Das Votum genügt bei gescheiterter Bildprüfung nicht. In einem getrennten lokalen Bergamot-Lauf auf Seite 9 (0,51 s für fünf Einträge) blieb die Verneinung in der richtigen Reihenfolge. Die formelle Anrede passt schlecht zur Szene. Bei einem zusammengesetzten Substantiv auf Seite 17 variierte die deutsche Wortbildung bis hin zu Fantasiewörtern. Die ChatGPT-Übersetzung wurde nicht neu angefragt.
+
+Von 43 früheren Positionswarnungen wurden 18 ausgewählte Originalbereiche mit gespeicherter Geometrie erneut gelesen. Zehn ließen sich mit deutschen Testtexten setzen. Das ist keine Trefferquote für vollständige Kapitel oder für bisher unentdeckte Regionen.
+
 ## Sprachplausibilität nach Baberu
 
 - [Ollama-Bibliothek: Gemma 3 1B](https://ollama.com/library/gemma3:1b), ungefähr 806 MB, Gemma-Nutzungsbedingungen. Nur auf Nutzeranfrage geladen, Gewichte bleiben außerhalb des Projekts.

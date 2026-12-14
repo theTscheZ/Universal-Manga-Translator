@@ -19,6 +19,80 @@ class Candidate:
     textured: bool = False
 
 
+def row_candidate(gray, region):
+    """Reconstruct horizontal lines on plain paper without OCR word boxes."""
+    crop = region.crop(gray)
+    h, w = crop.shape
+    if not (25 <= w <= 320 and 25 <= h <= 360 and np.mean(crop > 225) > .62):
+        return None
+    valid = region.mask > 0
+    raw = crop < 155
+    _, tags, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
+    ids = [i for i, (x, y, width, height, area) in enumerate(stats[1:], 1)
+           if 5 <= height <= min(44, h*.35) and width <= height*5 and area >= height
+           and y > 1 and y+height < h-1 and x >= 1 and x+width < w
+           and valid[y:y+height, x:x+width].any()]
+    if not 1 <= len(ids) <= 120:
+        return None
+    size = int(np.median(stats[ids, 3]))
+    lines = np.flatnonzero(np.isin(tags, ids).any(axis=1))
+    bands = np.split(lines, np.flatnonzero(np.diff(lines) > 2)+1)
+    if len(bands) > 10 or any(not .55*size <= len(band) <= 1.6*size for band in bands):
+        return None
+    if any(b[0]-a[-1] > 1.8*size for a, b in zip(bands, bands[1:])):
+        return None
+    if len(bands) == 1 and (region.detected_text or w > 180 or h > 235):
+        return None
+    letters = np.isin(tags, ids)
+    # A final letter can be cut out of the balloon mask. Interpolate the
+    # side walls from blank rows directly above and below that one word.
+    if len(bands) == 1:
+        top, bottom = int(lines[0]), int(lines[-1])+1
+        if top < 5 or bottom+5 >= h:
+            return None
+        spans = [np.flatnonzero(valid[y]) for y in (top-4, top-2, bottom+1, bottom+3)]
+        if any(not len(s) for s in spans):
+            return None
+        left, right = max(s[0] for s in spans), min(s[-1] for s in spans)
+        if right-left < size*2 or np.ptp([s[0] for s in spans]) > 4 or np.ptp([s[-1] for s in spans]) > 4:
+            return None
+        if letters[:, :left].any() or letters[:, right+1:].any():
+            return None
+        # A clipped mask can include the first pixel of the contour itself.
+        # Keep any continuous dark columns on the wall untouched.
+        for column in (left, right):
+            if np.mean(raw[top-2:bottom+2, column]) > .8:
+                if column == left:
+                    left += 1
+                else:
+                    right -= 1
+        letters[top:bottom, left:right+1] = raw[top:bottom, left:right+1]
+    # Keep dots, apostrophes and punctuation; require a clean margin around
+    # each non-text component instead of erasing an entire row rectangle.
+    for i, (x, y, width, height, area) in enumerate(stats[1:], 1):
+        if (1 <= area <= 2*size and height <= .75*size and width <= size and
+                any(band[0]-size*.6 <= y <= band[-1]+size*1.65 for band in bands)
+                and np.all(valid[y:y+height, x:x+width])):
+            letters[y:y+height, x:x+width] |= tags[y:y+height, x:x+width] == i
+    if not .008 <= letters.mean() <= .39:
+        return None
+    kernel = np.ones((3, 3), np.uint8)
+    fringe = cv2.dilate(letters.astype(np.uint8), kernel) > 0
+    other = raw & ~letters
+    if len(bands) == 1:
+        if np.any((fringe & other)[:, left:right+1]):
+            return None
+    elif np.any(fringe & other) or np.any(letters & ~valid):
+        return None
+    erase = letters | (fringe & valid & ~other & (crop < 240))
+    safe = ((crop > 225) | erase) & valid & (cv2.dilate(other.astype(np.uint8), kernel) == 0)
+    y, x = np.where(letters)
+    window = np.zeros_like(safe)
+    window[max(1, y.min()-size*2):min(h-1, y.max()+size*2+1),
+           max(1, x.min()-size*2):min(w-1, x.max()+size*2+1)] = True
+    return Candidate(letters, erase, (safe & window).astype(np.uint8), size)
+
+
 def candidate(gray, region, *, open_rim=False):
     """Use connected ink and line geometry, not an engine's word positions."""
     crop = region.crop(gray)
@@ -121,14 +195,19 @@ def _key(value):
     return "".join(char for char in unicodedata.normalize("NFKC", value).casefold() if char.isalnum())
 
 
-def confirm(found, original, assets):
+def confirm(found, original, assets, *, grayscale=None):
     """Baberu must read the entire selected mask twice, without missing words."""
     y, x = np.where(found.letters)
-    patch = found.letters[y.min():y.max()+1, x.min():x.max()+1]
-    crop = Image.fromarray(np.where(patch, 0, 255).astype(np.uint8)).convert("RGB")
+    bounds = np.s_[y.min():y.max()+1, x.min():x.max()+1]
+    patch = found.letters[bounds]
+    # Retain soft edges on tiny type, but no pixels from neighboring art.
+    pixels = (np.where(found.erase[bounds], grayscale[bounds], 255)
+              if grayscale is not None else np.where(patch, 0, 255))
+    crop = Image.fromarray(pixels.astype(np.uint8)).convert("RGB")
     first = " ".join(baberu.read(ImageOps.expand(crop, border=3, fill="white"), assets).split())
     key = _key(first)
-    if not (4 <= len(key) <= 80 and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
+    minimum = 2 if grayscale is not None and original else 4
+    if not (minimum <= len(key) <= 80 and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
         return None
     if original and key != _key(original):
         return None
@@ -136,7 +215,7 @@ def confirm(found, original, assets):
     return (original or first) if key == _key(second) else None
 
 
-def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False):
+def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     x, y, w, h = region.box
     target = rgb[y:y+h, x:x+w]
     font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
@@ -156,6 +235,8 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
                     break
             if layout is not None:
                 break
+    if layout is None and compact:
+        layout = render.compact_layout(render._words(text), found.safe, (font, font), 14)
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:

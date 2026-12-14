@@ -4,6 +4,70 @@ import cv2
 import numpy as np
 
 
+def _border(gray):
+    """Follow a continuous dark contour near the outer edge, one pixel per row."""
+    h, w = gray.shape
+    strip = gray[:, :max(3, w//4)]
+    rule = np.flatnonzero((strip < 130).all(axis=0))
+    if len(rule):
+        return np.full(h, rule[-1], dtype=int)
+    # Prefer the inner side of a nearly black line. A detached letter or
+    # a gap in the frame cannot serve as a continuous protective boundary.
+    cost = strip.astype(float) + np.arange(strip.shape[1])[::-1] * .6
+    cost[strip >= 130] = np.inf
+    back = np.zeros_like(strip, dtype=np.int8)
+    for y in range(1, h):
+        prev = np.pad(cost[y-1], 1, constant_values=np.inf)
+        paths = np.stack((prev[:-2]+6, prev[1:-1], prev[2:]+6))
+        back[y] = paths.argmin(axis=0) - 1
+        cost[y] += paths.min(axis=0)
+    if not np.isfinite(cost[-1]).any():
+        return None
+    edge = np.empty(h, dtype=int)
+    edge[-1] = cost[-1].argmin()
+    for y in range(h-1, 0, -1):
+        edge[y-1] = edge[y] + back[y, edge[y]]
+    return edge
+
+
+def framed_rows(gray, reading):
+    """Separate tall shouts between two lines even when glyphs touch both."""
+    h, w = gray.shape
+    if (reading.vertical or reading.language != "en" or len(reading.words) < 3
+            or not 45 <= w <= 360 or not 1.3*w <= h <= min(5*w, 800)):
+        return None
+    left = _border(gray)
+    right = _border(gray[:, ::-1])
+    if left is None or right is None:
+        return None
+    xs = np.arange(w)[None, :]
+    inside = (xs > left[:, None]) & (xs < w-1-right[:, None])
+    ink = (gray < 155) & inside
+    active = np.flatnonzero(ink.sum(axis=1) > .12*w)
+    rows = np.split(active, np.flatnonzero(np.diff(active) > 3)+1)
+    if not 3 <= len(rows) <= 10 or min(map(len, rows)) < 9:
+        return None
+    size = int(np.median([len(row) for row in rows]))
+    if any(not .70*size <= len(row) <= 1.35*size for row in rows):
+        return None
+    bands = np.zeros(h, bool)
+    for row in rows:
+        bands[max(0, row[0]-3):row[-1]+4] = True
+    # Require flat paper between all rows, and regular, glyph-sized strokes.
+    if (np.count_nonzero(~bands) < h*.15
+            or np.mean(gray[inside & ~bands[:, None]] < 215) > .045):
+        return None
+    ink &= bands[:, None]
+    parts = cv2.connectedComponentsWithStats(ink.astype(np.uint8))[2][1:]
+    count = sum(.55*size <= gh <= 1.4*size and 2 <= gw <= size*1.6 for _, _, gw, gh, _ in parts)
+    expected = sum(c.isalnum() for c in reading.text)
+    if expected < 7 or not .72*expected <= count <= 1.6*expected:
+        return None
+    erase = (cv2.dilate(ink.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & inside
+    safe = cv2.erode(inside.astype(np.uint8), np.ones((5, 5), np.uint8))
+    return ink, erase, safe > 0
+
+
 def separate(gray, allowed, reading, threshold):
     """Return all glyphs and an edit mask, or None without changing pixels.
 

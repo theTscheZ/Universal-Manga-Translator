@@ -133,7 +133,7 @@ def create_test(queue_path, identifier, step, pages, current):
         if step == "translate":
             for key in ("ollama_model", "desktop_ollama", "chatgpt_model", "ollama_url"):
                 settings[key] = current[key]
-        if step == "render":
+        if step in {"ocr", "translate", "render"}:
             settings["force_text_at_edge"] = current.get("force_text_at_edge", False)
         if step == "ocr":
             # Use current detector choices for the selected pages, not for the retained OCR.

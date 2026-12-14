@@ -22,6 +22,8 @@ class SettingsFeedbackTests(TestCase):
         view.ocr_use_gpu.get.return_value = True
         view.ocr_exhaustive = Mock()
         view.ocr_exhaustive.get.return_value = False
+        view.force_text_at_edge = Mock()
+        view.force_text_at_edge.get.return_value = True
         view.detector_installing = False
         return view
 
@@ -40,6 +42,7 @@ class SettingsFeedbackTests(TestCase):
         self.assertEqual(view.save_hint.set.call_args.args[0], "Gespeichert ✓")
         self.assertIn("Auswahl gespeichert", view.detector_hint.set.call_args.args[0])
         self.assertTrue(view.service.save.call_args.args[0]["koharu_detector"])
+        self.assertIs(view.service.save.call_args.args[0]["force_text_at_edge"], True)
 
     def test_install_success_does_not_claim_failed_save(self):
         view = self.make_view()
