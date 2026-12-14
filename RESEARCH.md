@@ -1,5 +1,20 @@
 # Recherche und CPU-Benchmark
 
+## Zweite Windows-Stichprobe vom 14. Dezember 2026
+
+20 ausgewählte Seiten, davon 34 einzeln betrachtete Stellen. Lokale Originale, OCR-Daten und der HTML-Vergleich bleiben außerhalb des Repositorys. Englische OCR mit Baberu und Koharu auf CUDA, anschließender deutscher Probesatz mit Bergamot und aktivierter Randoption. 30 Stellen wurden eingesetzt. Zwei große Aufschriften und eine sehr kleine Fußzeile blieben zur Prüfung stehen, ein gedehnter Laut blieb als Soundeffekt erhalten. Die Stichprobe ist gezielt ausgewählt und liefert keine kapitelweite Trefferquote. Die Modellwahl des Nutzers für die eigentliche Übersetzung wurde nicht verändert.
+
+| Stichprobe | Erkennung und OCR der Seite | Ergebnis |
+|---|---:|---|
+| 7 | 18,19 s | Vier Zeilen im zuvor leeren Erzählkasten |
+| 16 | 15,88 s | Drei zusätzliche vollständige Lesungen auf dunklem Grund |
+| 25 | 11,00 s | Letzte Zeile im Sprechblasentext enthalten |
+| 27 | 19,51 s | Langer Absatz mit weißer Kontur und dreizeilige Frage |
+| 35 | 15,31 s | Zwei getrennte Blasen anstelle eines gemeinsamen Panelrahmens |
+| 47 | 8,19 s | Kleine Frage im eigenen Rahmen |
+
+Einzelmessungen bei wechselnder Systemlast. Parallel gestartete GPU-Läufe führten zu längeren Laufzeiten und einmal zu einem CUDA-Fehler im Modelltest. Für vergleichbare Zeiten die Prozesse nacheinander starten. Die deutschen Beispiele zeigen bei Bergamot weiterhin Wechsel zwischen vertrauter und förmlicher Anrede.
+
 ## Windows-Stichprobe vom 14. Dezember 2026
 
 Englisch, erweiterte Geometrie, Koharu auf der RTX 4060 Laptop GPU mit CUDA, Baberu auf der CPU. Lokale Originale und Ergebnisse bleiben außerhalb von Git. Die Zeiten sind Einzelmessungen in Sekunden. Den Satz mit gespeicherten und redigierten Texten separat geprüft.

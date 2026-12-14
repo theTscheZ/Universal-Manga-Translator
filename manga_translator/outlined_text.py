@@ -22,6 +22,7 @@ class Candidate:
     banner_words: tuple[tuple[Image.Image, Image.Image], ...] = ()
     paper: int | None = None
     list_item: bool = False
+    short_row: bool = False
 
 
 def _hue_gap(a, b):
@@ -115,7 +116,7 @@ def _isolated_text(gray, existing):
                                   crop[:, :pad].ravel(), crop[:, -pad:].ravel()))
             # A few JPEG fringe pixels can exceed 40 even in a clear gap.
             deviation = cv2.absdiff(rim, paper)
-            if deviation.max() > 95 or np.mean(deviation > 40) > .005:
+            if deviation.max() > (115 if paper == 255 else 95) or np.mean(deviation > 40) > .005:
                 continue
             # White outlines enclose dark letter shapes. Extract their cores
             # for Baberu, retaining the complete original strokes for removal.
@@ -130,7 +131,9 @@ def _isolated_text(gray, existing):
             _, _, stats, _ = cv2.connectedComponentsWithStats(letters)
             glyphs = [gh for _, _, gw, gh, area in stats[1:]
                       if unit * .6 <= gh <= unit * 4 and 2 <= gw <= gh * 2 and area >= gh]
-            if len(glyphs) < 5:
+            short_row = len(glyphs) < 5
+            if short_row and (paper != 255 or len(glyphs) < 2 or w < 5*unit or w < 1.8*h
+                              or (len(glyphs) < 3 and sum(areas >= 4 for areas in stats[1:, 4]) < 5)):
                 continue
             size = int(np.median(glyphs))
             if (max(stats[1:, 3]) > 1.7 * size or max(stats[1:, 2]) > 4 * size
@@ -140,7 +143,7 @@ def _isolated_text(gray, existing):
             if erase.mean() > .70 or np.mean(cv2.absdiff(crop, paper)[~erase] > 28) > .015:
                 continue
             image = Image.fromarray(255 - letters * 255).convert("RGB")
-            found.append(Candidate(box, image, erase, (paper,)*3, size, paper=paper))
+            found.append(Candidate(box, image, erase, (paper,)*3, size, paper=paper, short_row=short_row))
             if len(found) == 16:
                 return found
     for item in _white_list(gray, unit):
@@ -405,7 +408,7 @@ def read(candidate, assets):
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
 
     key = _normalized(first)
-    short = getattr(candidate, "list_item", False)
+    short = getattr(candidate, "list_item", False) or getattr(candidate, "short_row", False)
     minimum = 3 if short else 5 if getattr(candidate, "paper", None) is not None else 7
     if key != _normalized(second) and getattr(candidate, "paper", None) == 255 and crop.height > 1.6*crop.width:
         # A tall crop gets squeezed to a square. Compare two wider views.
@@ -413,6 +416,9 @@ def read(candidate, assets):
         key = _normalized(first)
         second = baberu.read(ImageOps.expand(crop, border=12, fill="white"), assets)
     if len(key) < minimum or key != _normalized(second) or len(set(key)) < (3 if short else 4):
+        return ""
+    if getattr(candidate, "short_row", False) and (
+            not re.fullmatch("[a-z]+", key) or not re.search("[aeiouy]", key)):
         return ""
     if not re.search(r"[^\W\d_]", first):
         return ""

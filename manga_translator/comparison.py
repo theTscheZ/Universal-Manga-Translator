@@ -73,7 +73,9 @@ def _text_spots(analysis, draft, result):
         if box := region.get("box"):
             spots.append(TextSpot(index + 1, tuple(box), region.get("original", ""), target,
                                   text_stage_status(region, saved, target),
-                                  saved.get("status") == "übersetzt", bool(region.get("text_confirmed"))))
+                                  saved.get("status") == "übersetzt",
+                                  bool(region.get("text_confirmed") and region.get("status") == "offen"
+                                       and not region.get("position_warning"))))
     return tuple(spots)
 
 
@@ -480,7 +482,7 @@ class ComparisonView(ttk.Frame):
             self.layout = {}
             self.photos = {}
             self.photo_key = None
-            c.configure(scrollregion=(0, 0, c.winfo_width(), c.winfo_height()))
+            c.configure(scrollregion=(0, 0, 1, 1))
             return
         w, h = max(50, c.winfo_width()), max(60, c.winfo_height())
         a, b = self.page.original, self.page.german
@@ -524,7 +526,11 @@ class ComparisonView(ttk.Frame):
                               fill="#aaa5b7", text="Noch nicht eingesetzt")
                 continue
             c.create_image(x, header, anchor="nw", image=self.photos[i])
-        c.configure(scrollregion=(0, 0, max(w, left + block_w + margin), max(h, header + page_h*scale + margin)))
+        # A stale viewport-sized scrollregion can make the two scrollbars
+        # alternately appear and hide during page changes. Only request
+        # scrolling for actual content overflow, never for a fitted page.
+        extent = (left + block_w + margin, header + max(sizes[0][1], sizes[1][1]) + margin)
+        c.configure(scrollregion=(0, 0, *(extent if self.zoom is not None else (1, 1))))
         self.layout = {"x": left, "y": header, "scale": scale}
         self._draw_frames()
 

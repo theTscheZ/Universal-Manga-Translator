@@ -51,9 +51,12 @@ class StagesTests(TestCase):
             job = self.step(identifier, "ocr", "translate")
         self.assertTrue(self.service.chapter_text(identifier))
         self.assertFalse(output.exists())
+        profile = {"context": [], "glossary": [{"source": "Home", "target": "Heim"}]}
+        self.service.save_series_profile(self.service.local_series("Example"), profile)
         with (patch("manga_translator.staged_chapter._recognize_pages", side_effect=AssertionError("OCR was redone")),
               patch("manga_translator.staged_chapter._typeset_page", side_effect=AssertionError("Text was replaced early"))):
             job = self.step(identifier, "translate", "render")
+        self.assertEqual(job["options"]["glossary"], profile["glossary"])
         self.assertTrue(any(german for _, lines in self.service.chapter_text(identifier) for _, german in lines))
         self.assertFalse(output.exists())
         with patch("manga_translator.staged_chapter._engine", side_effect=AssertionError("Satz called a translator")):

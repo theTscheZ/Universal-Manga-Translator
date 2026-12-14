@@ -143,7 +143,9 @@ Die Standarderkennung berücksichtigt kleinere und graue, umrandete Blasen. Für
 
 ## Kapitelkontext und Glossar
 
-In der Oberfläche öffnest du **Manga-Kontext** beim ausgewählten MangaDex-Titel oder im **Dateiimport**. Dort kannst du Begriffe im Format `Original = Deutsch` festlegen und Wiki-Links oder eigene Notizen hinterlegen. Weise jeder Notiz das früheste spoilerfreie Kapitel zu. Neue Aufträge des Mangas übernehmen diese Daten. Nutze bei lokalen Importen denselben Manga-Titel und gib eine Kapitelnummer an, damit frühere Kapitel und Notizen zugeordnet werden.
+In **Bibliothek** und **Warteschlange** wählst du ein oder mehrere Kapitel desselben Mangas und öffnest **Manga-Kontext** direkt oder per Rechtsklick. Der Dialog ist auch beim ausgewählten MangaDex-Titel und im **Dateiimport** verfügbar. Dort kannst du Begriffe im Format `Original = Deutsch` festlegen und Wiki-Links oder eigene Notizen hinterlegen. Weise jeder Notiz das früheste spoilerfreie Kapitel zu. Nutze bei lokalen Importen denselben Manga-Titel und gib eine Kapitelnummer an, damit frühere Kapitel und Notizen zugeordnet werden.
+
+Auch eingereihte Kapitel laden Glossar und Notizen beim nächsten Übersetzungsschritt. Die Schrift wird beim nächsten Einsetzen geladen. Für bereits bearbeitete Seiten wähle **Ab Schritt neu starten** und den frühesten Schritt, den du wiederholen möchtest. Geänderte OCR benötigt einen Neustart ab **Texterkennung**. Das Speichern des Manga-Kontexts allein verändert keine fertigen Seiten.
 
 Bergamot ist die voreingestellte lokale Übersetzung. Sie verwendet ein Glossar und übernimmt bereits übersetzte, identische Dialoge aus dem Übersetzungsgedächtnis. Mit `--series "Meine Serie" --chapter 2` speichert der Auftrag Dialoge und Begriffe für spätere Kapitel derselben Serie. Beim Übersetzen eines früheren Kapitels werden neuere Einträge ausgefiltert. Wiederholt gleich geschriebene Namen können als Begriffe übernommen werden.
 

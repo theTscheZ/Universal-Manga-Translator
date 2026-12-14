@@ -120,6 +120,17 @@ def retry(crop, ink, original, stable, assets, *, plausibility=None):
     area_ratio = (tight[2] - tight[0]) * (tight[3] - tight[1]) / (crop.width * crop.height)
     if stable and not suspicious and area_ratio > .82:
         return None, None, False
+    if suspicious and not broken_quote and len(bands) >= 3:
+        # Soft antialiased letters may repeat the same substitution with
+        # different padding. Verify the proposed verb against the ink itself.
+        bounds = _ink_box(ink, 0, ink.shape[0], 0)
+        soft = ImageOps.expand(crop.crop(bounds), border=2, fill="white")
+        hard = Image.fromarray(np.where(ink, 0, 255).astype(np.uint8)).crop(bounds).convert("RGB")
+        first = " ".join(baberu.read(soft, assets).split())
+        second = baberu.read(ImageOps.expand(hard, border=5, fill="white"), assets)
+        if (_normalized(first) == _normalized(second) and _close(first, original)
+                and not suspicious_english(first)):
+            return first, "Zeilen mit und ohne Graustufen", False
     tighter = _agree(crop.crop(tight), assets, margin)
 
     def preferable(candidate):

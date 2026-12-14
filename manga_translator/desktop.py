@@ -20,7 +20,7 @@ from .desktop_service import DesktopService, FINISHED, STATUSES, chapter_range, 
 from .desktop_theme import UI_FONT, apply_theme as _styles, enable_system_dpi_awareness, section_card, section_heading
 from .comparison import ComparisonView
 from .exports import local_metadata, published_pdf
-from .jobs import worker_lock
+from .jobs import profile_key, worker_lock
 from .profile_dialog import ProfileDialog
 from .queue_panel import (ACCENT, ACTIVE, BG, EDGE, FIELD, GREEN, MUTED, PANEL, TEXT,
                           StageRail, active_ocr_backend, icon, read_thumbnail, thumbnail_placeholder)
@@ -121,6 +121,11 @@ def _set_rows(tree, rows):
 QUEUE_VISIBLE = frozenset({"queued", "running", "paused", "failed", "waiting"})
 QUEUE_RESUMABLE = frozenset({"paused", "failed"})
 QUEUE_PAUSABLE = frozenset({"queued", "running"})
+
+
+def _selection_profile(jobs):
+    keys = {profile_key(job["options"]) for job in jobs}
+    return next(iter(keys)) if len(keys) == 1 else None
 
 
 def _queue_title(job):
@@ -809,6 +814,11 @@ class Desktop:
         except (OSError, ValueError, sqlite3.Error) as error:
             self._error(str(error))
 
+    def _edit_profile(self, jobs):
+        if key := _selection_profile(jobs):
+            title = (jobs[0]["options"].get("catalog") or {}).get("manga") or key
+            ProfileDialog(self, key, title)
+
     def _library_tab(self):
         frame = self._tab("Bibliothek", "Bibliothek", "Heruntergeladene Bilder und exportierte PDFs verwalten.")
         library = section_card(frame, "Gespeicherte Kapitel", "Kapitel per Klick, Strg, Shift oder Auswahlrahmen markieren.",
@@ -856,6 +866,9 @@ class Desktop:
         self.library_delete_button = ttk.Button(primary, text="Dateien löschen …", style="Danger.TButton",
                                                command=self._delete_library_selection)
         self.library_delete_button.pack(side="left")
+        self.library_profile_button = ttk.Button(primary, text="Manga-Kontext",
+                                                 command=lambda: self._edit_profile(self._selected_library_jobs()))
+        self.library_profile_button.pack(side="left", padx=6)
         sources = ttk.Frame(actions, style="Panel.TFrame")
         sources.pack(fill="x", pady=(4, 5))
         self.library_original_button = ttk.Button(sources, text="Original öffnen",
@@ -971,6 +984,7 @@ class Desktop:
             n = len(can_upload)
             self.library_cloud_hint.set(f"{n} fertige PDF(s) ausgewählt." if n else "Fertige PDFs auswählen.")
         for button, enabled in ((self.library_open_button, media), (self.library_folder_button, media),
+                                (self.library_profile_button, _selection_profile(jobs)),
                                 (self.library_upload_button, can_upload and not self.library_uploading
                                  and not self.library_busy and self.cloud_preferences["configured"]),
                                 (self.library_delete_button, jobs and not self.library_busy
@@ -1019,6 +1033,8 @@ class Desktop:
                          command=scoped(lambda: self._open_library("folder")))
         menu.add_command(label="Markierte Zeilen kopieren", state="normal" if jobs else "disabled",
                          command=scoped(lambda: self.library_tree.event_generate("<<Copy>>")))
+        menu.add_command(label="Manga-Kontext", state="normal" if _selection_profile(jobs) else "disabled",
+                         command=scoped(lambda: self._edit_profile(jobs)))
         menu.add_command(label="Online hochladen …", state=str(self.library_upload_button.cget("state")),
                          command=scoped(self._upload_library_selection))
         menu.add_separator()
@@ -1324,6 +1340,9 @@ class Desktop:
         self.queue_compare = ttk.Button(self.queue_actions, text="Seiten prüfen",
                                         command=self._queue_open_preview_compare)
         self.queue_compare.pack(side="left", fill="x", expand=True)
+        self.queue_profile = ttk.Button(self.queue_actions, text="Manga-Kontext",
+                                        command=lambda: self._edit_profile(self._selected_queue_jobs()))
+        self.queue_profile.pack(side="left", padx=(6, 0))
         ttk.Separator(self.queue_card).pack(fill="x", pady=(13, 9))
         self.queue_replay = ttk.Frame(self.queue_card, style="Panel.TFrame")
         self.queue_replay.pack(fill="x")
@@ -1412,6 +1431,7 @@ class Desktop:
         actionable = action in {"next", "start"}
         add(label if actionable else "Weiter: Nächster Schritt", self._activate_queue_primary, actionable and selected)
         add("Seiten nebeneinander prüfen", self._open_compare, one)
+        add("Manga-Kontext", lambda: self._edit_profile(selected), _selection_profile(selected))
         add("Schritt wiederholen …", lambda: self._open_replay(
             pages_spec=self.queue_pages.get() if one and one["id"] == self._queue_preview else "",
             anchor=anchor), one)
@@ -1841,7 +1861,9 @@ class Desktop:
     def _queue_detail(self):
         if self._queue_gesture.dragging:
             return
-        label, action = _queue_primary_action(self._selected_queue_jobs())
+        selected = self._selected_queue_jobs()
+        label, action = _queue_primary_action(selected)
+        self._queue_control(self.queue_profile, state="normal" if _selection_profile(selected) else "disabled")
         paused = self.queue_globally_paused
         queue_label, queue_action = _queue_global_action(paused, self._visible_queue_jobs())
         self._queue_control(self.queue_global, text=queue_label, state="normal" if queue_action else "disabled")

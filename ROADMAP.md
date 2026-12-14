@@ -2,6 +2,8 @@
 
 ## Laufende Qualitätsarbeit · 14. Dezember 2026
 
+Zweite Stichprobe mit 20 Seiten abgeschlossen. Erkennung und Satz für leere Erzählkästen, geteilte Dialoge, senkrechte Schrift und Schrift auf Raster verbessert. Der Manga-Kontext lässt sich bei bestehenden Kapiteln ändern. Als Nächstes die Satzprobe sichten, besonders große Schrift auf Aktionslinien, kleine Nebenbemerkungen, unsichere Fußzeilen und die Anrede im deutschen Dialog.
+
 Vier englische Problemseiten unter Windows geprüft. Die lokale Erkennung findet getrennte Nachsätze, hohe Dialogblöcke und weitere Schrift auf schwarzem Grund. In einer Stichprobe mit 18 früheren Positionswarnungen ließen sich zehn Texte wieder einsetzen. Offen bleiben schwer trennbare Konturen, die deutsche Wortwahl und die Sichtung der Ergebnisse durch den Nutzer.
 
 | Meilenstein | Umfang | Stand |

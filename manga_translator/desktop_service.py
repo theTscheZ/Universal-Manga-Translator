@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 
 from . import chatgpt, formats, library_files, models
 from .exports import chapter_filename, local_metadata, published_pdf, safe_name
-from .jobs import Queue, default_queue, effective_status, job_settings
+from .jobs import Queue, default_queue, effective_status, job_settings, local_series
 from .providers import MangaDex, OCR_LANGUAGES, chapter_number
 from .replay import create_test
 from .workflow import (STAGES, first_stage, output_reserved, replay_next_stage, replay_scope,
@@ -252,9 +252,7 @@ class DesktopService:
                             ollama_model=local, desktop_ollama=bool(local),
                             chatgpt_model=settings.get("chatgpt_model", chatgpt.DEFAULT_MODEL) if cloud else None)
 
-    @staticmethod
-    def local_series(title):
-        return f"local:{' '.join(title.casefold().split())}"
+    local_series = staticmethod(local_series)
 
     def series_profile(self, series):
         with Queue(self.queue) as queue:

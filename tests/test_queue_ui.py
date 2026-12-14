@@ -121,7 +121,7 @@ class QueueMenuTests(TestCase):
         del app._queue_detail
         for key in ("queue_title", "queue_scope", "queue_detail", "queue_primary", "queue_global", "queue_details", "bar",
                     "queue_gpu", "queue_gpu_label", "queue_progress", "queue_progress_label", "queue_count",
-                    "queue_rail", "queue_compare",
+                    "queue_rail", "queue_compare", "queue_profile",
                     "queue_pages_entry", "queue_replay_button", "queue_replay_choice", "queue_pages"):
             setattr(app, key, Mock())
         app._queue_page_job = None
@@ -261,7 +261,8 @@ class DesktopQueueGestureTests(TestCase):
             service = DesktopService(Path(tmp) / "queue.sqlite3")
             with Queue(service.queue) as queue:
                 title1 = queue.add("first.cbz", Path(tmp) / "first", job_settings())
-                title2 = queue.add("second.cbz", Path(tmp) / "second", job_settings())
+                title2 = queue.add("second.cbz", Path(tmp) / "second",
+                                   job_settings(catalog={"manga": "Serie", "manga_id": "online-id"}))
             app = Desktop(root, service)
             app.show("Warteschlange")
             root.update()
@@ -280,6 +281,9 @@ class DesktopQueueGestureTests(TestCase):
             self.assertEqual(tree.selection(), (str(title2),))
             self.assertEqual(single.cget("postcommand"), "")
             self.assertEqual(single.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
+            with patch("manga_translator.desktop.ProfileDialog") as dialog:
+                single.invoke("Manga-Kontext")
+                dialog.assert_called_once_with(app, "online-id", "Serie")
             self.assertEqual(single.entrycget("Pausieren", "state"), "normal")
             self.assertEqual(single.entrycget("Fortsetzen", "state"), "disabled")
             self.assertEqual(single.entrycget("Aus Warteschlange entfernen", "accelerator"), "Entf")
@@ -291,6 +295,7 @@ class DesktopQueueGestureTests(TestCase):
             group = app._build_queue_menu()
             self.assertIsNot(single, group)
             self.assertEqual(group.entrycget("Seiten nebeneinander prüfen", "state"), "disabled")
+            self.assertEqual(group.entrycget("Manga-Kontext", "state"), "disabled")
             self.assertEqual(single.entrycget("Seiten nebeneinander prüfen", "state"), "normal")
             with patch.object(service, "change", return_value=[title1, title2]) as changed:
                 group.invoke("Pausieren")

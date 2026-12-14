@@ -18,6 +18,38 @@ class Candidate:
     rows: tuple
 
 
+def dark_footer(gray, box, assets):
+    """Reflow very wide fine print for the inspector. Preserve credit lines."""
+    x, y, w, h = box
+    if not (w >= .75*gray.shape[1] and y >= .88*gray.shape[0] and 10*h <= w and h >= 24):
+        return None
+    crop = gray[y:y+h, x:x+w]
+    ink = crop > 100
+    active = np.flatnonzero(ink.any(axis=1))
+    if not .035 < ink.mean() < .24 or not len(active):
+        return None
+    bands = np.split(active, np.flatnonzero(np.diff(active) > 2)+1)
+    if len(bands) != 2 or min(map(len, bands)) < h*.24:
+        return None
+    cut = (int(bands[0][-1])+int(bands[1][0]))//2
+    readings = []
+    for row in (crop[:cut], crop[cut:]):
+        spans = np.flatnonzero(np.diff(np.r_[False, (row > 100).any(axis=0), False])).reshape(-1, 2)
+        gaps = spans[1:, 0]-spans[:-1, 1]
+        words = np.split(spans, np.flatnonzero(gaps >= max(4, round(.09*h)))+1)
+        if not 10 <= len(words) <= 35:
+            return None
+        parts = [row[:, max(0, words[i][0, 0]-2):words[min(i+2, len(words)-1)][-1, 1]+2]
+                 for i in range(0, len(words), 3)]
+        width = max(part.shape[1] for part in parts)
+        lines = np.vstack([np.pad(part, ((0, 0), (0, width-part.shape[1]))) for part in parts])
+        text = " ".join(baberu.read(Image.fromarray(255-lines).convert("RGB"), assets).split())
+        if not re.fullmatch(r"[a-zA-Z0-9 ,.!?'/’:-]+", text) or len(text.split()) < 8:
+            return None
+        readings.append(text)
+    return "\n".join(readings)
+
+
 def candidate_from_box(rgb, box):
     x, y, w, h = box
     if not (w >= 220 and 18 <= h <= 125 and w / h >= 9):

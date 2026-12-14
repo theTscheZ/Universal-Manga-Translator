@@ -1,5 +1,8 @@
 # Bekannte Einschränkungen
 
+- Auch zwei übereinstimmende OCR-Lesungen können denselben Buchstaben verwechseln. Kleine Nebenbemerkungen, frei stehende Silben und winzige Credits sind weiterhin fehleranfällig. Bei sehr großer Schrift vor dichtem Raster oder Strahlen kann der erkannte Text im Bericht stehen, während die Originalschrift im Bild erhalten bleibt. Stellenweise kann das Raster um eingesetzte Schrift weicher wirken.
+- Bergamot wechselt gelegentlich die Anrede oder übersetzt wörtlich. Ein geändertes Profil wirkt auf künftige Schritte. Für bereits übersetzte Seiten ab Übersetzung, für geänderte OCR ab Texterkennung neu starten.
+
 - Die Suche nach isolierter Schrift braucht einen gleichmäßigen Rand. Raster, angeschnittene Konturen und Text über Zeichnungen können die Erkennung verhindern. Der Größenschutz kann auch sehr große Sprechblasen auslassen. Die Prüfung kurzer Ausrufe deckt einzelne verdächtige Änderungen ab.
 
 - Gemma 3 bewertet Sprachplausibilität, nicht die Übereinstimmung mit dem Bild. Kurze Fragmente können falsch eingestuft werden; falsch gelesene, aber plausible Wörter können durchkommen. Ohne lokales Modell werden diese OCR-Kandidaten nicht übersetzt.

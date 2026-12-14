@@ -15,6 +15,18 @@ from .workflow import STAGES, first_stage, output_reserved, replay_next_stage, r
 
 
 
+def local_series(title):
+    return f"local:{' '.join(title.casefold().split())}"
+
+
+def profile_key(settings):
+    """Unnumbered chapters have a profile but no ordered series memory."""
+    catalog = settings.get("catalog") or {}
+    if catalog.get("provider") == "local" and catalog.get("manga"):
+        return settings.get("series") or local_series(catalog["manga"])
+    return catalog.get("manga_id") or settings.get("series")
+
+
 def job_settings(**overrides):
     defaults = {"source": "auto", "direction": "rtl", "translate_sfx": False,
                 "series": None, "chapter": None, "ollama_model": None, "chatgpt_model": None,
@@ -487,6 +499,20 @@ class Queue:
     def series_profile(self, series):
         row = self.db.execute("SELECT settings FROM series_profiles WHERE series=?", (series,)).fetchone()
         return json.loads(row["settings"]) if row else {"glossary": [], "context": []}
+
+    def refresh_profile(self, identifier, settings, stage):
+        if not (key := profile_key(settings)) or not settings.get("catalog"):
+            return
+        row = self.db.execute("SELECT settings FROM series_profiles WHERE series=?", (key,)).fetchone()
+        if not row:
+            return
+        profile = json.loads(row["settings"])
+        fields = ("context", "glossary") if stage == "translate" else ("font_directory",)
+        changes = {k: profile[k] for k in fields if k in profile and settings.get(k) != profile[k]}
+        if changes:
+            with self.db:
+                self.db.execute("UPDATE jobs SET settings=? WHERE id=?", (encode({**settings, **changes}), identifier))
+            settings.update(changes)
 
     def save_series_profile(self, series, settings):
         with self.db:

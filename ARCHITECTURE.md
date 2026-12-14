@@ -1,5 +1,9 @@
 # Architektur
 
+Die Desktop-Oberfläche löst den Profilschlüssel über die Katalog-ID oder den normalisierten lokalen Titel auf. Auch ein Kapitel ohne Nummer hat so Zugriff auf das Profil, ohne einen Eintrag in der geordneten Serienhistorie zu erzeugen. Die Warteschlange aktualisiert die passenden Profilfelder an der Stufengrenze. Bereits gespeicherte Entwürfe werden dabei nicht verworfen.
+
+Für erweiterte englische OCR mit Koharu haben die Modellrahmen Vorrang vor besonders großen Hilfskonturen mit viel Zeichnung und kurzen Fragmenten auf dunklem Grund. Weitere freie Zeilen benötigen ausgerichtete Komponenten, einen hellen Saum und wiederholte Baberu-Lesungen. Zwei bereits gelesene Reihen dürfen nur bei vollständiger Textübereinstimmung zusammengeführt werden. Für senkrechte lateinische Buchstaben wird nur die Leseansicht umgeordnet. Beim Satz wird die Spalte aus dem Original rekonstruiert und wieder senkrecht beschriftet. Das Kleingedruckte in breiten dunklen Fußzeilen wird zur Sichtprüfung in Wortgruppen gelesen.
+
 Bei fehlender Wortgeometrie sucht die englische OCR zusammenhängende Buchstabenzeilen auf hellem Papier. Zwei Baberu-Lesungen der Maske müssen zum Ausgangstext passen. Die Maske wird beim Satz aus dem Original rekonstruiert. Für schwarzen Text mit weißer Kontur prüft die Erkennung die dunklen Buchstabenkerne und den hellen Saum. Kurze weiße Menütexte benötigen weitere ausgerichtete Zeilen.
 
 Ein großer vertikaler Abstand innerhalb einer Blase löst getrennte Lesungen aus. Der vollständige Text braucht Übereinstimmung pro Teil und einen im ersten Durchlauf erkannten Textblock. Bei gespeicherten Widersprüchen bleibt die Position in der Übersetzungsliste erhalten, die zugehörigen Bildpixel bleiben unverändert. Die Option für Rand und Platzmangel wirkt erst nach der OCR. Sie kann weder unbestätigten Text freigeben noch eine nicht vorhandene Maske ersetzen.

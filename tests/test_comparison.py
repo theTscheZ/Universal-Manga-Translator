@@ -38,7 +38,7 @@ class ComparisonTests(TestCase):
             queue.store_analysis(job, 2, {"regions": [
                 {"box": [2, 4, 12, 14], "original": "WAIT!", "text_confirmed": True, "status": "offen"},
                 {"box": [5, 6, 9, 10], "original": "Hi.", "status": "ocr_unsicher",
-                 "position_warning": "missing"}]})
+                 "text_confirmed": True, "position_warning": "missing"}]})
             queue.store_draft(job, 2, {"translations": ["Warte!"]})
             workspace = work_directory(queue.get(job))
         self.assertEqual(pages_for(self.database, job), (1, 2, 3))
@@ -49,6 +49,8 @@ class ComparisonTests(TestCase):
         self.assertEqual([x.german for x in review.spots], ["Warte!", ""])
         self.assertIn("noch nicht im Bild", review.spots[0].status)
         self.assertIn("Buchstabenpositionen", review.spots[1].status)
+        self.assertTrue(review.spots[0].confirmed)
+        self.assertFalse(review.spots[1].confirmed)
         preview = workspace / "pages"
         preview.mkdir(parents=True)
         Image.new("RGB", (120, 160), "white").save(preview / "0002.png")

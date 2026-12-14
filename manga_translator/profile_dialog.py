@@ -29,7 +29,9 @@ class ProfileDialog:
         frame = viewport.content
         SelectableLabel(frame, text="Manga-Kontext", style="Title.TLabel").pack(anchor="w")
         SelectableLabel(frame, text="Das Kontextmodell nutzt diese Notizen ab der angegebenen Kapitelnummer. "
-                               "Das Glossar gilt auch für Bergamot.", wraplength=590).pack(anchor="w", pady=(2, 12))
+                               "Das Glossar gilt auch für Bergamot. Änderungen gelten ab dem nächsten "
+                               "Übersetzungsschritt. Für fertige Seiten die Übersetzung neu starten.",
+                        wraplength=590).pack(anchor="w", pady=(2, 12))
 
         glossary = section_card(frame, "Glossar", "Ein Begriff pro Zeile: Original = Deutsch")
         self.glossary = tk.Text(glossary, height=4, width=20, wrap="word", highlightthickness=1,
@@ -147,4 +149,4 @@ class ProfileDialog:
             self.status.set(str(error))
         else:
             self.window.destroy()
-            self.desktop.status.set("Manga-Kontext für neue Aufträge gespeichert.")
+            self.desktop.status.set("Manga-Kontext gespeichert. Gilt ab dem nächsten Übersetzungsschritt.")

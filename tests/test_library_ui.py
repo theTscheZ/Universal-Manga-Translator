@@ -56,7 +56,7 @@ class LibraryManagementUITests(TestCase):
                 queue.move(downloads, "waiting", ("queued",))
 
                 export = library / "Export"
-                options = job_settings(catalog={"manga": "Testreihe", "chapter_number": "2"})
+                options = job_settings(catalog={"provider": "local", "manga": "Testreihe", "chapter_number": "2"})
                 translated = queue.add(external, export, options)
                 export.mkdir()
                 pdf = export / chapter_filename(options, external)
@@ -74,6 +74,12 @@ class LibraryManagementUITests(TestCase):
             wait_until(lambda: set(tree.get_children()) == set(ids))
             self.assertEqual(tree.set(ids[0], "files"), "Originalbilder")
             self.assertEqual(tree.set(ids[1], "files"), "PDF")
+            tree.selection_set(ids[1])
+            app._library_selection_changed()
+            with patch("manga_translator.desktop.ProfileDialog") as dialog:
+                app.library_profile_button.invoke()
+                dialog.assert_called_once_with(app, "local:testreihe", "Testreihe")
+            tree.selection_remove(ids[1])
 
             def order_by_chapter(time):
                 x, y, width, _ = tree.bbox(tree.get_children()[0], "chapter")

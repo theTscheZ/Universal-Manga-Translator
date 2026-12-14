@@ -334,9 +334,11 @@ def process_staged(queue, job, settings, preflight, assets, worker_script):
                             raise ValueError(f"{len(missing)} Seite(n) konnten nicht gelesen werden: "
                                              f"{missing[0]['name']} · {missing[0]['error'] or 'Texterkennung fehlt'}")
                     elif step == "translate":
+                        queue.refresh_profile(identifier, settings, step)
                         _translate(queue, identifier, descriptors, settings, preflight, assets, worker_script,
                                    page_directory, numbers)
                     elif step == "render":
+                        queue.refresh_profile(identifier, settings, step)
                         if not settings.get("passthrough"):
                             preflight(settings, "render")
                         page_directory.mkdir(parents=True, exist_ok=True)

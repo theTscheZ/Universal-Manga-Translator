@@ -195,7 +195,7 @@ def _key(value):
     return "".join(char for char in unicodedata.normalize("NFKC", value).casefold() if char.isalnum())
 
 
-def confirm(found, original, assets, *, grayscale=None):
+def confirm(found, original, assets, *, grayscale=None, allow_completion=False):
     """Baberu must read the entire selected mask twice, without missing words."""
     y, x = np.where(found.letters)
     bounds = np.s_[y.min():y.max()+1, x.min():x.max()+1]
@@ -210,9 +210,17 @@ def confirm(found, original, assets, *, grayscale=None):
     if not (minimum <= len(key) <= 80 and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
         return None
     if original and key != _key(original):
-        return None
+        prefix = _key(original)
+        if not (allow_completion and len(prefix) >= 8 and key.startswith(prefix)
+                and len(key) <= 2 * len(prefix) and not re.search(r"[.!?]$", original)):
+            return None
     second = baberu.read(ImageOps.expand(crop, border=6, fill="white"), assets)
-    return (original or first) if key == _key(second) else None
+    if key != _key(second):
+        return None
+    if allow_completion:
+        # A printed line break before an English suffix isn't a compound.
+        return re.sub(r"(?i)([a-z]{4})-\s*(able|ible|tion|ment|ness|ing|ly)\b", r"\1\2", first)
+    return original or first
 
 
 def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):

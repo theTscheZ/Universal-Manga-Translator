@@ -4,10 +4,10 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from . import halo_lettering, render
-from .outlined_text import _kernel, read
+from .outlined_text import _kernel, read as read_mask
 
 
 @dataclass
@@ -19,6 +19,64 @@ class Candidate:
     glyph_height: int
     light_halo: bool = False
     outlined: bool = False
+    floating: bool = False
+
+
+def read(candidate, assets):
+    if not candidate.outlined:
+        return read_mask(candidate, assets)
+    # Long paragraphs shrink too far in Baberu's fixed-size input. Keep
+    # every line, requiring both views of each smaller group to agree.
+    ink = np.asarray(candidate.ocr_image.convert("L")) < 128
+    active = np.flatnonzero(ink.any(axis=1))
+    bands = np.split(active, np.flatnonzero(np.diff(active) > 2) + 1)
+    if len(bands) < 5:
+        return read_mask(candidate, assets)
+    parts = []
+    for group in np.array_split(np.arange(len(bands)), (len(bands) + 3) // 4):
+        top, bottom = bands[group[0]][0], bands[group[-1]][-1] + 1
+        x = np.where(ink[top:bottom])[1]
+        crop = candidate.ocr_image.crop((x.min(), top, x.max()+1, bottom))
+        sub = Candidate(candidate.box, ImageOps.expand(crop, border=3, fill="white"),
+                        candidate.erase, candidate.safe, candidate.glyph_height)
+        if not (text := read_mask(sub, assets)):
+            return ""
+        parts.append(text)
+    return " ".join(parts)
+
+
+def _tilted_outline(gray, box):
+    """Deskew a connected white outline on solid black, only for reading."""
+    h, w = gray.shape
+    if not (w >= h and np.mean(gray < 35) > .58):
+        return None
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((gray > 115).astype(np.uint8))
+    if len(stats) < 2:
+        return None
+    largest = 1 + np.argmax(stats[1:, 4])
+    x, y, a, b, area = stats[largest]
+    if min(x, y, w-x-a, h-y-b) < 2 or area < .12*w*h or a < .7*w:
+        return None
+    body = labels == largest
+    points = cv2.findNonZero(body.astype(np.uint8))
+    _, _, angle = cv2.minAreaRect(points)
+    angle = round(((angle+45) % 90 - 45)/5)*5
+    if not 10 <= abs(angle) <= 35:
+        return None
+    hull = np.zeros_like(gray)
+    cv2.fillConvexPoly(hull, cv2.convexHull(points), 1)
+    other = (gray > 115) & ~body & (hull == 0)
+    if np.mean(other) > .012:
+        return None
+    rotated = Image.fromarray(gray).rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
+    bounds = cv2.boundingRect((np.asarray(rotated) > 115).astype(np.uint8))
+    l, t, width, height = bounds
+    crop = rotated.crop((l, t, l+width, t+height)).convert("RGB")
+    image = ImageOps.expand(crop, border=3, fill="white")
+    erase = (cv2.dilate(hull, _kernel(1)) > 0) & ~other
+    safe = cv2.dilate(hull, _kernel(4))*255
+    safe[cv2.dilate(other.astype(np.uint8), _kernel(2)) > 0] = 0
+    return Candidate(box, image, erase, safe, max(9, h//5), outlined=True)
 
 
 def outlined_candidate(rgb, box):
@@ -34,6 +92,8 @@ def outlined_candidate(rgb, box):
     gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
     if np.mean(gray < 170) < .32 or np.mean(np.ptp(source, axis=2) > 24) > .08:
         return None
+    if tilted := _tilted_outline(gray, box):
+        return tilted
     _, labels, stats, _ = cv2.connectedComponentsWithStats((gray < 115).astype(np.uint8))
     letters = []
     for i, (a, b, width, height, area) in enumerate(stats[1:], 1):
@@ -258,6 +318,33 @@ def positioned_candidate(rgb, region, reading):
     return None
 
 
+def _restore_screen(source, erase, size):
+    """Interpolate the local paper tone without sampling individual screen dots."""
+    gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    if np.mean(gray > 225) > .80 and np.mean(gray[~erase] > 225) > .95:
+        source[erase] = 255
+        return
+    # Keep a repeated vertical screen sharp where the same rules are
+    # visible above and below the text. Do not copy isolated artwork.
+    top, bottom = np.median(gray[:5], axis=0), np.median(gray[-5:], axis=0)
+    rules = (top < 110) & (bottom < 110)
+    if (np.count_nonzero(np.diff(rules)) >= 8 and np.mean(top > 220) > .4
+            and np.mean(bottom > 220) > .4 and np.mean(abs(top-bottom) < 45) > .80):
+        stripes = np.where(rules, (top+bottom)/2, 255)
+        source[erase] = stripes[np.where(erase)[1], None]
+        return
+    scale = max(2, round(size / 5))
+    h, w = gray.shape
+    thumb = (max(2, w//scale), max(2, h//scale))
+    known = (~erase).astype(np.float32)
+    weight = cv2.resize(known, thumb, interpolation=cv2.INTER_AREA)
+    values = cv2.resize(gray*known, thumb, interpolation=cv2.INTER_AREA)
+    small = np.clip(values / np.maximum(weight, .01), 0, 255).astype(np.uint8)
+    restored = cv2.inpaint(small, (weight < .55).astype(np.uint8), 3, cv2.INPAINT_NS)
+    paper = cv2.resize(restored, (w, h), interpolation=cv2.INTER_CUBIC)
+    source[erase] = paper[erase, None]
+
+
 def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     """Draw only inside the available light area, protecting line art."""
     x, y, w, h = candidate.box
@@ -287,7 +374,9 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
     if layout is None:
         return "text_passt_nicht", "BoldItalic", None
     if not dry_run:
-        if candidate.outlined:
+        if candidate.floating:
+            _restore_screen(source, candidate.erase, candidate.glyph_height)
+        elif candidate.outlined:
             restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 3, cv2.INPAINT_NS)
             if np.median(source) < 30:
                 # Suppress bright fringes left by JPEG around the white stroke.
@@ -304,7 +393,7 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs).astype(np.float32) / 255
         if candidate.outlined:
-            stroke = cv2.dilate(alpha, _kernel(max(1, round(candidate.glyph_height*.12))))
+            stroke = cv2.dilate(alpha, _kernel(max(1, round(min(32, candidate.glyph_height)*.12))))
             source[:] = np.round(source*(1-stroke[..., None]) + 255*stroke[..., None]).astype(np.uint8)
         visible = alpha > 0
         blend = np.round(source * (1 - alpha[..., None]) + 27 * alpha[..., None]).astype(np.uint8)

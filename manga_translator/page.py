@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, footer_lettering, koharu, ocr, outlined_text, panels, render
+from . import (baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector,
+               footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
 
 
 def _german_text(text):
@@ -206,6 +207,18 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     return None
 
 
+def _retry_plain_rows(gray, region, original, assets):
+    """Recheck empty and truncated English readings on complete, isolated rows."""
+    if region.detected_text or ocr.panel_sized(region.box, gray.shape):
+        return None
+    found = bubble_lettering.row_candidate(gray, region)
+    if found is None or np.ptp(np.where(found.letters)[0]) < 2 * found.height:
+        return None
+    text = bubble_lettering.confirm(found, original, assets, grayscale=region.crop(gray), allow_completion=True)
+    if text and not (ocr.vocalization(text) or ocr.is_sound_effect(text) or baberu_retry.broken_latin_quote(text)):
+        return text
+
+
 def _recover_bubble_lettering(image, gray, region, original, assets):
     """Look for full visual lettering when a known bubble lacks position boxes."""
     if original and not ocr.panel_sized(region.box, gray.shape):
@@ -285,6 +298,61 @@ def _complete_rim_word(image, region, original, assets, bounds):
     return None
 
 
+def _secondary_outline(region, gray):
+    """Keep weak panel interiors and single dark fragments behind model boxes."""
+    if not region.extra_outline:
+        return False
+    _, _, w, h = region.box
+    crop = region.crop(gray)
+    return ((w * h >= 32000 and np.mean(crop < 155) > .12)
+            or (h < 44 and np.median(crop) < 70))
+
+
+def _superseded_outline(region, gray, size, area):
+    if region.detected_text:
+        return False
+    _, _, w, h = region.box
+    ratio = w*h / area
+    # Letters with closed counters can themselves look like balloons.
+    if size > 45 and ratio < .25 and np.mean(region.crop(gray) < 155) > .55:
+        return True
+    if not region.extra_outline:
+        return False
+    return (_secondary_outline(region, gray) or
+            ((ratio > 4 or ratio < .35) and np.mean(region.crop(gray) < 155) > .20))
+
+
+def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
+    """Recover free lettering without splitting a known balloon or a model detection."""
+    found = {}
+    for candidate in free_rows.detect(gray):
+        x, y, _, _ = candidate.box
+        a, b, w, h = cv2.boundingRect(candidate.erase.astype(np.uint8))
+        ink_box = x+a, y+b, w, h
+        collisions = [r for r in regions if ocr.covered(ink_box, [r], .35)]
+        if len(collisions) == 1 and collisions[0].detected_text:
+            alternatives.setdefault(collisions[0].box, []).append(candidate)
+        # Two centered lines of the same size may have been read as
+        # separate fragments. Join only when the full view confirms both.
+        pair = sorted(collisions, key=lambda r: r.box[1])
+        merge = (len(pair) == 2 and all(r.box in flat_reads for r in pair)
+                 and pair[0].box[1]+pair[0].box[3] <= pair[1].box[1]
+                 and abs(pair[0].box[0]-pair[1].box[0]) < candidate.glyph_height
+                 and abs(pair[0].box[2]-pair[1].box[2]) < candidate.glyph_height)
+        if not merge and not all(_superseded_outline(r, gray, candidate.glyph_height, w*h) for r in collisions):
+            continue
+        if len(found) >= 8:
+            break
+        if text := free_rows.read(candidate, assets):
+            if merge and _ocr_key(text) != _ocr_key(" ".join(flat_reads[r.box] for r in pair)):
+                continue
+            found[candidate.box] = (text, candidate.glyph_height)
+            replaced = {r.box for r in collisions}
+            regions = [r for r in regions if r.box not in replaced]
+            regions.append(detector.rectangle(candidate.box))
+    return regions, found
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
               baberu_plausibility=None, exhaustive=False, use_gpu=True):
@@ -302,7 +370,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     for box, candidate in list(outlined.items()):
         if getattr(candidate, "paper", None) is not None:
             raw = outlined_text.read(candidate, assets)
-            if not raw and len(retries) < 5:
+            if not raw and not getattr(candidate, "short_row", False) and len(retries) < 5:
                 retries.add(box)
                 raw = baberu_retry.rescue(candidate.ocr_image, assets)
             if raw:
@@ -317,12 +385,22 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     detector_trace = [] if (comic_detector or koharu_detector) and diagnostics else None
     koharu_backend = []
     if koharu_detector:
-        extra = koharu.proposals(pixels, regions, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
+        deferred = {r.box for r in regions if extended and source in {"auto", "en"}
+                    and _secondary_outline(r, gray)}
+        deferred.update(box for box, item in outlined.items() if getattr(item, "short_row", False))
+        anchors = [r for r in regions if r.box not in deferred]
+        extra = koharu.proposals(pixels, anchors, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
                                  use_gpu=use_gpu, backend=koharu_backend)
+        regions = [r for r in regions if r.box not in deferred or not ocr.covered(r.box, extra, .55)]
         regions = ocr.sort_regions(regions + extra, right_to_left)
     elif comic_detector:
         extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
         regions = ocr.sort_regions(regions + extra, right_to_left)
+    floating = {}
+    alternatives = {}
+    if extended and koharu_detector and source in {"auto", "en"}:
+        regions, floating = _supplement_rows(gray, regions, assets, alternatives, flat_reads)
+        regions = ocr.sort_regions(regions, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
     detection_time = seconds(start)
     start = perf_counter()
@@ -330,6 +408,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     dark = set()
     halos = set()
     for panel_number, region in ordered:
+        if region.box in floating:
+            text = floating[region.box][0]
+            samples.append((panel_number, region, None, None, text, text))
+            continue
         if candidate := outlined.get(region.box):
             raw = flat_reads.get(region.box) or outlined_text.read(candidate, assets)
             samples.append((panel_number, region, None, None, raw, " ".join(raw.split())))
@@ -365,11 +447,25 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record["baberu_retry"] = "Kontrast und Entzerrung"
         if panel_number is not None:
             record["panel"] = panel_number
+        if region.box in floating:
+            if language == "en":
+                record.update(original=original, reader="baberu", detector="free_rows", glyph_mask="floating",
+                              text_confirmed=True, status="offen", reason="Freie Schrift in zwei Ausschnitten bestätigt")
+                if ocr.is_sound_effect(original) or ocr.vocalization(original):
+                    record["sound_effect"] = True
+                    if not translate_sfx:
+                        record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
+                elif floating[region.box][1] > 40 and np.mean(region.crop(gray) > 225) < .68:
+                    record.update(status="ocr_unsicher",
+                                  reason="Text gelesen, Hintergrund der Großschrift nicht sicher rekonstruierbar")
+                records.append(record)
+            continue
         if region.box in outlined or region.box in dark or region.box in halos:
             color_outline = region.box in outlined
             detector_name = "outlined" if color_outline else "koharu" if koharu_detector else "comic"
             sound_effect = ocr.is_sound_effect(original) or ocr.vocalization(original)
-            minimum = 3 if color_outline and getattr(outlined[region.box], "list_item", False) else 5
+            minimum = 3 if color_outline and (getattr(outlined[region.box], "list_item", False)
+                                              or getattr(outlined[region.box], "short_row", False)) else 5
             if language == "en" and len(_ocr_key(original)) >= minimum and ocr.SCRIPT["en"].search(original):
                 reason = ("Freistehender Text mit getrennt lokalisierter Kontur" if color_outline else
                           "Freistehende Buchstaben von benachbarter Zeichnung getrennt")
@@ -388,6 +484,22 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         if region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
         if extended and language == "en" and region.detected_text and not region.known_sound_effect:
+            if not original and (fine_print := footer_lettering.dark_footer(gray, region.box, assets)):
+                record.update(original=fine_print, reader="baberu", baberu_recheck_status="kein_konsens",
+                              reason="Kleingedrucktes in Wortgruppen gelesen. Unsichere Lesung, Original bleibt erhalten.")
+                records.append(record)
+                continue
+            if ((column := stacked_text.column(region.crop(gray)))
+                    and (upright := stacked_text.read(region.crop(gray), column, assets))):
+                record.update(original=upright, reader="baberu", text_confirmed=True, status="offen",
+                              glyph_mask="stacked", baberu_first_pass=original,
+                              reason="Senkrechte Einzelbuchstaben in zwei Ansichten bestätigt")
+                if ocr.is_sound_effect(upright) or ocr.vocalization(upright) or re.search(r"(.)\1{5}", upright):
+                    record["sound_effect"] = True
+                    if not translate_sfx:
+                        record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
+                records.append(record)
+                continue
             if footer := footer_lettering.candidate_from_box(pixels, region.box):
                 localized = footer_lettering.read(footer, assets)
                 record["baberu_recheck_status"] = "bestätigt" if localized else "kein_konsens"
@@ -415,6 +527,13 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(sound_effect=True)
         if sound_effect and not translate_sfx:
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
+        elif language == "en" and original.strip().upper() == "O" and not region.detected_text:
+            record.update(status="ocr_unsicher", reason="Einzelner Kreis ohne weiteren Text")
+        elif (extended and language == "en" and not original
+              and (confirmed := _retry_plain_rows(gray, region, original, assets))):
+            record.update(original=confirmed, reader="baberu", text_confirmed=True, status="offen",
+                          glyph_mask="rows", baberu_recheck_status="bestätigt",
+                          reason="Leere Erstlesung anhand der vollständigen Textzeilen korrigiert")
         elif compatible:
             boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
             coverage = 0.0
@@ -522,6 +641,14 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if retry:
                     record.update(original=retry, baberu_first_pass=original, baberu_retry="Kontrast und Entzerrung")
                     original, stable = retry, True
+            if (extended and language == "en" and not vertical and not malformed
+                    and record.get("baberu_recheck_status") == "kein_konsens"
+                    and (confirmed := _retry_plain_rows(gray, region, original, assets))):
+                record.update(original=confirmed, baberu_first_pass=original, text_confirmed=True, status="offen",
+                              glyph_mask="rows", baberu_recheck_status="bestätigt",
+                              reason="Vollständige Textzeilen in zwei engeren Ausschnitten bestätigt")
+                records.append(record)
+                continue
             key = _ocr_key(original)
             if (not safe and extended and language == "en" and not vertical
                     and (recovered := _recover_bubble_lettering(image, gray, region, original, assets))):
@@ -530,6 +657,16 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                               reason="Alle Buchstabenzeilen im Bild erneut gelesen und lokalisiert")
                 records.append(record)
                 continue
+            if (not safe and stable and language == "en" and not vertical and not malformed
+                    and record.get("baberu_recheck_status") != "kein_konsens"):
+                match = next((candidate for candidate in alternatives.get(region.box, ())
+                              if _ocr_key(free_rows.read(candidate, assets)) == key), None)
+                if match and key:
+                    record.update(box=list(match.box), text_confirmed=True, status="offen",
+                                  detector="free_rows", glyph_mask="floating",
+                                  reason="Fehlende Positionen durch bestätigte Buchstabenmaske ergänzt")
+                    records.append(record)
+                    continue
             if safe:
                 reading.text = original
                 tokens = original.split()
@@ -571,7 +708,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record["reason"] = "Baberu-Lesung passt nicht zur gewählten Sprache"
         else:
             record["reason"] = "Baberu hat keinen Text gelesen"
-        if diagnostics or not region.extra_outline or original or sound_effect:
+        if diagnostics or not region.extra_outline or record.get("original") or sound_effect:
             records.append(record)
 
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
@@ -682,7 +819,9 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
     outlined = ({candidate.box: candidate for candidate in outlined_text.detect(pixels, regions.values())}
                 if any(proposal.get("detector") == "outlined" and proposal["status"] == "offen"
                        for proposal in analysis["regions"]) else {})
-    dark = {}
+    dark = ({c.box: c for c in free_rows.detect(gray)}
+            if any(r.get("glyph_mask") == "floating" and r["status"] == "offen"
+                   for r in analysis["regions"]) else {})
     for proposal in analysis["regions"]:
         if proposal.get("glyph_mask") in {"dark", "halo"} and proposal["status"] == "offen":
             box = tuple(proposal["box"])
@@ -729,11 +868,17 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "footer":
+                if proposal.get("glyph_mask") == "stacked":
+                    parent = detector.rectangle(box)
+                    column = stacked_text.column(parent.crop(gray))
+                    status, style, method = (stacked_text.replace(parent.crop(pixels), column, text, fonts,
+                                                                 custom_fonts, dry_run)
+                                             if column else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "footer":
                     found = footer_lettering.candidate_from_box(pixels, box)
                     status, style, method = (footer_lettering.replace(pixels, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
-                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo"}:
+                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo", "floating"}:
                     colored = proposal.get("detector") == "outlined"
                     candidate = (outlined if colored else dark).get(box)
                     replacement = outlined_text.replace if colored else dark_lettering.replace

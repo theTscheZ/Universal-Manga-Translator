@@ -1,5 +1,12 @@
 # Changelog
 
+## 14. Dezember 2026 · Weitere OCR-Korrekturen und Manga-Kontext
+
+- Bibliothek und Warteschlange öffnen den Manga-Kontext über Schaltfläche und Rechtsklick. Bei einer Mehrfachauswahl müssen alle Kapitel zum selben Manga gehören. Ein bereits eingereihter Auftrag lädt Glossar und Notizen beim nächsten Übersetzungsschritt und die Schrift beim nächsten Satz. Gespeicherte Ergebnisse bleiben bis zur erneuten Verarbeitung erhalten.
+- Die erweiterte englische OCR liest leere und abgeschnittene Blasen anhand isolierter Zeilen nach. Koharu kann mehrere Blasen in einem vermeintlichen Panelrahmen finden. Aufrechte Einzelbuchstaben, geneigte Konturschrift und freistehende Zeilen auf Raster erhalten eigene Prüfungen.
+- Der Seitenvergleich markiert gelesenen Text ohne sichere Position orange. Unsichere Großschrift und Kleingedrucktes bleiben im Original. Bergamot prüft zusammengehörige Fragefragmente erneut.
+- Beim Seitenwechsel mit „Einpassen“ konnten die beiden Scrollleisten abwechselnd erscheinen und den Seitenvergleich blockieren. In dieser Ansicht bleiben beide ausgeblendet.
+
 ## 14. Dezember 2026 · Dialogerkennung und Platzmangel
 
 - Die Randoption gilt auch beim Neustart ab Texterkennung oder Übersetzung. Bei Platzmangel prüft der Satz engere Umbrüche und leicht versetzte Positionen. Fortsetzen behält die Auftragswerte.
