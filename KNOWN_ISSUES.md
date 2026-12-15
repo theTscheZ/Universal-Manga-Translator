@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Nach Entfernen der festen Umformulierungen können einzelne Bergamot-Dialoge wieder wörtlicher ausfallen. Die bisherigen Vergleiche mit einem Kapitel belegen keine allgemeine Erkennungsrate. Der vollständige Testlauf für diesen Zwischenstand wurde abgebrochen.
+
 - Bergamot schätzt die Anrede anhand der Stilnotiz und des Dialogs. Es kennt die Sprecher nicht zuverlässig. Widersprüchliche Vorgaben, Titel und mögliche Gruppenanreden begrenzen die Nachprüfung. Längere Sätze können weiterhin wörtlich klingen, etwa auf Seite 27 und 35 der Dezember-Stichprobe.
 - Die zusätzliche Prüfung schräger Wörter ist für vier bis zehn lateinische Buchstaben auf hellem, weitgehend leerem Grund ausgelegt. Bei zu breiter gedrehter Schrift bleibt die Übersetzung waagerecht.
 

@@ -1,5 +1,7 @@
 # Roadmap
 
+Als Nächstes die Erkennung und Ersetzung an mehreren Manga mit bisher ungenutzten Prüfseiten vergleichen. Dieselbe Logik soll für alle Serien gelten. Beispiele aus einzelnen Kapiteln dienen als Regressionstests. Erkennungsrate, Fehlalarme, ausgelassene Texte und Schäden an Zeichnungen getrennt erfassen.
+
 ## Laufende Qualitätsarbeit · 15. Dezember 2026
 
 Die lokale Probe zu Anrede, Rückfragen und schräger Schrift umfasst 24 Seiten. Der Bildvergleich zeigt 36 ausgewählte Stellen auf zwölf Seiten. Als Nächstes die Dialoge sichten und längere, noch wörtlich übersetzte Aussagen sowie kleine Schrift auf wechselndem Hintergrund prüfen.

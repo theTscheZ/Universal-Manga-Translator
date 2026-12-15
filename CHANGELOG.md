@@ -1,5 +1,7 @@
 # Changelog
 
+Zwischenstand vom 15. Dezember 2026. Gezielte englische Umformulierungen und feste Antworten auf einzelne Ausrufe aus der lokalen Übersetzung entfernt. Luna bleibt die bevorzugte Auswahl für weitere Übersetzungen.
+
 ## 15. Dezember 2026 · Dialoge und kleine Schrift
 
 - Eigene Stilnotizen zur Anrede bleiben auch bei knappem Platz für den Manga-Kontext vorn. Die Kapitelgrenze gilt weiterhin.

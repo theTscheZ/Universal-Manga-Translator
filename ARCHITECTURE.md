@@ -1,5 +1,7 @@
 # Architektur
 
+Für OCR, Maskierung und Satz gelten serienübergreifende Regeln. Titel, Kapitelnummer, feste Bildpositionen und bekannte Beispieltexte dürfen keine Ausnahmen auslösen. Manga-Glossar und Stilnotizen steuern die Übersetzung. Die lokale Dialogprüfung verzichtet auf fest eingebaute Umformulierungen einzelner Redewendungen.
+
 `ChapterContext` berücksichtigt manuelle Stilnotizen innerhalb der Kapitelgrenze vor thematisch passenden Wiki-Auszügen. Die Notizen zählen zum selben Zeichenbudget. Nur Hinweise ohne externe Quellenangabe können die lokalen Stilregeln aktivieren. Bei englischen Dialogen wertet `dialogue` Hinweise auf gesprochene Sprache und Anrede getrennt aus. Bergamot übersetzt bei Bedarf einen ganzen Satz mit einer vertrauten Anrede als Hilfestellung noch einmal. Die App prüft die abgetrennte Antwort unter anderem auf Zahlen, Verneinungen und Übereinstimmung mit der ersten Fassung. Anschließend wendet sie das Glossar an. Für kurze Rückfragen über Panelgrenzen hinweg muss die Modellübersetzung des ergänzten Satzes bis auf das passende Pronomen und die Satzzeichen übereinstimmen.
 
 `outlined_text` sucht auf hellem Grund auch schräg stehende, kurze Wörter. Die OCR muss den Originalausschnitt und eine gerade ausgerichtete Kopie gleich lesen. Nur die lokalisierte Buchstabenmaske wird aufgehellt. Die Neigung bleibt erhalten, wenn die gedrehte Übersetzung vollständig in den Rahmen passt.

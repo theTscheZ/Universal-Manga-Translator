@@ -1,5 +1,7 @@
 # Recherche und CPU-Benchmark
 
+Teilprobe vom 15. Dezember 2026. Qwen3 8B über Ollama mit 16 384 Kontexttokens auf der RTX 4060 Laptop GPU. Neun Seiten vor Abbruch gespeichert. Seite 17 benötigte 45,35 s einschließlich Modellstart, Seite 27 49,15 s und Seite 35 25,25 s. Auf Seite 27 und 10 scheiterte die Transkriptprüfung. Keine abschließende Rangfolge und kein Luna-Vergleich.
+
 ## Dialogprüfung unter Windows vom 15. Dezember 2026
 
 Für zwölf Seiten liefen Koharu auf der RTX 4060 Laptop GPU und Baberu auf der CPU erneut. Für zwölf weitere Seiten wurden die OCR-Ergebnisse vom 14. Dezember geladen. Die lokale Übersetzung mit Bergamot und der Satz liefen für alle 24 Seiten jeweils separat mit demselben aktuellen Manga-Glossar. Auf den drei Schwerpunktseiten enthielt der für ChatGPT vorbereitete Kontext die Stilnotiz jeweils an erster Stelle. Es wurde keine Cloud-Anfrage gesendet.

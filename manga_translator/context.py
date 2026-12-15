@@ -287,7 +287,7 @@ class ChapterContext:
         self.prior_terms = {(item["language"], item["source"]): item["german"] for item in prior_terms}
         self.proper_names = Counter()
         self.local_terms = {}
-        self.dialogue_preferences = dialogue.preferences(settings)
+        self.informal_dialogue = dialogue.prefers_informal(settings)
         self.recent = []
 
     def learn(self, record):
@@ -526,14 +526,12 @@ class ChapterContext:
                     and not self.terms(language, key[0])):
                 german = self._check_compound(engine, key[0], german)
             if (language == "en" and isinstance(engine, Bergamot) and not key[1]
-                    and not records[index].get("sound_effect") and any(self.dialogue_preferences)):
+                    and not records[index].get("sound_effect") and self.informal_dialogue):
                 neighbors = [j for j in range(max(0, index-4), min(len(records), index+5))
                              if j != index and not records[j].get("sound_effect")
                              and layout[j]["panel"] == layout[index]["panel"]]
                 nearby = [answer[j] if answer[j] is not None else translated[keys[j]] for j in neighbors]
-                preceding = [layout[j]["text"] for j in neighbors if j < index]
-                german = dialogue.refine(engine, key[0], german, self.dialogue_preferences,
-                                         nearby, preceding, self.terms(language, key[0]))
+                german = dialogue.refine(engine, key[0], german, nearby)
             answer[index] = self._apply_terms(engine, language, key[0], german)
         if language == "en":
             _repeated_line(layout, answer)
@@ -596,7 +594,7 @@ class ChapterContext:
                     and not self.terms("en", start + " " + end)):
                 # Use the model's word alignment to split a predicate back
                 # at the same intensifier, without guessing a German offset.
-                whole, = engine.translate("en", [dialogue.predicate(start, end, self.dialogue_preferences[1])],
+                whole, = engine.translate("en", [start.capitalize() + " " + end.lower()],
                                           emphasis=[(start.split()[-1],)])
                 split = re.fullmatch(r"([^*]+)\*\*([^*]+)\*\* +([^*]+)", whole)
                 if split and split[2].isalpha() and answer[i].casefold().endswith(split[2].casefold()):
@@ -653,9 +651,9 @@ class ChapterContext:
                     continue
                 return
             if (self.terms("en", text) or match[2].casefold() == echo[1].casefold()
-                    or (echo[1].lower() == "you" and not self.dialogue_preferences[0])):
+                    or (echo[1].lower() == "you" and not self.informal_dialogue)):
                 return
-            whole, = engine.translate("en", [dialogue.predicate(start, text, self.dialogue_preferences[1])],
+            whole, = engine.translate("en", [start.capitalize() + " " + text.lower()],
                                       emphasis=[(start.split()[-1],)])
             prefix = split[1]+"**"+split[2]+"** "
             if not whole.startswith(prefix) or not whole.endswith("?"):

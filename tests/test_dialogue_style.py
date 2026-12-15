@@ -21,13 +21,13 @@ class StyleTests(TestCase):
         self.assertEqual(sources[0], {"style": True, "source": "", "text": manual})
         self.assertEqual(sources[1]["source"], "wiki")
         self.assertLessEqual(sum(len(s["text"]) for s in sources), 450)
-        self.assertEqual(chapter.dialogue_preferences, (True, True))
-        self.assertEqual(dialogue.preferences(dict(settings, chapter=None)), (False, False))
-        self.assertEqual(dialogue.preferences(dict(settings, chapter=2)), (False, True))
+        self.assertEqual(chapter.informal_dialogue, True)
+        self.assertEqual(dialogue.prefers_informal(dict(settings, chapter=None)), False)
+        self.assertEqual(dialogue.prefers_informal(dict(settings, chapter=2)), False)
 
     def test_wiki_cannot_trigger_local_register_change(self):
         note = {"known_by": 1, "source": "wiki", "text": "Duzen. Gesprochenes Deutsch."}
-        self.assertEqual(dialogue.preferences(dict(chapter=1, context=[note])), (False, False))
+        self.assertEqual(dialogue.prefers_informal(dict(chapter=1, context=[note])), False)
 
     def test_whole_clause_retry_preserves_glossary_and_punctuation(self):
         settings = jobs.job_settings(chapter=1, context=[{"known_by": 1, "text": "Freunde duzen sich."}],
@@ -44,42 +44,31 @@ class StyleTests(TestCase):
         self.assertEqual(chapter.translate(engine, 1, analysis)[0], ["Du bist hier.", "Siehst du den Wachturm?!"])
         self.assertEqual(analysis["regions"][1]["original"], "See the tower?!")
 
-    def test_no_retry_for_titles_third_person_or_no_preferences(self):
+    def test_no_retry_for_titles_third_person_or_no_peer_cue(self):
         engine = Mock()
-        for source, german, style in [
-                ("Are you well, sir?", "Geht es Ihnen gut, Sir?", (True, True)),
-                ("They are fine.", "Sie sind in Ordnung.", (True, True)),
-                ("Do you see it?", "Sehen Sie es?", (False, False)),
-                ("Do you all know it?", "Kennen Sie es alle?", (True, False))]:
-            self.assertEqual(dialogue.refine(engine, source, german, style, ["Kommst du?"], [], {}),
-                             german)
+        for source, german, nearby in [
+                ("Are you well, sir?", "Geht es Ihnen gut, Sir?", ["Kommst du?"]),
+                ("They are fine.", "Sie sind in Ordnung.", ["Kommst du?"]),
+                ("Do you see it?", "Sehen Sie es?", []),
+                ("Do you all know it?", "Kennen Sie es alle?", ["Kommst du?"])]:
+            self.assertEqual(dialogue.refine(engine, source, german, nearby), german)
         engine.translate.assert_not_called()
 
     def test_missing_negation_number_or_introduced_salutation_is_rejected(self):
         for alternative in ["Nimm 3 Karten.", "Nimm nicht 4 Karten.", "Hey, nimm nicht 3 Karten."]:
             self.assertFalse(dialogue._consistent("Nehmen Sie nicht 3 Karten.", alternative))
 
-    def test_glossary_protects_idiom(self):
+    def test_style_does_not_rewrite_idioms_or_interjections(self):
         engine = Mock()
-        result = dialogue.refine(engine, "Doofus!", "Narr!", (True, True), [], [], {"Doofus": "Narr"})
-        self.assertEqual(result, "Narr!")
+        for source in ("Hold up!", "Finish your tea!", "Don't huh me!", "What to do now?"):
+            self.assertEqual(dialogue.refine(engine, source, "Modellantwort", ["Du?"]), "Modellantwort")
         engine.translate.assert_not_called()
 
-    def test_attachment_to_a_person_depends_on_style_and_object(self):
-        self.assertEqual(dialogue.predicate("SHE GOT VERY", "ATTACHED TO US!", True),
-                         "She's very attached to us!")
-        self.assertEqual(dialogue.predicate("SHE GOT VERY", "ATTACHED TO US!", False),
-                         "She got very attached to us!")
-        self.assertEqual(dialogue.predicate("IT GOT REALLY", "ATTACHED TO THE WALL!", True),
-                         "It got really attached to the wall!")
-
-    def test_quoted_interjection_must_be_in_the_conversation(self):
+    def test_no_change_when_multi_sentence_retry_fails(self):
         engine = Mock()
-        def result(previous):
-            return dialogue.refine(engine, "Don't huh me!", "Was?", (True, True), [], previous, {})
-        self.assertEqual(result(["Huh?!"]), "Spar dir dein „Huh“!")
-        self.assertEqual(result(["What?"]), "Was?")
-        engine.translate.assert_not_called()
+        engine.translate.return_value = ["Hallo!", "Wie geht es Ihnen?"]
+        original = "Hi! Wie geht es Ihnen?"
+        self.assertEqual(dialogue.refine(engine, "Hi! How are you?", original, ["Du?"]), original)
 
     def test_echo_can_cross_panels_only_with_matching_predicate_and_pronoun(self):
         chapter = context.ChapterContext({}, jobs.job_settings(

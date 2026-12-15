@@ -14,46 +14,19 @@ _PROTECTED = re.compile(
     r"(?i)\b(?:sir|madam|ma'am|mr|mrs|miss|ms|professor|doctor|master|majesty|lord|teacher|"
     r"please|excuse me|pardon|everyone|everybody|gentlemen|ladies|you (?:two|all|both|guys|people))\b")
 _CUES = (("Hey buddy, ", r"Hey,? (?:Kumpel|Freund), "), ("Dude, ", r"Alter, "))
-_ECHO = re.compile(r"(?i)^don['’]t (ack|ah|eh|huh|hmm+|oh|oops|ouch|ugh|wow|yeah) me[!?]+$")
-_IDIOMS = (
-    (r"^hold up(?=[,!?])", "Wait a second"),
-    (r"\bfinish (?=(?:your|the) (?:tea|coffee|milk|juice|beer|drink|water)\b)", "drink up "),
-    (r"\b(i'm|i am) going on a date\b", "I have a date"),
-    (r"\bdoofus\b", "idiot"),
-    (r"\bfor all I care(?=[!.?]*$)", "if you want"),
-    (r"^what to do now(?=[.!?]*$)", "What should I do now"),
-    (r"\b(can't|cannot) get (it|this|that) off me(?=[.!?]*$)", r"\1 shake \2 off"),
-)
 
 
 def style_note(item, passage):
     return not item.get("source") and bool(_STYLE.search(passage))
 
 
-def preferences(settings):
+def prefers_informal(settings):
     chapter = settings.get("chapter")
     if chapter is None:
-        return False, False
+        return False
     notes = "\n".join(item["text"] for item in settings.get("context", ())
                       if item["known_by"] <= chapter and style_note(item, item["text"]))
-    casual = re.search(r"(?i)\b(?:gesprochenes deutsch|umgangssprache|umgangssprachlich)\b", notes)
-    informal = _INFORMAL.search(notes) and not _CONFLICT.search(notes)
-    return bool(informal), bool(casual)
-
-
-def _spoken(text):
-    """Disambiguate idioms in the English model input, leaving OCR untouched."""
-    for pattern, substitute in _IDIOMS:
-        text = re.sub(pattern, substitute, text, flags=re.I)
-    return text[0].upper() + text[1:]
-
-
-def predicate(start, end, casual):
-    """Distinguish a personal attachment from fastening a physical object."""
-    clause = start.capitalize() + " " + end.lower()
-    if casual and re.fullmatch(r"attached to (?:me|you|us|him|her|them)[.!?…]*", end, re.I):
-        clause = re.sub(r"^(He|She) got ", r"\1's ", clause)
-    return clause
+    return bool(_INFORMAL.search(notes) and not _CONFLICT.search(notes))
 
 
 def _consistent(base, candidate):
@@ -97,45 +70,20 @@ def _informal(engine, english, base):
     return max(choices, key=lambda s: len(set(base.lower().split()) & set(s.lower().split())))
 
 
-def refine(engine, source, german, preferences, nearby, preceding, terms):
-    informal, casual = preferences
-    if (not (informal or casual) or not source or not german or len(source) > 400
+def refine(engine, source, german, nearby):
+    """Retry formal speech only when there is evidence of familiar address."""
+    if (not source or not german or len(source) > 400 or not _FORMAL.search(german)
             or _PROTECTED.search(source) or "**" in german):
         return german
-    # Do not let a student's style override a formal conversation elsewhere.
-    peer = informal and (re.search(r"(?i)\b(?:don't|shut up|dude|idiot|doofus)\b", source)
-                         or any(re.search(r"(?i)\b(?:du|dir|dich|dein\w*)\b", t) for t in nearby))
-    parts = re.split(r"(?<=[!?\.])\s+(?=[a-zA-Z])", source)
+    if not (re.search(r"(?i)\b(?:don't|shut up|dude|idiot)\b", source)
+            or any(re.search(r"(?i)\b(?:du|dir|dich|dein\w*)\b", t) for t in nearby)):
+        return german
+    parts = re.split(r"(?<=[!?.])\s+(?=[a-zA-Z])", source)
     if len(parts) > 5:
         return german
-    sentences = []
-    for part in parts:
-        text = part.capitalize() if part.isupper() else part
-        text = re.sub(r"\bi\b", "I", text)
-        spoken = _spoken(text) if casual else text
-        if terms and any(t.casefold() in text.casefold() and t.casefold() not in spoken.casefold() for t in terms):
-            return german
-        sentences.append(spoken)
-    changed = any(a.casefold() != b.casefold() for a, b in zip(parts, sentences))
-    if not changed and not (peer and (_FORMAL.search(german) or any(map(_ECHO.fullmatch, parts)))):
+    texts = [re.sub(r"\bi\b", "I", p.capitalize()) if p.isupper() else p for p in parts]
+    bases = [german] if len(parts) == 1 else engine.translate("en", texts)
+    if not all(bases):
         return german
-    if len(parts) == 1 and sentences[0].casefold() == source.casefold():
-        baselines = [german]
-    else:
-        baselines = engine.translate("en", sentences)
-    output = []
-    for text, baseline in zip(sentences, baselines, strict=True):
-        if not baseline:
-            return german
-        # "Don't 'huh' me!" quotes the other speaker, not a verb. Require
-        # a matching interjection nearby before treating it as such.
-        echo = _ECHO.fullmatch(text)
-        if echo and peer and not terms and any(
-                re.search(r"\b" + echo[1] + r"[!?]", previous, re.I) for previous in preceding):
-            output.append(f"Spar dir dein „{echo[1].capitalize()}“!")
-            continue
-        if (len(text.split()) == 1 and len(baseline.split()) == 2
-                and baseline.split()[0] == baseline.split()[1] and baseline.endswith("?")):
-            baseline = baseline.split()[0]
-        output.append(_informal(engine, text, baseline) if peer else baseline)
-    return " ".join(output)
+    result = [_informal(engine, text, base) for text, base in zip(texts, bases, strict=True)]
+    return " ".join(result) if result != bases else german
