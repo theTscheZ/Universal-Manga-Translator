@@ -1,5 +1,17 @@
 # Recherche und CPU-Benchmark
 
+## Dialogprüfung unter Windows vom 15. Dezember 2026
+
+Für zwölf Seiten liefen Koharu auf der RTX 4060 Laptop GPU und Baberu auf der CPU erneut. Für zwölf weitere Seiten wurden die OCR-Ergebnisse vom 14. Dezember geladen. Die lokale Übersetzung mit Bergamot und der Satz liefen für alle 24 Seiten jeweils separat mit demselben aktuellen Manga-Glossar. Auf den drei Schwerpunktseiten enthielt der für ChatGPT vorbereitete Kontext die Stilnotiz jeweils an erster Stelle. Es wurde keine Cloud-Anfrage gesendet.
+
+| Seite | Erkennung und OCR | Übersetzung | Satz | Sichtprüfung |
+|---|---:|---:|---:|---|
+| 17 | 19,49 s | 0,37 s | 0,73 s | „Er hängt wirklich / an mir …“ und die Rückfrage „An dir …?“ |
+| 27 | 39,76 s | 1,39 s | 1,52 s | Du-Anrede im schwarzen Panel und beide schrägen Nebenbemerkungen erkannt |
+| 35 | 25,82 s | 1,03 s | 1,15 s | Durchgehende Du-Anrede in den geprüften Blasen, stellenweise noch wörtlich |
+
+Alle 158 zuvor eingesetzten Texte blieben an denselben Positionen übersetzt. 16 Übersetzungen änderten sich. Ein zusätzliches Wort auf Seite 27 wurde eingesetzt. Der Bildvergleich enthält 36 Ausschnitte mit je drei Fassungen, davon 20 mit Änderungen an Wortlaut oder Bild. Die Zahlen beschreiben die Stichprobe. Sie erlauben keine Aussage über die Vollständigkeit des Kapitels.
+
 ## Dritte Windows-Stichprobe vom 14. Dezember 2026
 
 Lokale Prüfung mit Koharu auf der RTX 4060 Laptop GPU, Baberu, Bergamot und dem aktuellen Serienglossar. Die OCR lief auf ganzen Seiten, die Übersetzung und der Satz anschließend jeweils für alle freigegebenen Texte der Seite. Das Profil wurde nur gelesen. Eine separate HTML-Datei zeigt 64 gezielt ausgewählte Stellen auf 24 Seiten. 59 wurden eingesetzt, zwei lautgleiche Texte und zwei Soundeffekte blieben erhalten. Eine Fußzeile wurde nur zur Prüfung gelesen. Die Auswahl misst weder die kapitelweite Erkennungsrate noch die sprachliche Qualität. Die Cloud-Übersetzung wurde nicht aufgerufen.

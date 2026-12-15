@@ -1,5 +1,11 @@
 # Changelog
 
+## 15. Dezember 2026 · Dialoge und kleine Schrift
+
+- Eigene Stilnotizen zur Anrede bleiben auch bei knappem Platz für den Manga-Kontext vorn. Die Kapitelgrenze gilt weiterhin.
+- Bergamot berücksichtigt bei englischen Dialogen die gewünschte Umgangssprache, benachbarte Anreden und kurze Rückfragen aus dem nächsten Panel. Das Original bleibt im OCR-Bericht erhalten.
+- Die Texterkennung prüft auch kleine schräge Wörter auf weißem Grund. Auf weißem Papier färben benachbarte schwarze Linien seltener in die bereinigten Buchstaben ab.
+
 ## 14. Dezember 2026 · Großschrift und Glossar
 
 - Die erweiterte englische Erkennung mit Koharu findet auch kurze Titelzeilen, getrennte Ausrufezeichen und abgebrochene Wörter. Große Buchstaben bekommen einen eigenen Satz auf weißem Grund, auf Raster und zwischen Aktionslinien. Freie Zeilen behalten nach Möglichkeit die Struktur des Rasters.

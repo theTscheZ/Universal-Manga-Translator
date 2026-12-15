@@ -1,8 +1,12 @@
 # Roadmap
 
+## Laufende Qualitätsarbeit · 15. Dezember 2026
+
+Die lokale Probe zu Anrede, Rückfragen und schräger Schrift umfasst 24 Seiten. Der Bildvergleich zeigt 36 ausgewählte Stellen auf zwölf Seiten. Als Nächstes die Dialoge sichten und längere, noch wörtlich übersetzte Aussagen sowie kleine Schrift auf wechselndem Hintergrund prüfen.
+
 ## Laufende Qualitätsarbeit · 14. Dezember 2026
 
-Großschrift auf Raster und Strahlen, getrennte Titel und aktuelle Glossareinträge wurden an lokalen Originalseiten überprüft. Die dritte Stichprobe umfasst 64 Stellen auf 24 Seiten. Als Nächstes die Ergebnisse sichten, die Anrede und idiomatische Dialoge verbessern und schwierige Schrift auf wechselndem Hintergrund prüfen.
+Großschrift auf Raster und Strahlen, getrennte Titel und aktuelle Glossareinträge wurden an lokalen Originalseiten überprüft. Die dritte Stichprobe umfasst 64 Stellen auf 24 Seiten.
 
 Zweite Stichprobe mit 20 Seiten abgeschlossen. Erkennung und Satz für leere Erzählkästen, geteilte Dialoge, senkrechte Schrift und Schrift auf Raster verbessert. Der Manga-Kontext lässt sich bei bestehenden Kapiteln ändern.
 

@@ -356,7 +356,10 @@ def _dot_texture(gray, erase, paper):
 def _restore_screen(source, erase, size):
     """Interpolate the local paper tone without sampling individual screen dots."""
     gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
-    if np.mean(gray > 225) > .80 and np.mean(gray[~erase] > 225) > .95:
+    known = gray[~erase]
+    # On white paper a nearby outline must not bleed into the fill. Keep
+    # actual dots and gray shading on the texture reconstruction path.
+    if (known.size and np.mean(known > 225) > .84 and np.mean((known > 40) & (known <= 225)) < .08):
         source[erase] = 255
         return
     # Keep a repeated vertical screen sharp where the same rules are

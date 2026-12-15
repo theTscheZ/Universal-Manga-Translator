@@ -1,5 +1,8 @@
 # Bekannte Einschränkungen
 
+- Bergamot schätzt die Anrede anhand der Stilnotiz und des Dialogs. Es kennt die Sprecher nicht zuverlässig. Widersprüchliche Vorgaben, Titel und mögliche Gruppenanreden begrenzen die Nachprüfung. Längere Sätze können weiterhin wörtlich klingen, etwa auf Seite 27 und 35 der Dezember-Stichprobe.
+- Die zusätzliche Prüfung schräger Wörter ist für vier bis zehn lateinische Buchstaben auf hellem, weitgehend leerem Grund ausgelegt. Bei zu breiter gedrehter Schrift bleibt die Übersetzung waagerecht.
+
 - Große Schrift braucht einzeln trennbare Buchstaben und einen gleichmäßigen weißen Saum. Die App kann verdeckte Rasterpunkte und Linien nur annähern. Bei Überschneidungen und farbigen Hintergründen greift der Bildschutz. Sehr kleine Schrift auf dunklen Fußleisten dient der Sichtprüfung. Fehlende Wortbestätigungen erscheinen dort als „[…]“.
 - Zusammengesetzte Glossarbegriffe über mehrere Rahmen benötigen eine eindeutige Wiederholung und passende Geometrie. Grammatische Beugung, Sprecherwechsel und Anrede bleiben im lokalen Modell fehleranfällig. Die Mehrseitenprüfung wurde mit simulierten Modellantworten getestet.
 

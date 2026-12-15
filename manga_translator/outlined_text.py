@@ -23,6 +23,7 @@ class Candidate:
     paper: int | None = None
     list_item: bool = False
     short_row: bool = False
+    angle: float = 0.
 
 
 def _hue_gap(a, b):
@@ -160,11 +161,53 @@ def _isolated_text(gray, existing):
     return found
 
 
+def _small_slanted(gray, existing):
+    """Find tiny inclined asides that a larger joining kernel attaches to art."""
+    mask = (gray < 115).astype(np.uint8)
+    stats = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((3, 3), np.uint8)))[2]
+    limit = max(10, min(gray.shape)/55)
+    x, y, w, h, area = stats.T
+    valid = ((w >= 28) & (w < 7*limit) & (h >= 12) & (h <= 2.4*limit)
+             & (w > 1.8*h) & (area > .21*w*h) & (area < .76*w*h))
+    for i in np.flatnonzero(valid):
+        a, b, width, height = (int(value) for value in stats[i, :4])
+        a, b, width, height = a-2, b-2, width+4, height+4
+        box = a, b, width, height
+        if (min(a, b, gray.shape[1]-a-width, gray.shape[0]-b-height) < 0
+                or covered(box, existing, .3)):
+            continue
+        crop = gray[b:b+height, a:a+width]
+        ink = mask[b:b+height, a:a+width]
+        if not .055 < ink.mean() < .28 or cv2.boundingRect(ink) != (3, 3, width-6, height-6):
+            continue
+        _, (long, short), angle = cv2.minAreaRect(cv2.findNonZero(ink))
+        if short > long:
+            short, long = long, short
+            angle += 90
+        angle = (angle+90) % 180-90
+        if not (8 <= abs(angle) <= 28 and 6 <= short <= limit and 3.2*short <= long <= 8*short):
+            continue
+        parts = cv2.connectedComponentsWithStats(ink)[2][1:]
+        if not (4 <= len(parts) <= 10 and np.all(parts[:, 4] >= 5)
+                and np.all((parts[:, 3] >= .45*short) & (parts[:, 3] <= 1.55*short))):
+            continue
+        erase = cv2.dilate(ink, _kernel(1)) > 0
+        if np.mean(crop[~erase] < 210) > .015:
+            continue
+        yield Candidate(box, Image.fromarray(crop).convert("RGB"), erase, (255,)*3, round(short),
+                        paper=255, short_row=True, angle=angle)
+
+
 def detect(rgb, existing=()):
     """Group adjacent, similarly styled outlined glyphs outside known balloons."""
     existing = tuple(existing)
     h, w = rgb.shape[:2]
-    flat = _isolated_text(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY), existing)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    flat = _isolated_text(gray, existing)
+    for item in _small_slanted(gray, [*existing, *flat]):
+        if len(flat) >= 16:
+            break
+        flat.append(item)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     hue, saturation, light = cv2.split(hsv)
     if np.count_nonzero(saturation > 65) < .02 * h * w:
@@ -405,6 +448,11 @@ def read(candidate, assets):
     first = " ".join(baberu.read(crop, assets).split())
     if not first:
         return ""
+    if angle := getattr(candidate, "angle", 0):
+        if not re.fullmatch(r"[a-zA-Z]{4,10}", first) or len(set(first.lower())) < 3:
+            return ""
+        straight = crop.rotate(angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white")
+        return first if baberu.read(straight, assets).strip().lower() == first.lower() else ""
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
 
     key = _normalized(first)
@@ -465,7 +513,18 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
             left = int(np.flatnonzero(erase.any(axis=0))[0])
             layout = [(runs, min(dx, left), baseline) for runs, dx, baseline in layout]
         rendered = Image.fromarray(clean)
-        render._draw_lines(ImageDraw.Draw(rendered), layout, (255 - candidate.paper,) * 3)
+        color = (255 - candidate.paper,) * 3
+        if candidate.angle:
+            glyphs = Image.new("L", (w, h))
+            render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+            rotated = glyphs.rotate(-candidate.angle, Image.Resampling.BICUBIC, expand=True)
+            mark = rotated.crop(rotated.getbbox())
+            if mark.width <= w-2 and mark.height <= h-2:
+                rendered.paste(color, ((w-mark.width)//2, (h-mark.height)//2), mark)
+            else:
+                rendered.paste(color, (0, 0), glyphs)
+        else:
+            render._draw_lines(ImageDraw.Draw(rendered), layout, color)
         source[:] = np.asarray(rendered)
         return "übersetzt", "Bold", "isolierte_schrift"
 
