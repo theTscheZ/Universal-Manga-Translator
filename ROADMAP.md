@@ -1,6 +1,6 @@
 # Roadmap
 
-Als Nächstes die Erkennung und Ersetzung an mehreren Manga mit bisher ungenutzten Prüfseiten vergleichen. Dieselbe Logik soll für alle Serien gelten. Beispiele aus einzelnen Kapiteln dienen als Regressionstests. Erkennungsrate, Fehlalarme, ausgelassene Texte und Schäden an Zeichnungen getrennt erfassen.
+Die erste serienübergreifende Prüfung umfasst Schwarz-Weiß-Seiten, farbige Comicseiten und sechs selbst erstellte Testseiten. Als Nächstes die Ausschnitte sichten und die offenen Fälle mit neuen Schriften und Seiten prüfen. Schwerpunkte sind kurze senkrechte Schrift, zusammengezogene Zeilen, Verwechslungen zwischen Buchstaben und Satzzeichen und die Abgrenzung von Soundeffekten.
 
 ## Laufende Qualitätsarbeit · 15. Dezember 2026
 

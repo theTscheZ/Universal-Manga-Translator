@@ -353,9 +353,45 @@ def _dot_texture(gray, erase, paper):
     return (paper + np.clip(texture, -limit, limit)).astype(np.uint8)
 
 
+def _repeating_tile(source, gray, known):
+    """Recover a repeating screen only if both axes and every tile cell agree."""
+    if known.sum() < 150 or gray[known].std() < 12:
+        return None
+
+    def period(values, mask):
+        for step in range(2, min(len(mask)//3, 12) + 1):
+            pairs = mask[step:] & mask[:-step]
+            diff = cv2.absdiff(values[step:], values[:-step])
+            if pairs.sum() >= 100 and np.mean(diff[pairs] <= 6) >= .98:
+                return step
+        return None
+
+    height = period(gray, known)
+    if height is None:
+        return None
+    width = period(gray.T, known.T)
+    if width is None:
+        return None
+    y, x = np.where(known)
+    cells = (y % height) * width + x % width
+    counts = np.bincount(cells, minlength=height*width)
+    if counts.min() < 4:
+        return None
+    groups = np.split(source[known][np.argsort(cells)], counts.cumsum()[:-1])
+    tile = np.array([np.median(group, axis=0) for group in groups])
+    if np.mean(np.max(abs(tile[cells]-source[known]), axis=1) > 10) > .02:
+        return None
+    return tile.reshape(height, width, 3).astype(np.uint8)
+
+
 def _restore_screen(source, erase, size):
     """Interpolate the local paper tone without sampling individual screen dots."""
     gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    tile = _repeating_tile(source, gray, ~erase)
+    if tile is not None:
+        y, x = np.where(erase)
+        source[erase] = tile[y % tile.shape[0], x % tile.shape[1]]
+        return
     known = gray[~erase]
     # On white paper a nearby outline must not bleed into the fill. Keep
     # actual dots and gray shading on the texture reconstruction path.

@@ -1,5 +1,22 @@
 # Recherche und CPU-Benchmark
 
+## Serienübergreifende Stichprobe vom 15. Dezember 2026
+
+Ausgangspunkt war e9ca181. Erwartete Dialogstellen und deutsche Testtexte wurden vor der OCR festgelegt. Beide Fassungen verwendeten Koharu mit CUDA, Baberu, die erweiterte englische Erkennung und die Randoption. Der Bildsatz erhielt denselben deutschen Testtext, wenn die Buchstabenfolge passte. Die Messung betrifft Erkennung und Satz. Eine Bewertung der Übersetzungsqualität erfordert einen eigenen Modelllauf.
+
+| Probe | Stellen | Richtig gelesen vorher / nachher | Eingesetzt vorher / nachher |
+|---|---:|---:|---:|
+| Schwarz-Weiß, Kapitel 2, Seiten 5, 12, 17 und 20 | 36 | 23 / 30 | 21 / 30 |
+| Farbe, Folge 7, Seiten 1 bis 5 | 11 | 8 / 8 | 7 / 7 |
+| Vier selbst erstellte Seiten | 56 | 29 / 50 | 29 / 50 |
+| Zwei zurückgehaltene Schriftvarianten | 28 | 12 / 24 | 11 / 23 |
+
+Eine Lesung zählt, wenn ein freigegebener Rahmen den vorab bestimmten Mittelpunkt enthält und die Buchstaben übereinstimmen. Großschreibung, Leerzeichen und Interpunktion bleiben bei der Zählung außen vor. Ein Einsatz erfordert zusätzlich geänderte Pixel im Rahmen. Zur Sichtprüfung gehören deshalb auch alte Buchstabenreste, Schriftgröße, Maskengrenzen und Linien. Auf der Schwarz-Weiß-Seite 17 stieg die Zahl der eingesetzten Dialoge von fünf auf elf. Ein schräges Geräusch blieb fälschlich als Dialog freigegeben. Insgesamt lagen fünf weitere freigegebene Lesungen auf den Schwarz-Weiß-Seiten, vier auf den Farbseiten und drei auf den selbst erstellten Seiten außerhalb der passenden Zuordnungen. Darunter sind ungenaue Lesungen, zusammengefasste Blasen und Lautäußerungen. Die dialogfreie Farbseite blieb pixelgleich. Auch in den kontrollierten Augen-, Gesichts- und Randbereichen der sechs eigenen Seiten änderte sich kein Pixel.
+
+Erkennung inklusive OCR dauerte im neuen Lauf auf den vier Schwarz-Weiß-Seiten rund 12 bis 60 Sekunden pro Seite, auf den Farbseiten rund 4 bis 13 Sekunden. Auf den selbst erstellten Seiten lagen fünf Zeiten bei 15 bis 21 Sekunden. Bei paralleler GPU-Auslastung dauerte eine Messung 177 Sekunden. Die Hardware war eine RTX 4060 Laptop GPU. Für Leistungsvergleiche die Läufe einzeln wiederholen.
+
+Verwendet wurden lokal [Tokyo Ghoul:re, Kapitel 2 von Sui Ishida über die MangaDex-Schnittstelle](https://mangadex.org/chapter/906c8b32-1f48-48e7-9805-420c184ab075) und [Pepper & Carrot, The Wish von David Revoy, englische Fassung von Alex Gryson](https://www.peppercarrot.com/en/webcomic/ep07_The-Wish.html). Die farbigen Prüfausschnitte wurden beschnitten und für den Satztest bearbeitet. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 Teilprobe vom 15. Dezember 2026. Qwen3 8B über Ollama mit 16 384 Kontexttokens auf der RTX 4060 Laptop GPU. Neun Seiten vor Abbruch gespeichert. Seite 17 benötigte 45,35 s einschließlich Modellstart, Seite 27 49,15 s und Seite 35 25,25 s. Auf Seite 27 und 10 scheiterte die Transkriptprüfung. Keine abschließende Rangfolge und kein Luna-Vergleich.
 
 ## Dialogprüfung unter Windows vom 15. Dezember 2026

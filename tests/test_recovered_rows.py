@@ -11,6 +11,37 @@ from manga_translator.desktop import _selection_profile
 
 
 class RecoveryTests(TestCase):
+    def test_isolated_row_beside_contour_requires_original_word_and_preserves_line(self):
+        region = ocr.Region((40, 35, 155, 150), np.full((150, 155), 255, np.uint8))
+        gray = np.full((960, 720), 255, np.uint8)
+        gray[62:146, 150:153] = 0
+        for x in range(75, 120, 9):
+            gray[95:106, x:x+5] = 0
+        with patch.object(baberu, "read", return_value="NORTH"):
+            self.assertFalse(page._paired_rows(gray, region, Path("."), True, "SOUTH"))
+            (box, text), = page._paired_rows(gray, region, Path("."), True, "NORTH")
+        self.assertEqual(text, "NORTH")
+        self.assertLess(box[0] + box[2], 150)
+
+    def test_paired_columns_require_a_gutter_stagger_and_two_complete_readings(self):
+        region = ocr.Region((40, 35, 155, 120), np.full((120, 155), 255, np.uint8))
+        gray = np.full((500, 450), 255, np.uint8)
+        for offset, top in [(55, 96), (135, 62)]:
+            for y in range(top, top + 44, 15):
+                for x in range(offset, offset + 45, 9):
+                    gray[y:y+10, x:x+6] = 0
+        texts = ["WE FOUND IT", "COME QUICK"]
+        for rtl in (True, False):
+            with patch.object(baberu, "read", side_effect=[t for t in texts for _ in range(2)]):
+                pair = page._paired_rows(gray, region, Path("."), rtl)
+                self.assertEqual([text for _, text in pair], texts[::-1] if rtl else texts)
+        with patch.object(baberu, "read", side_effect=[texts[0], texts[0], texts[1], "GO QUICK"]):
+            self.assertFalse(page._paired_rows(gray, region, Path("."), True))
+        gray[:, 130:] = np.roll(gray[:, 130:], 34, axis=0)
+        with patch.object(baberu, "read") as read:
+            self.assertFalse(page._paired_rows(gray, region, Path("."), True))
+            read.assert_not_called()
+
     def test_caption_needs_two_matching_reads_and_must_preserve_prefix(self):
         gray = np.full((300, 240), 255, np.uint8)
         region = ocr.Region((40, 35, 100, 160), np.full((160, 100), 255, np.uint8))

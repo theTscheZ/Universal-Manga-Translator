@@ -13,6 +13,39 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class OutlineTests(TestCase):
+    def test_short_white_word_keeps_polarity_and_checks_glyph_count(self):
+        image = Image.new("RGB", (410, 540), "black")
+        for x in range(96, 156, 15):
+            draw = ImageDraw.Draw(image)
+            draw.line([(x, 82), (x, 96), (x+9, 96)], fill="white", width=3)
+        candidates = outlined_text.detect(np.array(image))
+        row, = [c for c in candidates if c.light_glyphs]
+        self.assertEqual(row.paper, 0)
+        for readings, expected in [(["WEST", "West"], "WEST"), (["WEST", "REST"], ""),
+                                   (["WESTERN"], ""), (["WST"], "")]:
+            with patch.object(outlined_text.baberu, "read", side_effect=readings):
+                self.assertEqual(outlined_text.read(row, ASSETS), expected)
+
+    def test_white_dialogue_is_reconstructed_inside_the_dark_balloon(self):
+        if not (ASSETS / "fonts" / "ComicNeue-Bold.ttf").is_file():
+            self.skipTest("Project fonts are not installed.")
+        image = Image.new("RGB", (380, 420), "white")
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((111, 73, 245, 255), fill="black")
+        for y in (135, 159):
+            for x in (154, 168, 182, 196):
+                draw.line([(x, y), (x, y+12), (x+8, y+12)], fill="white", width=3)
+        with patch.object(outlined_text.baberu, "read", return_value="COME HERE"):
+            analysis = page.recognize(image, "en", True, "", ASSETS, False, extended=True)
+        row, = [r for r in analysis["regions"] if r["status"] == "offen"]
+        self.assertEqual(row["original"], "COME HERE")
+        result, records, _ = page.typeset(image, analysis, ["Komm her"], True, ASSETS / "fonts")
+        self.assertIn("übersetzt", [r["status"] for r in records])
+        diff = np.any(np.asarray(result) != np.asarray(image), axis=2)
+        self.assertTrue(diff.any())
+        diff[120:186, 139:221] = False
+        self.assertFalse(diff.any())
+
     def fixture(self):
         if not (ASSETS / "fonts" / "ComicNeue-Bold.ttf").is_file():
             self.skipTest("Project fonts are not installed.")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 15. Dezember 2026 · Helle Schrift und benachbarte Blasen
+
+- Kurze weiße Wörter auf dunklem Grund und mehrzeilige Dialoge in schwarzen Blasen werden zusätzlich geprüft.
+- Aneinanderliegende, versetzte Textblöcke können eigene Rahmen in Leserichtung erhalten. Eine erneute Lesung der vollständigen Zeilen hilft bei angeschnittenen Masken und mitgelesenen Blasenrändern.
+- Gleichmäßige Punktraster können beim Entfernen von Schrift ihre Farbe und Ausrichtung behalten.
+
 Zwischenstand vom 15. Dezember 2026. Gezielte englische Umformulierungen und feste Antworten auf einzelne Ausrufe aus der lokalen Übersetzung entfernt. Luna bleibt die bevorzugte Auswahl für weitere Übersetzungen.
 
 ## 15. Dezember 2026 · Dialoge und kleine Schrift

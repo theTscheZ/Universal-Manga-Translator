@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 from . import baberu, render
-from .ocr import covered
+from .ocr import covered, dark_balloons
 
 
 @dataclass
@@ -24,6 +24,7 @@ class Candidate:
     list_item: bool = False
     short_row: bool = False
     angle: float = 0.
+    light_glyphs: tuple[int, int] | None = None
 
 
 def _hue_gap(a, b):
@@ -94,11 +95,73 @@ def _white_list(gray, unit):
             yield row
 
 
+def _light_row(box, crop, ink, unit):
+    """Distinguish a single line of solid white letters from outlines and decoration."""
+    mask = ink.astype(np.uint8)
+    stats = cv2.connectedComponentsWithStats(mask)[2][1:]
+    if not 3 <= len(stats) <= 10:
+        return None
+    _, _, widths, heights, areas = stats.T
+    size = int(np.median(heights))
+    if (size < max(7, unit * .55) or size > 4 * unit or np.any(areas < heights)
+            or np.any(widths > 1.8 * size) or np.any(abs(heights - size) > .35 * size)):
+        return None
+    _, (long, short), angle = cv2.minAreaRect(cv2.findNonZero(mask))
+    if short > long:
+        long, short = short, long
+        angle += 90
+    angle = (angle + 90) % 180 - 90
+    if abs(angle) > 28 or not .7 * size <= short <= 1.25 * size or long < 2 * short:
+        return None
+    erase = cv2.dilate(mask, _kernel(1)) > 0
+    if erase.mean() > .70 or np.mean(crop[~erase] > 28) > .005:
+        return None
+    image = ImageOps.invert(Image.fromarray(crop)).convert("RGB")
+    # One wide component can contain a joined pair.
+    count = len(stats)
+    maximum = count + int(max(widths) >= 1.35 * size)
+    return Candidate(box, image, erase, (0,)*3, size, paper=0, short_row=True,
+                     angle=angle if abs(angle) >= 5 else 0, light_glyphs=(count, maximum))
+
+
+def _light_dialogue(gray, region):
+    """Keep the text rectangle strictly inside a dark balloon, even beside its tail."""
+    crop = region.crop(gray)
+    inside = region.mask > 0
+    if np.mean(crop[inside] < 35) < .75:
+        return None
+    ink = ((crop > 124) & inside).astype(np.uint8)
+    stats = cv2.connectedComponentsWithStats(ink)[2][1:]
+    letters = stats[(stats[:, 3] >= 6) & (stats[:, 4] >= 6)]
+    if len(letters) < 4:
+        return None
+    size = int(np.median(letters[:, 3]))
+    if np.any(letters[:, 3] > 2 * size) or np.any(letters[:, 2] > 4 * size):
+        return None
+    x, y, w, h = cv2.boundingRect(ink)
+    if w < 2 * size or h < 1.5 * size or not .07 < ink.sum() / (w*h) < .5:
+        return None
+    for pad in range(max(4, size // 2), 2, -1):
+        if min(x, y, crop.shape[1]-x-w, crop.shape[0]-y-h) < pad:
+            continue
+        part = np.s_[y-pad:y+h+pad, x-pad:x+w+pad]
+        if not inside[part].all():
+            continue
+        erase = cv2.dilate(ink[part], _kernel(1)) > 0
+        if np.mean(crop[part][~erase] > 35) > .01:
+            return None
+        box = region.box[0]+x-pad, region.box[1]+y-pad, w+2*pad, h+2*pad
+        image = Image.fromarray(255 - crop[part]).convert("RGB")
+        return Candidate(box, image, erase, (0,)*3, size, paper=0)
+    return None
+
+
 def _isolated_text(gray, existing):
     """Find compact lettering with an uninterrupted, flat margin on all sides."""
     height, width = gray.shape
     unit = max(7, round(min(gray.shape) / 75))
     found = []
+    light_rows = []
     for paper, foreground in ((0, gray > 124), (255, gray < 145)):
         for x, y, w, h, pad in _letter_blocks(foreground, unit):
             if w < 4 * unit or h < unit * 1.6 or w > width * .52 or h > height * .32:
@@ -123,6 +186,10 @@ def _isolated_text(gray, existing):
             # for Baberu, retaining the complete original strokes for removal.
             letters = ink.astype(np.uint8)
             if paper == 0:
+                # The holes in solid letters can look like outlined text.
+                # Keep the original grayscale row as a fallback after menus.
+                if row := _light_row(box, crop, ink, unit):
+                    light_rows.append(row)
                 contours = cv2.findContours(letters, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
                 inside = np.zeros_like(letters)
                 cv2.drawContours(inside, contours, -1, 1, cv2.FILLED)
@@ -158,6 +225,9 @@ def _isolated_text(gray, existing):
                 overlap.list_item = True
         elif len(found) < 16:
             found.append(item)
+    for row in light_rows:
+        if len(found) < 16 and not covered(row.box, found, .4):
+            found.append(row)
     return found
 
 
@@ -204,6 +274,12 @@ def detect(rgb, existing=()):
     h, w = rgb.shape[:2]
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     flat = _isolated_text(gray, existing)
+    for region in dark_balloons(gray):
+        if len(flat) >= 16:
+            break
+        item = _light_dialogue(gray, region)
+        if item and not covered(item.box, existing, .4) and not covered(item.box, flat, .4):
+            flat.append(item)
     for item in _small_slanted(gray, [*existing, *flat]):
         if len(flat) >= 16:
             break
@@ -448,6 +524,15 @@ def read(candidate, assets):
     first = " ".join(baberu.read(crop, assets).split())
     if not first:
         return ""
+    if bounds := getattr(candidate, "light_glyphs", None):
+        key = _normalized(first)
+        if (not re.fullmatch(r"[a-zA-Z]+(?: [a-zA-Z]+)*", first) or len(set(key)) < 3
+                or not re.search("[aeiouy]", key) or not bounds[0] <= len(key) <= bounds[1]):
+            return ""
+        check = (crop.rotate(candidate.angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white")
+                 if candidate.angle else ImageOps.expand(crop, border=5, fill="white"))
+        second = " ".join(baberu.read(check, assets).split())
+        return first if first.casefold() == second.casefold() else ""
     if angle := getattr(candidate, "angle", 0):
         if not re.fullmatch(r"[a-zA-Z]{4,10}", first) or len(set(first.lower())) < 3:
             return ""

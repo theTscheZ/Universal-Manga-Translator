@@ -64,6 +64,16 @@ class DisplayTests(TestCase):
         np.testing.assert_array_equal(source[~erase], before[~erase])
         self.assertGreater(source[erase].std(), 25)
 
+    def test_sparse_colored_screen_keeps_phase_and_color(self):
+        source = np.full((57, 91, 3), 255, dtype=np.uint8)
+        source[1::4, 3::7] = (55, 80, 95)
+        before = source.copy()
+        erase = np.zeros(source.shape[:2], dtype=bool)
+        erase[11:39, 20:72] = True
+        source[erase] = 0
+        dark_lettering._restore_screen(source, erase, 16)
+        np.testing.assert_array_equal(source, before)
+
     def test_fine_print_requires_votes_and_preserves_unknown_positions(self):
         words = [np.array([[10*i+2, 10*i+8]]) for i in range(8)]
         row = np.zeros((22, 80), np.uint8)

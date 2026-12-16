@@ -123,6 +123,12 @@ def _split_touching(region):
     return result
 
 
+def dark_balloons(gray):
+    """Find enclosed dark interiors with the same geometry as light balloons."""
+    for region in _outlined_regions(255 - gray, 168, False):
+        yield from _split_touching(region)
+
+
 def detect(gray: np.ndarray, right_to_left: bool, extended=False, split=True) -> list[Region]:
     regions = list(_outlined_regions(gray, 168, True))
     if extended:

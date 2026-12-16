@@ -219,6 +219,68 @@ def _retry_plain_rows(gray, region, original, assets):
         return text
 
 
+def _column_rows(gray, region, ink, run):
+    rows = np.flatnonzero(ink[:, run].any(axis=1))
+    x, y, w, h = region.box
+    width, height = int(np.ptp(run)) + 1, int(np.ptp(rows)) + 1
+    if width < .20 * w:
+        return None
+    pad = max(4, height) if height < .15 * h else 4
+    left, top = int(run[0]) - pad, int(rows[0]) - pad
+    if min(left, top, w-run[-1]-1-pad, h-rows[-1]-1-pad) < 0:
+        return None
+    part = _slice_region(region, (x+left, y+top, width+2*pad, height+2*pad))
+    found = bubble_lettering.row_candidate(gray, part)
+    if found is None or np.any((part.crop(gray) < 155) & (part.mask > 0) & ~found.letters):
+        return None
+    return part, found
+
+
+def _paired_rows(gray, region, assets, right_to_left, original=""):
+    """Separate staggered paragraphs or a complete reading beside a long contour."""
+    if region.detected_text or ocr.panel_sized(region.box, gray.shape):
+        return []
+    ink = (region.crop(gray) < 155) & (region.mask > 0)
+    columns = np.flatnonzero(ink.any(axis=0))
+    runs = np.split(columns, np.flatnonzero(np.diff(columns) >= max(9, ink.shape[1] * .05)) + 1)
+    if len(runs) != 2:
+        return []
+    parts = [_column_rows(gray, region, ink, run) for run in runs]
+    result = [item for item in parts if item is not None]
+    if not result:
+        return []
+    if len(result) == 1:
+        # A leaked balloon edge can include a neighboring rule or screen.
+        # Never discard a second paragraph just because its OCR failed.
+        other = runs[parts.index(None)]
+        side = ink[:, other[0]:other[-1]+1].astype(np.uint8)
+        stats = cv2.connectedComponentsWithStats(side)[2][1:]
+        if not original or max(stats[:, 3]) < 4 * result[0][1].height:
+            return []
+    else:
+        # A regular space in a single paragraph can line up across rows.
+        spans = []
+        for part, found in result:
+            lines = np.flatnonzero(found.letters.any(axis=1)) + part.box[1]
+            if np.ptp(lines)+1 < 2.5 * found.height:
+                return []
+            spans.append((lines[0], lines[-1], found.height))
+        if abs(spans[0][0]-spans[1][0]) + abs(spans[0][1]-spans[1][1]) < max(s[2] for s in spans):
+            return []
+    confirmed = []
+    for part, found in result:
+        text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray))
+        if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
+                or baberu_retry.broken_latin_quote(text)):
+            return []
+        if len(result) == 1:
+            key = _ocr_key(text)
+            if not _text_agrees(_ocr_key(original), key, .82 if len(key) >= 25 else 1):
+                return []
+        confirmed.append((part.box, text))
+    return confirmed[::-1] if right_to_left else confirmed
+
+
 def _recover_bubble_lettering(image, gray, region, original, assets):
     """Look for full visual lettering when a known bubble lacks position boxes."""
     if original and not ocr.panel_sized(region.box, gray.shape):
@@ -387,7 +449,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     if koharu_detector:
         deferred = {r.box for r in regions if extended and source in {"auto", "en"}
                     and _secondary_outline(r, gray)}
-        deferred.update(box for box, item in outlined.items() if getattr(item, "short_row", False))
+        # A confirmed light-on-dark row needs its inverted crop. A normal
+        # model box over the same word would lose that polarity information.
+        deferred.update(box for box, item in outlined.items()
+                        if getattr(item, "short_row", False) and not getattr(item, "light_glyphs", None))
         anchors = [r for r in regions if r.box not in deferred]
         extra = koharu.proposals(pixels, anchors, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
                                  use_gpu=use_gpu, backend=koharu_backend)
@@ -406,6 +471,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     start = perf_counter()
     samples = []
     dark = set()
+    complete_rows = set()
     halos = set()
     for panel_number, region in ordered:
         if region.box in floating:
@@ -447,7 +513,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 original_key, masked_key = _ocr_key(raw), _ocr_key(masked)
                 if (original_key and .89 <= len(masked_key) / len(original_key) <= 1.12
                         and _text_agrees(original_key, masked_key, .91)):
-                    dark.add(region.box)
+                    rows = bubble_lettering.row_candidate(gray, region)
+                    if (rows is not None and np.any(rows.letters & ~candidate.erase)
+                            and bubble_lettering.confirm(rows, raw, assets, grayscale=region.crop(gray))):
+                        complete_rows.add(region.box)
+                    else:
+                        dark.add(region.box)
                     if (re.match(r"(?i)^I\s+(this|that|these|those)\s+(is|are|was|were)\b", raw)
                             and original_key == "i" + masked_key):
                         raw = masked
@@ -478,7 +549,7 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                                   reason="Text gelesen, Hintergrund der Großschrift nicht sicher rekonstruierbar")
                 records.append(record)
             continue
-        if region.box in outlined or region.box in dark or region.box in halos:
+        if region.box in outlined or region.box in dark or region.box in halos or region.box in complete_rows:
             color_outline = region.box in outlined
             detector_name = "outlined" if color_outline else "koharu" if koharu_detector else "comic"
             sound_effect = ocr.is_sound_effect(original) or ocr.vocalization(original)
@@ -491,6 +562,8 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                               reason=reason, glyph_mask="outline" if color_outline else "dark")
                 if region.box in halos:
                     record.update(glyph_mask="halo", reason="Buchstaben innerhalb der weißen Kontur bestätigt")
+                if region.box in complete_rows:
+                    record.update(glyph_mask="rows", reason="Vollständige Zeilen einschließlich Randbuchstaben bestätigt")
                 if sound_effect:
                     record["sound_effect"] = True
                 record["status"] = "soundeffekt" if sound_effect and not translate_sfx else "offen"
@@ -680,6 +753,16 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 records.append(record)
                 continue
             key = _ocr_key(original)
+            if (extended and language == "en" and not vertical
+                    and (not safe or record.get("baberu_recheck_status") == "kein_konsens")
+                    and (pair := _paired_rows(gray, region, assets, right_to_left, original))):
+                for box, text in pair:
+                    records.append(dict(record, box=list(box), region_slice=list(region.box),
+                                        original=text, text_confirmed=True, status="offen",
+                                        glyph_mask="rows", baberu_recheck_status="bestätigt",
+                                        reason="Getrennte Textblöcke einzeln bestätigt" if len(pair) == 2
+                                        else "Text neben einer Kontur in zwei Ausschnitten bestätigt"))
+                continue
             if (not safe and extended and language == "en" and not vertical
                     and (recovered := _recover_bubble_lettering(image, gray, region, original, assets))):
                 confirmed, mask = recovered
@@ -701,6 +784,18 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 reading.text = original
                 tokens = original.split()
                 reading.word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
+                # Word coordinates sometimes include the balloon border.
+                # Trust isolated rows only after rereading the entire sentence.
+                if (extended and language == "en" and stable and region.detected_text and not vertical
+                        and not malformed and (rows := bubble_lettering.row_candidate(gray, region))):
+                    local = region.crop(gray)
+                    stray = (local < 155) & ~rows.letters & (render._word_areas(region, reading) > 0)
+                    if (stray.sum() > .1 * rows.letters.sum()
+                            and bubble_lettering.confirm(rows, original, assets, grayscale=local)):
+                        record.update(status="offen", text_confirmed=True, glyph_mask="rows",
+                                      reason="Vollständige Zeilen getrennt vom Blasenrand bestätigt")
+                        records.append(record)
+                        continue
                 record.update(status="offen", reading=asdict(reading), vertical=vertical)
                 if not diagnostics:
                     threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
@@ -918,6 +1013,9 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                                              if candidate else ("keine_tintenmaske", None, None))
                 elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows"}:
                     parent = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
+                    if proposal.get("region_slice"):
+                        container = regions.get(tuple(proposal["region_slice"]))
+                        parent = _slice_region(container, box) if container else None
                     found = None
                     if parent:
                         found = (bubble_lettering.row_candidate(gray, parent) if proposal["glyph_mask"] == "rows"
