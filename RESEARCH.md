@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## Spalten und schräge Schrift am 17. Dezember 2026
+
+Wiederholung der sechs eigenen Seiten mit Koharu CUDA, Baberu und festen deutschen Testtexten. Die OCR dauerte 15,52 bis 20,70 Sekunden pro Seite. 77 von 84 Stellen wurden passend gelesen und eingesetzt. Eine identische Vorgabe blieb unverändert. Vier Stellen fehlten, zwei Lesungen waren falsch. Das Verfahren prüft die Buchstabenfolge ohne Satzzeichen. Wiederverwendete Beispiele sind kein unabhängiger Test.
+
+Im Sichtvergleich out/OCR-Spalten-20261217.png stehen jeweils Original und Ergebnis nebeneinander. Drei Spalten hatte Koharu bereits lokalisiert. Drei weitere fand die Zusatzsuche. Alle sechs wurden vollständig gelesen. Fünf erhielten senkrechten Neusatz, eine blieb pixelgleich. Die längeren deutschen Wörter auf zwei Rasterstreifen nutzen freie Musterfläche außerhalb der Messgrenzen. Sichtvergleich in out/OCR-Raster-20261217.png.
+
+Tokyo Ghoul:re, Kapitel 2, Seite 17 benötigte 39,45 Sekunden für die OCR und 1,50 Sekunden für den Satz. Alle elf markierten Dialoge wurden eingesetzt. Der schräge Effekt wurde als unsicher gemeldet. Die Übersetzung von Soundeffekten war deaktiviert.
+
 ## Serienübergreifende Stichprobe vom 15. Dezember 2026
 
 Ausgangspunkt war e9ca181. Erwartete Dialogstellen und deutsche Testtexte wurden vor der OCR festgelegt. Beide Fassungen verwendeten Koharu mit CUDA, Baberu, die erweiterte englische Erkennung und die Randoption. Der Bildsatz erhielt denselben deutschen Testtext, wenn die Buchstabenfolge passte. Die Messung betrifft Erkennung und Satz. Eine Bewertung der Übersetzungsqualität erfordert einen eigenen Modelllauf.

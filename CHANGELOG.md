@@ -1,5 +1,10 @@
 # Changelog
 
+## 17. Dezember 2026 · Kurze senkrechte Wörter
+
+- Gleichmäßig gestapelte Einzelbuchstaben lassen sich ab vier Zeichen senkrecht setzen. Die zusätzliche Suche erfasst auch Spalten ohne Detektorrahmen.
+- Bei deaktivierter Effektübersetzung bleiben kurze Einzelwörter mit steil versetzten Positionsfragmenten als möglicher Soundeffekt zur Prüfung im Original.
+
 ## 15. Dezember 2026 · Helle Schrift und benachbarte Blasen
 
 - Kurze weiße Wörter auf dunklem Grund und mehrzeilige Dialoge in schwarzen Blasen werden zusätzlich geprüft.

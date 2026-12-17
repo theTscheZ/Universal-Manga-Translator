@@ -11,6 +11,41 @@ from manga_translator.desktop import _selection_profile
 
 
 class RecoveryTests(TestCase):
+    def test_diagonal_fragments_exclude_sentences_and_aligned_letters(self):
+        boxes = [(4, 2, 10, 8), (8, 14, 10, 8), (11, 24, 10, 8)]
+        self.assertTrue(page._diagonal_fragments("CRASH", boxes[::-1]))
+        self.assertFalse(page._diagonal_fragments("I AM", boxes))
+        self.assertFalse(page._diagonal_fragments("LISTENING", boxes))
+        self.assertFalse(page._diagonal_fragments("HERE", [(4, y, 10, 8) for y in (2, 14, 24)]))
+
+    def test_short_column_requires_regular_spacing_and_two_clean_reads(self):
+        crop = np.full((138, 32), 255, np.uint8)
+        for top in (5, 40, 75, 110):
+            crop[top:top+23, 8:24] = 0
+            crop[top+4:top+19, 12:20] = 255
+        found = stacked_text.column(crop)
+        self.assertIsNotNone(found)
+        for reads, expected in [(("WAIT", "Wait"), "WAIT"), (("WAIT", "WAIF"), None),
+                                (("WA!T", "WA!T"), None)]:
+            with patch.object(baberu, "read", side_effect=reads):
+                self.assertEqual(stacked_text.read(crop, found, Path(".")), expected)
+        crop[40:63] = 255
+        crop[47:70, 8:24] = 0
+        crop[51:66, 12:20] = 255
+        self.assertIsNone(stacked_text.column(crop))
+
+    def test_find_missed_column_inside_panel_without_duplicating_known_regions(self):
+        gray = np.full((900, 200), 255, np.uint8)
+        gray[:, [0, -1]] = gray[[0, -1], :] = 0
+        for top in (50, 85, 120, 155):
+            gray[top:top+23, 80:98] = 0
+            gray[top+4:top+19, 84:94] = 255
+        with patch.object(baberu, "read", side_effect=["HOME", "Home"]) as reader:
+            result = list(stacked_text.isolated_columns(gray, [], Path(".")))
+            self.assertEqual(result, [((75, 46, 28, 136), "HOME")])
+            self.assertFalse(list(stacked_text.isolated_columns(gray, [(82, 50, 13, 30)], Path("."))))
+            self.assertEqual(reader.call_count, 2)
+
     def test_isolated_row_beside_contour_requires_original_word_and_preserves_line(self):
         region = ocr.Region((40, 35, 155, 150), np.full((150, 155), 255, np.uint8))
         gray = np.full((960, 720), 255, np.uint8)

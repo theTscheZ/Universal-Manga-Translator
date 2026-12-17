@@ -304,6 +304,18 @@ def _recover_bubble_lettering(image, gray, region, original, assets):
     return None
 
 
+def _diagonal_fragments(text, boxes):
+    """A single short token split along a steep diagonal may be an effect."""
+    if not (len(boxes) >= 3 and len(text) <= 2*len(boxes) and re.fullmatch("[a-zA-Z]+", text)):
+        return False
+    centers = sorted((y+h/2, x+w/2) for x, y, w, h in boxes)
+    ys, xs = np.asarray(centers).T
+    drift = np.diff(xs)
+    return bool((np.all(drift > 0) or np.all(drift < 0))
+                and np.ptp(xs) >= .5*np.median([w for _, _, w, _ in boxes])
+                and np.ptp(ys) >= 2*np.ptp(xs))
+
+
 def _restore_tall_read(crop, reading, initial, region, assets):
     """Reread tall multi-line dialogue when the full crop dropped whole lines."""
     _, _, width, height = region.box
@@ -462,9 +474,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         extra = detector.proposals(gray, regions, assets, diagnostics=detector_trace)
         regions = ocr.sort_regions(regions + extra, right_to_left)
     floating = {}
+    stacked = {}
     alternatives = {}
     if extended and koharu_detector and source in {"auto", "en"}:
         regions, floating = _supplement_rows(gray, regions, assets, alternatives, flat_reads)
+        stacked = dict(stacked_text.isolated_columns(gray, [r.box for r in regions], assets))
+        regions.extend(detector.rectangle(box) for box in stacked)
         regions = ocr.sort_regions(regions, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
     detection_time = seconds(start)
@@ -474,6 +489,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     complete_rows = set()
     halos = set()
     for panel_number, region in ordered:
+        if region.box in stacked:
+            text = stacked[region.box]
+            samples.append((panel_number, region, None, None, text, text))
+            continue
         if region.box in floating:
             text = floating[region.box][0]
             samples.append((panel_number, region, None, None, text, text))
@@ -572,7 +591,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 record.update(detector=detector_name, reason="Freistehender Vorschlag ohne sichere Lesung")
                 records.append(record)
             continue
-        if region.detected_text:
+        if region.box in stacked:
+            record["detector"] = "stacked"
+            if language != "en":
+                continue
+        elif region.detected_text:
             record["detector"] = "koharu" if koharu_detector else "comic"
         if extended and language == "en" and region.detected_text and not region.known_sound_effect:
             if not original and (fine_print := footer_lettering.dark_footer(gray, region.box, assets)):
@@ -580,8 +603,10 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                               reason="Kleingedrucktes in Wortgruppen gelesen. Unsichere Lesung, Original bleibt erhalten.")
                 records.append(record)
                 continue
-            if ((column := stacked_text.column(region.crop(gray)))
-                    and (upright := stacked_text.read(region.crop(gray), column, assets))):
+            upright = stacked.get(region.box)
+            if not upright and (column := stacked_text.column(region.crop(gray))):
+                upright = stacked_text.read(region.crop(gray), column, assets)
+            if upright:
                 record.update(original=upright, reader="baberu", text_confirmed=True, status="offen",
                               glyph_mask="stacked", baberu_first_pass=original,
                               reason="Senkrechte Einzelbuchstaben in zwei Ansichten bestätigt")
@@ -781,6 +806,11 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     records.append(record)
                     continue
             if safe:
+                if (extended and language == "en" and not vertical and not translate_sfx
+                        and region.box[3] > region.box[2] and _diagonal_fragments(original, boxes)):
+                    record.update(status="ocr_unsicher", reason="Schräge Schriftfragmente, möglicher Soundeffekt")
+                    records.append(record)
+                    continue
                 reading.text = original
                 tokens = original.split()
                 reading.word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None

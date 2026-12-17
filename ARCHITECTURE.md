@@ -1,5 +1,7 @@
 # Architektur
 
+Bei erweiterter englischer OCR sucht die App mit Koharu zusätzlich nach isolierten Spalten auf hellem Grund. Eine vertikale Dilatation liefert nur die Kandidaten. Die Prüfung von Buchstaben, Abständen und Fremdtinte sowie der spätere Satz verwenden das unveränderte Graubild. Zwei Baberu-Lesungen der waagerecht angeordneten Zeichen müssen übereinstimmen. Bereits belegte Bereiche sind für die Zusatzsuche gesperrt.
+
 Für OCR, Maskierung und Satz gelten serienübergreifende Regeln. Titel, Kapitelnummer, feste Bildpositionen und bekannte Beispieltexte dürfen keine Ausnahmen auslösen. Manga-Glossar und Stilnotizen steuern die Übersetzung. Die lokale Dialogprüfung verzichtet auf fest eingebaute Umformulierungen einzelner Redewendungen.
 
 Die erweiterte englische Erkennung sucht auch auf dem invertierten Graubild nach geschlossenen dunklen Blasen. Für kurze helle Wörter verlangt sie eine passende Zahl an Zeichenkomponenten, einen freien Rand und zwei übereinstimmende Lesungen. Beim Satz rekonstruiert sie die Maske aus den Originalpixeln. Bei versetzten Textblöcken prüft sie die Lücke, die Zeilen und beide Lesungen. Die Teilrahmen speichern den Bezug zur ursprünglichen Blase. Wenn eine lange Kontur in den Ausschnitt ragt, muss der isolierte Text zusätzlich zur ursprünglichen Lesung passen.

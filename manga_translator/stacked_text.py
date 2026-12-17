@@ -9,14 +9,38 @@ from PIL import Image, ImageDraw
 from . import baberu, render
 
 
+def isolated_columns(gray, occupied, assets):
+    """Find missed upright lettering without extending any detector box."""
+    height, width = gray.shape
+    radius = max(6, min(32, height // 90))
+    joined = cv2.dilate((gray < 155).astype(np.uint8), np.ones((2*radius+1, 1), np.uint8))
+    stats = cv2.connectedComponentsWithStats(joined)[2][1:]
+    for row in stats[(stats[:, 2] >= 10) & (stats[:, 3] >= 3*stats[:, 2]+2*radius)]:
+        x, y, w, h, _ = map(int, row)
+        h -= 2*radius
+        if not (10 <= w <= 120 and 3*w <= h <= 1190):
+            continue
+        pad = max(5, w//5, (25-w)//2)
+        x, y, w, h = x-pad, y+radius-4, w+2*pad, h+8
+        if x < 0 or y < 0 or x+w > width or y+h > height:
+            continue
+        if any(x < a+c and a < x+w and y < b+d and b < y+h for a, b, c, d in occupied):
+            continue
+        crop = gray[y:y+h, x:x+w]
+        found = column(crop)
+        if found and not found[3].any() and (text := read(crop, found, assets)):
+            if re.fullmatch(r"[a-zA-Z]{4,}", text) and len(set(text.lower())) >= 3:
+                yield (x, y, w, h), text
+
+
 def column(crop):
     h, w = crop.shape
-    if not (24 <= w <= 140 and 5*w < h <= 1200 and np.mean(crop > 225) > .70):
+    if not (24 <= w <= 140 and 3*w <= h <= 1200 and np.mean(crop > 225) > .70):
         return None
     _, labels, stats, _ = cv2.connectedComponentsWithStats((crop < 155).astype(np.uint8))
     ids = [i for i, (x, y, a, b, _) in enumerate(stats[1:], 1)
            if min(x, y, w-x-a, h-y-b) >= 2]
-    if not 5 <= len(ids) <= 42:
+    if not 4 <= len(ids) <= 42:
         return None
     size = int(np.median(stats[ids, 3]))
     if not .25*w <= size <= .85*w:
@@ -24,7 +48,7 @@ def column(crop):
     mask = np.isin(labels, ids)
     active = np.flatnonzero(mask.any(axis=1))
     bands = np.split(active, np.flatnonzero(np.diff(active) > max(2, size*.18))+1)
-    if not 5 <= len(bands) <= 32 or active[-1]-active[0] < .8*h:
+    if not 4 <= len(bands) <= 32 or active[-1]-active[0] < .8*h:
         return None
     glyphs = []
     for band in bands:
@@ -36,6 +60,13 @@ def column(crop):
             return None
         glyphs.append((left, top, right, bottom))
     other = (crop < 155) & ~mask
+    if len(bands) == 4 or h <= 5*w:
+        # Compact columns can also be rows of tiny words or fragments of art.
+        left, top, right, bottom = np.array(glyphs).T
+        if (len(ids) != len(bands) or other.any() or np.ptp(left+right) > .6*size
+                or np.ptp(bottom-top) > .25*size or np.ptp(np.diff(top)) > .3*size
+                or max(right-left) > 1.4*size):
+            return None
     fringe = cv2.dilate(mask.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     if (other & fringe).any():
         return None
@@ -65,6 +96,8 @@ def read(crop, found, assets):
         line.paste(part, (x, (line.height-part.height)//2))
         x += part.width
     first = " ".join(baberu.read(line, assets).split())
+    if crop.shape[0] <= 5*crop.shape[1] and not re.fullmatch(r"[a-zA-Z]+", first):
+        return None
     if not re.fullmatch(r"[a-zA-Z'!? .-]+", first) or len(first.replace(" ", "")) != len(glyphs):
         return None
     second = baberu.read(line.resize((round(line.width*.65), line.height)), assets)
