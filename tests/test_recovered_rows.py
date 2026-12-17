@@ -5,12 +5,74 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import numpy as np
+from PIL import Image
 
-from manga_translator import baberu, context, free_rows, jobs, ocr, page, stacked_text
+from manga_translator import baberu, context, dark_lettering, free_rows, jobs, ocr, page, stacked_text
 from manga_translator.desktop import _selection_profile
 
 
 class RecoveryTests(TestCase):
+    def test_colored_rim_protects_connected_art_but_not_text_or_interior_color(self):
+        source = np.full((80, 140, 3), 255, np.uint8)
+        source[20:40, 35:65] = 0
+        self.assertIsNone(page._colored_rim(source))
+        source[20:40, 75:80] = (120, 75, 64)
+        self.assertIsNone(page._colored_rim(source))
+        source[:17, 120:] = (162, 134, 83)
+        source[14:18, 123:129] = 90
+        rim = page._colored_rim(source)
+        self.assertTrue(rim[17, 125])
+        self.assertFalse(rim[:, :120].any())
+
+    def test_uniform_dark_outline_clears_fringe_but_rejects_nearby_art(self):
+        source = np.full((18, 30, 3), 9, np.uint8)
+        erase = np.zeros((18, 30), bool)
+        erase[5:13, 8:22] = True
+        source[erase] = 255
+        source[4, 9:20] = 98
+        for y in (3, 4):
+            marked = source.copy()
+            marked[y, 16] = 212
+            before = marked.copy()
+            self.assertFalse(dark_lettering._fill_dark_outline(marked, erase))
+            np.testing.assert_array_equal(marked, before)
+        self.assertTrue(dark_lettering._fill_dark_outline(source, erase))
+        self.assertTrue(np.all(source == 9))
+
+    def test_mask_symbol_needs_original_and_negative_to_agree(self):
+        image = Image.new("RGB", (96, 32))
+        for reads, expected in [(("GO ON", "GO ON"), "GO ON"),
+                                (("GO ON", "GO IN"), ""),
+                                (("G@ ON",), ""), (("GO IN",), "")]:
+            with patch.object(baberu, "read", side_effect=reads):
+                self.assertEqual(page._verify_letter(image, "G@ ON", None, dark=True), expected)
+
+    def test_unpadded_correction_requires_stronger_consensus_and_one_change(self):
+        image = Image.new("RGB", (136, 42), "white")
+        initial = baberu.ReadText("THE FQREST", .3)
+        for text, margin, expected in [("THE FOREST", 2., "THE FOREST"),
+                                      ("THE FOREST", .1, initial), ("THE FORCES", 3., initial)]:
+            with patch.object(baberu, "read", return_value=baberu.ReadText(text, margin)):
+                self.assertEqual(page._verify_letter(image, initial, None), expected)
+
+    def test_thin_end_is_counted_but_unaligned_art_is_untouched(self):
+        for leading in (True, False):
+            gray = np.full((90, 180), 255, np.uint8)
+            for x in range(50, 125, 15):
+                gray[30:46, x:x+4] = 0
+                gray[30:34, x:x+12] = 0
+            edge, art = (35, 125) if leading else (125, 35)
+            gray[30:46, edge+6] = gray[30, edge:edge+13] = 0
+            gray[18:34, art+6] = gray[18, art:art+13] = 0
+            [candidate] = free_rows.detect(gray)
+            self.assertEqual(candidate.expected_letters, 6)
+            x, y, w, h = candidate.box
+            self.assertTrue(candidate.erase[30-y, edge-x])
+            self.assertFalse(candidate.erase[30-y, art+6-x])
+            for text, expected in [("SHORE", ""), ("SHORES", "SHORES")]:
+                with patch.object(baberu, "read", return_value=text):
+                    self.assertEqual(free_rows.read(candidate, None), expected)
+
     def test_diagonal_fragments_exclude_sentences_and_aligned_letters(self):
         boxes = [(4, 2, 10, 8), (8, 14, 10, 8), (11, 24, 10, 8)]
         self.assertTrue(page._diagonal_fragments("CRASH", boxes[::-1]))

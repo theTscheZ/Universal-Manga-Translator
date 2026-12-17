@@ -74,6 +74,37 @@ def _reader_crop(image, region, *, detected_padding=True):
     return ImageOps.expand(crop, border=(margin, 0, margin, 0), fill=background)
 
 
+def _verify_letter(natural, initial, assets, *, dark=False):
+    """Recheck a masked or padded read against the original pixels."""
+    text = " ".join(initial.split())
+    suspect = re.search(r"(?<=[a-zA-Z])[@|#$]|[@|#$](?=[a-zA-Z])", text)
+    if suspect and re.search(r"\S+@\S+\.\w+", text):
+        return initial
+    if not suspect and len(_ocr_key(text)) < 8:
+        return initial
+    fallback = "" if suspect else initial
+    direct = baberu.read(natural, assets)
+    clean = " ".join(direct.split())
+    if (len(clean) != len(text) or not re.fullmatch(r"""[a-zA-Z ,.!?"'’+\-]+""", clean)
+            or sum(a != b for a, b in zip(text, clean)) != 1):
+        return fallback
+    old, new = next((a, b) for a, b in zip(text, clean) if a != b)
+    if suspect and (old not in "@|#$" or not new.isalpha()):
+        return fallback
+    if not suspect and not (old.isalpha() and (new.isalpha() or new == "+")):
+        return fallback
+    threshold = max(1., getattr(initial, "margin", 0))
+    if not dark and not suspect and getattr(direct, "margin", 0) <= threshold:
+        return fallback
+    check = ImageOps.invert(natural) if dark else ImageOps.expand(natural, border=5, fill="white")
+    repeat = baberu.read(check, assets)
+    if clean != " ".join(repeat.split()):
+        return fallback
+    if not dark and not suspect and getattr(repeat, "margin", 0) <= threshold:
+        return fallback
+    return clean
+
+
 def _baberu_stable(crop, original, assets):
     border = max(3, round(min(crop.size) * .045))
     repeat = baberu.read(ImageOps.expand(crop, border=border, fill="white"), assets)
@@ -499,17 +530,12 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             continue
         if candidate := outlined.get(region.box):
             raw = flat_reads.get(region.box) or outlined_text.read(candidate, assets)
-            if raw and len(_ocr_key(raw)) >= 8 and np.median(region.crop(gray)) < 45:
-                # Thin counters may close in the binary mask (C becomes G).
-                # Only accept a single substitution corroborated on the
-                # unaltered image and its negative.
+            # Banners already require agreement on each group. A full-width
+            # re-read would shrink the letters and mix those groups again.
+            if raw and not getattr(candidate, "banner_words", ()):
                 x, y, w, h = region.box
                 natural = image.crop((x, y, x+w, y+h))
-                direct = " ".join(baberu.read(natural, assets).split())
-                if (len(direct) == len(raw) and sum(a != b for a, b in zip(raw, direct)) == 1
-                        and re.fullmatch(r"[a-zA-Z ,.!?'-]+", direct)
-                        and direct == " ".join(baberu.read(ImageOps.invert(natural), assets).split())):
-                    raw = direct
+                raw = _verify_letter(natural, raw, assets, dark=np.median(region.crop(gray)) < 45)
             samples.append((panel_number, region, None, None, raw, " ".join(raw.split())))
             continue
         ink = ocr.positioning_ink(gray, region, extended)
@@ -527,6 +553,9 @@ def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             crop = _reader_crop(image, region)
             raw = baberu.read(crop, assets)
         if extended and raw and region.detected_text and not region.known_sound_effect and source in {"auto", "en"}:
+            if 0 < getattr(raw, "margin", 0) < 1:
+                natural = _reader_crop(image, region, detected_padding=False)
+                raw = _verify_letter(natural, raw, assets, dark=np.median(region.crop(gray)) < 45)
             candidate = dark_lettering.candidate_from_box(pixels, region.box)
             if candidate and (masked := dark_lettering.read(candidate, assets)):
                 original_key, masked_key = _ocr_key(raw), _ocr_key(masked)
@@ -928,6 +957,22 @@ def suspect_short_edit(original, translated):
                  or re.search(r"[bcdfghjklmnpqrstvwxz]j$", target) is not None))
 
 
+def _colored_rim(source):
+    """Find colored art entering a rectangular crop around black text on white."""
+    if not np.any(np.ptp(source, axis=2) > 24):
+        return None
+    content = source.min(axis=2) < 235
+    if content.mean() > .4 or np.mean(source.max(axis=2) < 100) < .02:
+        return None
+    _, labels = cv2.connectedComponents(content.astype(np.uint8))
+    edge = np.unique(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    colors = np.bincount(labels[np.ptp(source, axis=2) > 18], minlength=int(labels.max())+1)
+    sizes = np.bincount(labels.ravel())
+    art = edge[(edge > 0) & (colors[edge] >= 5) & (colors[edge] >= .5*sizes[edge])]
+    if len(art):
+        return np.isin(labels, art)
+
+
 def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold, *,
                           custom_fonts, dry_run):
     # Old all-row slices were stored for a tighter text layout, not to crop
@@ -1078,6 +1123,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     region = previous_regions.get(box)
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
+                rim = _colored_rim(region.crop(pixels)) if region.detected_text else None
+                if rim is not None:
+                    # The detected rectangle may include colored corners that
+                    # even the word localizer mistakes for short words.
+                    region = ocr.Region(region.box, np.where(rim, 0, region.mask).astype(np.uint8),
+                                        detected_text=True)
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 contact = (contact_dialogue.candidate(gray, region, reading, threshold,
                                                       allow_position_repair=bool(try_force))
@@ -1088,7 +1139,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     return render.replace(pixels, gray, region, reading, text, fonts, threshold,
                                           tight=tight, custom_fonts=custom_fonts, dry_run=probe, compact=try_force,
                                           allow_edge_sliver=bool(proposal.get("edge_sliver")),
-                                          allow_rim_clip=bool(proposal.get("text_confirmed")))
+                                          allow_rim_clip=rim is None and bool(proposal.get("text_confirmed")))
 
                 if contact is not None:
                     status, style, method = contact_dialogue.replace(pixels, region, contact, text, fonts, **options)
@@ -1102,7 +1153,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     # ink and would otherwise hide the requested fallback.
                     status, style, method = normal(dry_run or try_force)
                 recovered_normally = False
-                if (status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
+                if (rim is None and status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
                         and proposal.get("text_confirmed") and reading.language == "en"
                         and (recovered := dark_lettering.positioned_candidate(pixels, region, reading))):
                     repaired = dark_lettering.replace(pixels, recovered, text, fonts, **options)
@@ -1110,7 +1161,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         status, style, method = repaired
                         recovered_normally = True
                 forced = None
-                if try_force and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (
+                if try_force and rim is None and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (
                         status == "übersetzt" and contact is None and
                         (proposal.get("edge_sliver") or "rand_geclippt" in (method or "").split("+")))):
                     forced = _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold,

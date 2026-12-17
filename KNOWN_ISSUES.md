@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Zusätzliche OCR-Ansichten kosten je nach Seite spürbar Zeit. Einzelne fehlerhafte Lesungen können in mehreren Ansichten übereinstimmen. Kleine schräge Beschriftungen auf Gegenständen und zusammenhängende Sprechblasen bleiben schwierig. Der Schutz farbiger Ränder setzt einen überwiegend weißen Hintergrund voraus. Bei unklarer Trennung kann die Ersetzung entfallen.
+
 Die Zusatzsuche für einzelne senkrechte Buchstaben setzt weißen Hintergrund und freie Ränder voraus. Drei oder weniger Buchstaben, verbundene Zeichen, Spalten über Zeichnungen und ungleichmäßige Abstände bleiben schwierig. Bei stark schräger Schrift kann auch ein kurzes Dialogwort als möglicher Effekt zurückgestellt werden.
 
 Kurze Wörter auf dunklem Grund brauchen eine gut erkennbare Zeile. Verschmolzene Zeichen, Interpunktion, Konturschrift und sehr kurze senkrechte Ausrufe bleiben fehleranfällig. Zwei OCR-Lesungen können denselben Buchstaben verwechseln. Mehrere Wörter auf gleicher Höhe können als gemeinsame Zeile erscheinen. Bei sehr engem Rand kann der Satz trotz richtig gelesenem Text ausfallen.

@@ -1,5 +1,9 @@
 # Architektur
 
+Bei englischer Konturschrift und schwachen Detektorlesungen prüft Baberu einzelne Zeichen am unmaskierten Original. Auf hellem Grund müssen zwei Lesungen einen größeren Abstand zwischen dem besten und dem zweitbesten Zeichenwert liefern. Auf dunklem Grund dient das Negativ als zweite Ansicht. Unsichere Sonderzeichen neben Buchstaben können die Freigabe verhindern. Bei dünnen zusätzlichen Randzeichen einer freistehenden Zeile muss auch die Zahl der gelesenen Buchstaben zur Geometrie passen.
+
+Für schwarze Schrift auf weißem Grund schützt der Satz zusammenhängende farbige Flächen, die von außen in ein Detektorrechteck hineinragen. Die Option zur Ersetzung am Rand darf diese Maske nicht umgehen. Auf gleichmäßig dunklem Grund kann die Reinigung einen Pixel der geglätteten hellen Kontur einschließen.
+
 Bei erweiterter englischer OCR sucht die App mit Koharu zusätzlich nach isolierten Spalten auf hellem Grund. Eine vertikale Dilatation liefert nur die Kandidaten. Die Prüfung von Buchstaben, Abständen und Fremdtinte sowie der spätere Satz verwenden das unveränderte Graubild. Zwei Baberu-Lesungen der waagerecht angeordneten Zeichen müssen übereinstimmen. Bereits belegte Bereiche sind für die Zusatzsuche gesperrt.
 
 Für OCR, Maskierung und Satz gelten serienübergreifende Regeln. Titel, Kapitelnummer, feste Bildpositionen und bekannte Beispieltexte dürfen keine Ausnahmen auslösen. Manga-Glossar und Stilnotizen steuern die Übersetzung. Die lokale Dialogprüfung verzichtet auf fest eingebaute Umformulierungen einzelner Redewendungen.

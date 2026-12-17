@@ -1,5 +1,10 @@
 # Changelog
 
+## 18. Dezember 2026 · Konturschrift und farbige Blasenränder
+
+- Die OCR prüft einzelne Zeichen an den Originalpixeln nach und kann dünne Buchstaben an beiden Enden freier Zeilen erfassen.
+- Der Satz schützt farbige Zeichnungen an erkannten Blasenrändern auch bei erzwungener Ersetzung. Auf dunklen einfarbigen Flächen bleiben weniger helle Konturreste zurück.
+
 ## 17. Dezember 2026 · Kurze senkrechte Wörter
 
 - Gleichmäßig gestapelte Einzelbuchstaben lassen sich ab vier Zeichen senkrecht setzen. Die zusätzliche Suche erfasst auch Spalten ohne Detektorrahmen.

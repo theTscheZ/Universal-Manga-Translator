@@ -1,5 +1,7 @@
 # Roadmap
 
+Stand 18. Dezember 2026. Einzelzeichenprüfung, dünne Randbuchstaben und Schutz farbiger Ecken wurden an zwei Serien geprüft. Als Nächstes zeitaufwendige Nachlesungen messen und die Trennung benachbarter Sprechblasen mit unabhängigen Textzeilen verbessern. Die Erkennung kleiner schräger Aufschriften getrennt vom sicheren Entfernen auf farbigem Grund bewerten.
+
 Sechs kurze Buchstabenspalten wurden erkannt und der Satz gesichtet. Als Nächstes falsch bestätigte Konturschrift prüfen. Anschließend die Regeln an ungenutzten Seiten messen.
 
 Die erste serienübergreifende Prüfung umfasst Schwarz-Weiß-Seiten, farbige Comicseiten und sechs selbst erstellte Testseiten. Als Nächstes die Ausschnitte sichten und die offenen Fälle mit neuen Schriften und Seiten prüfen. Schwerpunkte sind zusammengezogene Zeilen, Verwechslungen zwischen Buchstaben und Satzzeichen und die Abgrenzung von Soundeffekten.

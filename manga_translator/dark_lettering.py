@@ -21,6 +21,7 @@ class Candidate:
     outlined: bool = False
     floating: bool = False
     display_ink: np.ndarray | None = None
+    expected_letters: int | None = None
 
 
 def read(candidate, assets):
@@ -384,9 +385,32 @@ def _repeating_tile(source, gray, known):
     return tile.reshape(height, width, 3).astype(np.uint8)
 
 
+def _fill_dark_outline(source, erase):
+    """Include antialias pixels only on otherwise uniform dark paper."""
+    if not (~erase).any():
+        return False
+    paper = np.median(source[~erase], axis=0)
+    if paper.max() > 35:
+        return False
+    stroke = erase & (source.min(axis=2) > 180)
+    if not stroke.any():
+        return False
+    fringe = cv2.dilate(stroke.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    outside = ~(erase | fringe)
+    if not outside.any() or np.any(np.abs(source[outside]-paper) > 10):
+        return False
+    # Separate bright ink alongside the lettering may be a drawing.
+    if np.any(source[fringe & ~erase] > 160):
+        return False
+    source[erase | fringe] = paper
+    return True
+
+
 def _restore_screen(source, erase, size):
     """Interpolate the local paper tone without sampling individual screen dots."""
     gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    if np.median(gray) < 45 and _fill_dark_outline(source, erase):
+        return
     tile = _repeating_tile(source, gray, ~erase)
     if tile is not None:
         y, x = np.where(erase)

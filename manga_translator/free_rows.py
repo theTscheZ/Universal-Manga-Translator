@@ -43,6 +43,32 @@ def _lines(gray, labels, stats):
     return sorted(lines)
 
 
+def _thin_ends(gray, labels, stats, row):
+    """Recover light end strokes only next to a well-aligned capital row."""
+    left, top, right, bottom, size, group = row
+    if len(group) < 4 or size > 40 or bottom-top > 1.15*size:
+        return row
+    x, y, w, h, area = stats.T
+    nearby = ((abs(y-top) <= .12*size) & (abs(y+h-bottom) <= .12*size)
+              & (w >= .12*h) & (w <= 1.35*h) & (area >= .09*w*h)
+              & ((area < .14*w*h) | (w < .20*h) | ((w <= .3*h) & (area > .90*w*h)))
+              & (x >= 2) & (y >= 2) & (x+w <= gray.shape[1]-2) & (y+h <= gray.shape[0]-2))
+    for gap in (left-x-w, x-right):
+        hits = np.flatnonzero(nearby & (gap >= 0) & (gap <= .35*size))
+        if len(hits) != 1:
+            continue
+        i = hits[0]
+        patch = np.s_[y[i]-2:y[i]+h[i]+2, x[i]-2:x[i]+w[i]+2]
+        glyph = labels[patch] == i
+        rim = (cv2.dilate(glyph.astype(np.uint8), _kernel(2)) > 0) & ~glyph
+        if np.mean(gray[patch][rim] > 180) < .74:
+            continue
+        group = [*group, i]
+        left, right = min(left, int(x[i])), max(right, int(x[i]+w[i]))
+        top, bottom = min(top, int(y[i])), max(bottom, int(y[i]+h[i]))
+    return left, top, right, bottom, size, group
+
+
 def _trailing_marks(stats, row):
     """Pair detached !/? tops with baseline dots, even past the word margin."""
     _, top, right, bottom, size, _ = row
@@ -90,6 +116,14 @@ def detect(gray):
         large = size > 40
         if len(ids) < 3 or len(ids) > 48 or bottom-top > 6*size:
             continue
+        expected = None
+        if len(rows) == 1:
+            row = _thin_ends(gray, labels, stats, first)
+            if len(row[-1]) > len(ids):
+                left, top, right, bottom, size, ids = row
+                # Short islands between outlined strokes are not letters.
+                expected = int(np.count_nonzero(stats[ids, 3] >= .8*size))
+                rows = [row]
         for row in rows:
             for i in _trailing_marks(stats, row):
                 ids.append(i)
@@ -141,7 +175,8 @@ def detect(gray):
         image = ImageOps.expand(Image.fromarray(np.where(tight, 0, 255).astype(np.uint8)).convert("RGB"),
                                 border=4, fill="white")
         yield dark_lettering.Candidate((x, y, end-x, base-y), image, near & ~other, safe*255,
-                                       size, outlined=True, floating=True, display_ink=ink if large else None)
+                                       size, outlined=True, floating=True, display_ink=ink if large else None,
+                                       expected_letters=expected)
 
 
 def _plausible(text, minimum=5):
@@ -161,6 +196,10 @@ def read(candidate, assets):
     if not _plausible(first, minimum):
         return ""
     second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
+    if candidate.expected_letters is not None:
+        if len(_normalized(first)) != candidate.expected_letters or first.casefold() != second.casefold():
+            return ""
+        return first
     if large:
         # All large capitals were segmented individually. Do not typeset
         # a partial word or remove punctuation omitted from the reading.

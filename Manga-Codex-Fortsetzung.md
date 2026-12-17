@@ -1,4 +1,4 @@
-# Fortsetzung vom 17. Dezember 2026 · Serienübergreifende Erkennung
+# Fortsetzung vom 18. Dezember 2026 · Serienübergreifende Erkennung
 
 > Lies Manga-Codex-Fortsetzung.md im Projektordner und mach mit den offenen allgemeinen OCR- und Satzproblemen weiter. Bleib bei Luna, verwende das aktuelle Serienprofil und lass Auftrag 10 unverändert.
 
@@ -8,11 +8,11 @@ Ein universeller Manga-Übersetzer. Für alle Serien dieselbe Erkennung, Maskier
 
 ## Stand
 
-Gesamtlauf vom 17. Dezember nach den Änderungen abgeschlossen. 341 Tests bestanden, einer übersprungen (233,55 Sekunden).
+Gesamtlauf vom 18. Dezember nach der letzten Korrektur für Banner. 346 Tests bestanden, einer übersprungen (333,29 Sekunden). Banner behalten ihre getrennte Prüfung nach Wortgruppen.
 
-Letzte Runde auf Basis von b494ad6. Kurze senkrechte Spalten auf Weiß in sechs eigenen Bildern erkannt, fünf neu gesetzt, eine unverändert. Sichtvergleich in out/OCR-Spalten-20261217.png. 77/84 eingesetzt. Auf Tokyo Ghoul:re Seite 17 sind 11/11 Dialoge eingesetzt und der schräge Effekt bleibt jetzt als unsicher erhalten. Details in RESEARCH.md. Neue temporäre Messungen im bisherigen Testordner mit Präfix vert, Skripte cases.py und tgtest.py. Luna, Auftrag 10 und Profile blieben unverändert.
+Ausgangspunkt 175f2c9. Die OCR prüft einzelne abweichende Zeichen am Original und erkennt dünne Buchstaben am Anfang oder Ende einer freistehenden Zeile. Die Ersetzung schützt farbige Ränder auch bei aktivierter Randoption. 79 von 84 eigenen Teststellen eingesetzt. Auf drei zur Entwicklung genutzten Seiten 10 von 14 statt 8 von 14. Auf zwei getrennten Kontrollseiten unverändert 8 von 9. Details und Zeiten in RESEARCH.md. Tests mit festen deutschen Vorgaben, keine Luna-Inferenz.
 
-Zuerst git status -sb und git log -3 prüfen. Ausgangspunkt der letzten Messung war e9ca181. Seitdem erkennt die App weitere kurze helle Wörter und dunkle Blasen. Die erneute Lesung ganzer Zeilen hilft bei Randbuchstaben und fremden Konturen. Versetzte Spalten lassen sich getrennt bestätigen. Die Rastersuche prüft die Perioden beider Achsen und die Farbe jeder Musterposition. Details und Messwerte stehen in RESEARCH.md. Die Projektdatei hier ist die aktuelle Übergabe.
+Lokale Vergleiche und Skripte in out/OCR-Probe-20261218, Hinweise.txt zuerst lesen. Temporäre Daten wie bisher, Präfixe ref18 und mask18. Die letzten Satzproben heißen *.final.png. Neue Farbseiten aus Pepper & Carrot Folge 8, Seiten 1 bis 3. Im lokalen Tokyo Ghoul:re Kapitel 2 sind zusätzlich die Seiten 9 und 14 geprüft. Für unabhängige Tests andere Seiten vor der OCR markieren. Bilddaten außerhalb von Git halten.
 
 Luna bleibt die Auswahl. Kontingent schonen und keine neuen Modellvergleiche oder kostenpflichtigen Läufe ohne Auftrag. Qwen3 8B ist lokal installiert, sein früherer Vergleich wurde auf Wunsch abgebrochen. Auftrag 10 ist pausiert. Originale, Warteschlange und Profile unverändert lassen. Für isolierte Tests bei Bedarf SQLite mit mode=ro lesen und das aktuelle Bibliotheksprofil verwenden. Die gespeicherte Auftragskopie ist älter. Im Profil von Beelzebub gelten Baby Beel → Beel-Boy, Devil King → Dämonenkönig, Devil → Dämon.
 
@@ -32,6 +32,6 @@ Nur einen GPU-Lauf zur selben Zeit ausführen, auch bei Modelltests in unittest.
 
 ## Als Nächstes
 
-1. Falsche Freigaben auf dunklem Hintergrund prüfen. Die eigenen Testseiten vert3 und vert5 bestätigen WH@ AM I und HIS WAY. Allgemeine Nachprüfung für unerwartete Symbole und fehlende Randbuchstaben entwickeln. Auf Tokyo Ghoul:re Seite 12 fehlt ein Buchstabe, auf Seite 5 bleiben zusammengezogene Aussagen und eine Namensverwechslung.
-2. Die Rasterstreifen auf vert0 und vert2 wurden gesichtet und nutzen freie Fläche (out/OCR-Raster-20261217.png). In The Wish auf Seite 4 fehlen sichere Positionen oder der Text reicht bis an den Rand. Auf einer eigenen Seite fasst der Detektor mehrere Beschriftungen zusammen.
-3. Weitere bisher ungenutzte Seiten vor der OCR markieren, einschließlich Geräuschen und zeichnungsreichen Bereichen ohne Text. Mit identischem Backend und identischen Testtexten erneut messen und die Bilder sichten. Nicht bestätigte Bereiche schützen, Berichte auf Auslassungen prüfen und die Stichprobe von einer vollständigen Kapitelprüfung unterscheiden.
+1. Nachlesungen messen. Die Einzelzeichenprüfung erhöht auf manchen Seiten die Laufzeit deutlich. Zuerst pro Seite zusätzliche Baberu-Aufrufe, Dauer und Nutzen protokollieren. Unnötige Wiederholungen vermeiden, korrekte Lesungen und Schutz der Zeichnungen mit denselben Prüfpunkten absichern.
+2. Benachbarte Blasen über Zeilenabstände, Konturen und unabhängige Lesungen trennen. Auf Tokyo Ghoul:re Seite 9 werden zwei getrennt erwartete Aussagen zusammen gelesen. Eine weitere Gruppe bleibt unsicher. Auf Seite 14 wird die unterste kleine Blasengruppe falsch gelesen und zurückgestellt. Ältere offene Beispiele auf Seiten 5 und 12 betreffen zusammengezogene Aussagen, Namen und Randbuchstaben.
+3. Kleine schräge Schrift auf farbigen Gegenständen prüfen, etwa die Einladung in Folge 8 auf Seite 2. In Folge 7 auf Seite 4 fehlen sichere Positionen oder der Text reicht bis an den Rand. Neue Kontrollseiten mit Geräuschen und zeichnungsreichen Bereichen vorab markieren. Nie Beispielsätze, Seitenpositionen oder Seriennamen in die Erkennungslogik einbauen.

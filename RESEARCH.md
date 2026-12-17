@@ -1,5 +1,23 @@
 # Recherche und CPU-Benchmark
 
+## Randzeichen und Konturschrift am 18. Dezember 2026
+
+Referenz 175f2c9. Koharu mit CUDA, Baberu, feste deutsche Testtexte, Randoption aktiv. Die Überprüfung zählt passende Buchstabenfolgen am markierten Ort mit erfolgreichem Satz. Ziffern und Satzzeichen erfordern eine Sichtprüfung. Die Stichproben bewerten keine Übersetzungsmodelle.
+
+| Stichprobe | Vorher | Nachher | OCR vorher | OCR nachher |
+|---|---:|---:|---:|---:|
+| Eigene sechs Testseiten | 77/84 | 79/84 | 15,52–20,70 s je Seite | 12,19–18,93 s je Seite |
+| Pepper & Carrot Folge 8, Seiten 1 und 2 | 2/4 | 3/4 | 15,89 s | 20,19 s |
+| Tokyo Ghoul:re Kapitel 2, Seite 9 | 6/10 | 7/10 | 42,38 s | 63,51 s |
+| Separate Kontrolle, Folge 8 Seite 3 | 2/2 | 2/2 | 11,67 s | 11,68 s |
+| Separate Kontrolle, Kapitel 2 Seite 14 | 6/7 | 6/7 | 47,23 s | 48,97 s |
+
+Die ersten drei Gruppen dienten der Entwicklung. Auf Seite 9 war die Referenz aus der Vorschau falsch. Im vergrößerten Original steht B+. Die alte Lesung BY passte zu keiner der beiden Referenzen. Bei zwei verbundenen Blasen wurde der Text zusammen gelesen und verfehlte deshalb beide Einzelziele. Auf den beiden separaten Seiten standen die Prüfpunkte vor der ersten Inferenz fest. Es gab dort keinen messbaren Gewinn. Alle markierten Kontrollflächen ohne Text blieben im Satztest pixelgleich. Der Test setzt ausschließlich vorgegebene Treffer ein. Er kann unerwünschte Freigaben an anderen Stellen übersehen.
+
+Nach den letzten Maskenänderungen wurde der Satz aus allen elf OCR-Ergebnissen erneut ausgeführt. In der betroffenen Blase auf der zweiten Farbseite änderte die erzwungene Ersetzung vorher 337 von 491 Pixeln der ermittelten farbigen Randflächen. Mit der neuen Maske blieben alle 491 unverändert. Sichtproben und Skripte liegen lokal unter out/OCR-Probe-20261218. Die Zeiten sind Einzelmessungen und schließen den Satz aus.
+
+Quelle der neuen Farbseiten ist [Pepper & Carrot, Pepper’s Birthday Party von David Revoy, englische Übersetzung Alex Gryson](https://www.peppercarrot.com/en/webcomic/ep08_Pepper-s-Birthday-Party.html). Lokale Ausschnitte mit deutschem Testsatz unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Die Schwarz-Weiß-Seiten stammen aus dem bisherigen lokalen Prüfbestand.
+
 ## Spalten und schräge Schrift am 17. Dezember 2026
 
 Wiederholung der sechs eigenen Seiten mit Koharu CUDA, Baberu und festen deutschen Testtexten. Die OCR dauerte 15,52 bis 20,70 Sekunden pro Seite. 77 von 84 Stellen wurden passend gelesen und eingesetzt. Eine identische Vorgabe blieb unverändert. Vier Stellen fehlten, zwei Lesungen waren falsch. Das Verfahren prüft die Buchstabenfolge ohne Satzzeichen. Wiederverwendete Beispiele sind kein unabhängiger Test.
