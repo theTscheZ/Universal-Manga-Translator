@@ -24,6 +24,14 @@ PACKAGES = (
 )
 
 
+def backend_label(analysis):
+    """Only show engines that actually ran on this page."""
+    devices = {"cuda": "CUDA", "cpu": "CPU", "mixed": "CUDA → CPU"}
+    return " · ".join(f"{name} {devices[value]}" for name, key in
+                      (("Koharu", "koharu_backend"), ("Baberu-Bild", "baberu_backend"))
+                      if (value := analysis.get(key)) in devices)
+
+
 def supported():
     return os.name == "nt" and platform.machine().casefold() in {"amd64", "x86_64"}
 

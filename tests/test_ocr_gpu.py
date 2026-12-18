@@ -6,12 +6,44 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from manga_translator import ocr_runtime
+import numpy as np
+from PIL import Image
+
+from manga_translator import baberu, ocr_runtime, page
 from manga_translator.desktop_service import DesktopService
 from manga_translator.jobs import job_settings
 
 
 class RuntimeTests(TestCase):
+    def test_baberu_tracks_device_per_page_including_mid_page_fallback(self):
+        vision, prime, step = Mock(), Mock(), Mock()
+        vision.run.return_value = [np.zeros((1, 2))]
+        prime.run.return_value = [np.array([[[0, 0, 1, 0]]])]
+        image = Image.new("RGB", (20, 20))
+
+        def recognize(*args):
+            for device in ("cuda", "cpu"):
+                vision.backend = device
+                baberu.read(image, Path("."))
+            return {"seconds": {"ocr": 1.}}
+
+        with (patch.object(baberu, "_load", return_value=((vision, prime, step), [])) as load,
+              patch.object(page, "_recognize", side_effect=recognize)):
+            result = page.recognize(image, "en", True, "", Path("."), False, use_gpu=True)
+            load.assert_called_with(Path("."), use_gpu=True)
+            self.assertEqual(result["baberu_reads"], 2)
+            self.assertEqual(result["baberu_backend"], "mixed")
+            self.assertEqual(result["seconds"], {"ocr": 1.})
+            self.assertIn("CUDA → CPU", ocr_runtime.backend_label(result))
+            page.recognize(image, "en", True, "", Path("."), False, use_gpu=False)
+            load.assert_called_with(Path("."), use_gpu=False)
+            self.assertIsNone(baberu._active_page.get())
+
+    def test_gpu_label_only_names_observed_devices(self):
+        self.assertEqual(ocr_runtime.backend_label({}), "")
+        self.assertEqual(ocr_runtime.backend_label({"koharu_backend": "cuda", "baberu_backend": "cpu"}),
+                         "Koharu CUDA · Baberu-Bild CPU")
+
     def make_runtime(self, available=True):
         ort = Mock()
         ort.get_available_providers.return_value = [ocr_runtime.CUDA, ocr_runtime.CPU] if available else [ocr_runtime.CPU]

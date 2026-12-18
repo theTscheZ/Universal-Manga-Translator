@@ -1890,7 +1890,7 @@ class Desktop:
         self.queue_scope.set(scope_label)
         self.queue_rail.set_job(active_job)
         backend = active_ocr_backend(active_job)
-        self.queue_gpu.set(f"Koharu · {backend.upper()}" if backend in {"cuda", "cpu"} else "")
+        self.queue_gpu.set(f"Koharu · {backend.upper()}" if backend in {"cuda", "cpu"} else backend or "")
 
         if step and step["total"]:
             self._queue_control(self.bar, value=100 * step["done"] / step["total"])
@@ -2420,14 +2420,15 @@ class Desktop:
                         wraplength=480).pack(fill="x")
 
         self.ocr_use_gpu = tk.BooleanVar(value=self.preferences.get("ocr_use_gpu", True))
-        ttk.Checkbutton(ocr, text="NVIDIA-GPU für Koharu verwenden", variable=self.ocr_use_gpu,
+        ttk.Checkbutton(ocr, text="NVIDIA-GPU für Koharu und Baberu verwenden", variable=self.ocr_use_gpu,
                         style="Switch.TCheckbutton").pack(anchor="w", pady=(6, 0))
         self.ocr_gpu_hint = tk.StringVar()
         SelectableLabel(ocr, textvariable=self.ocr_gpu_hint, style="PanelMuted.TLabel",
                         wraplength=480).pack(fill="x")
-        self.ocr_gpu_hint.set("NVIDIA-Laufzeit eingerichtet · CPU-Rückfall bleibt verfügbar."
+        self.ocr_gpu_hint.set("Koharu und Baberu nutzen CUDA für die Bildverarbeitung, sofern verfügbar. "
+                              "Baberu dekodiert die Buchstaben auf der CPU."
                               if ocr_runtime.installed() else
-                              "Ohne passende NVIDIA-Laufzeit läuft Koharu auf der CPU.")
+                              "Ohne passende NVIDIA-Laufzeit laufen beide Modelle auf der CPU.")
         if ocr_runtime.supported():
             self.ocr_gpu_install = ttk.Button(ocr, text="NVIDIA-GPU einrichten", command=self._install_ocr_gpu)
             self.ocr_gpu_install.pack(anchor="w", pady=(5, 0))

@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## Baberu auf der RTX 4060 Laptop GPU am 18. Dezember 2026
+
+Ausgangspunkt fbd9d01. Auf der bisher mit 63,51 Sekunden gemessenen Seite dauerte ein erneuter Lauf mit Koharu CUDA und Baberu CPU 37,96 Sekunden. Koharu benötigte 3,85 Sekunden. Bei 84 unterschiedlichen Ausschnitten verbrauchte Baberu 31,65 Sekunden, davon der Bildencoder 17,43 Sekunden. Die Messung enthält Modellstart und Instrumentierung. Die GPU-Auslastung erreichte während Koharu kurz 100 Prozent.
+
+Acht Ausschnitte nach Aufwärmen auf demselben Rechner benötigten 2,93 Sekunden auf der CPU, 1,43 Sekunden mit CUDA für den Bildencoder und 4,69 Sekunden mit CUDA für alle drei Teilmodelle. Bei zwei der acht Ausschnitte wich der rohe Text des gemischten Betriebs von der CPU-Lesung ab. Der sequenzielle Decoder bleibt auf der CPU.
+
+Mit integriertem GPU-Schalter benötigte Seite 9 mit erneut 84 Lesungen 22,74 Sekunden, davon 17,36 Sekunden für Baberu einschließlich Decoder. Seite 14 benötigte 17,32 Sekunden. Die drei Farbseiten benötigten 3,66 bis 4,34 Sekunden, die sechs eigenen Seiten 4,76 bis 7,41 Sekunden. Das sind Einzelmessungen ohne Übersetzung oder Satz. Die elf mit vorgegebenen deutschen Texten gerenderten Bilder waren pixelgleich mit dem vorherigen Stand. Auf den fünf Comicseiten wurden erneut 18/23 und auf den eigenen Seiten 79/84 Stellen eingesetzt. Eine zuvor falsch gelesene Randnotiz auf Seite 14 entfiel. Die vorgegebenen Testtexte decken nur die markierten Stellen ab.
+
 ## Randzeichen und Konturschrift am 18. Dezember 2026
 
 Referenz 175f2c9. Koharu mit CUDA, Baberu, feste deutsche Testtexte, Randoption aktiv. Die Überprüfung zählt passende Buchstabenfolgen am markierten Ort mit erfolgreichem Satz. Ziffern und Satzzeichen erfordern eine Sichtprüfung. Die Stichproben bewerten keine Übersetzungsmodelle.

@@ -11,7 +11,7 @@ from zipfile import BadZipFile
 import cv2
 from PIL import Image
 
-from . import formats, ocr_language, page
+from . import formats, ocr_language, ocr_runtime, page
 from .chatgpt import ChatGPT, CodexTimeout
 from .context import ChapterContext, ContextualTranslator, Ollama, ProviderUnavailable
 from .exports import chapter_filename, published_pdf
@@ -126,11 +126,9 @@ def _recognize_pages(queue, job_id, descriptors, settings, tesseract, assets, pa
                     exhaustive=settings.get("ocr_exhaustive", False),
                     use_gpu=settings.get("ocr_use_gpu", True),
                 ))
-            backend = analysis.get("koharu_backend")
+            backend = ocr_runtime.backend_label(analysis)
             if backend and backend != last_backend:
-                label = ("NVIDIA-GPU (CUDA)" if backend == "cuda" else
-                         "CPU (CUDA nicht verfügbar)" if settings.get("ocr_use_gpu", True) else "CPU")
-                print(f"Koharu: {label}", flush=True)
+                print(backend, flush=True)
                 last_backend = backend
             queue.store_analysis(job_id, number, analysis)
             recognized += 1

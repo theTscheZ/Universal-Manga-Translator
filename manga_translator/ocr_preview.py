@@ -8,7 +8,7 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
-from . import baberu, detector, formats, koharu, ocr, ocr_language, page
+from . import baberu, detector, formats, koharu, ocr, ocr_language, ocr_runtime, page
 from .ui_widgets import Scrollable, SelectableLabel
 
 
@@ -48,8 +48,10 @@ def analyze(path, number, source, assets, comic_detector=False, *, koharu_detect
 
 def show(parent, name, image, result, *, assets=None, run_task=None):
     window = tk.Toplevel(parent)
-    backend = result.get("koharu_backend")
-    suffix = " · Koharu: " + ("NVIDIA-GPU (CUDA)" if backend == "cuda" else "CPU") if backend else ""
+    backend = ocr_runtime.backend_label(result)
+    suffix = f" · {backend}" if backend else ""
+    if "baberu_reads" in result:
+        suffix += f" · {result['baberu_reads']} Lesungen in {result['baberu_seconds']:.1f} s"
     window.title(f"Texterkennung prüfen · {name}{suffix}")
     width = min(960, parent.winfo_screenwidth() - 70)
     height = min(850, parent.winfo_screenheight() - 100)

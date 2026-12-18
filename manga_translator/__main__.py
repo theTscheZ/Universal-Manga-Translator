@@ -76,7 +76,7 @@ def _chapter_arguments(parser):
     detectors = parser.add_mutually_exclusive_group()
     detectors.add_argument("--comic-detector", action="store_true", help="Zusätzlichen Comic-Textdetektor einsetzen")
     detectors.add_argument("--koharu-detector", action="store_true", help="Koharu Layout HighRes statt Comic-Textdetektor einsetzen")
-    parser.add_argument("--no-ocr-gpu", dest="ocr_use_gpu", action="store_false", help="Koharu auf der CPU ausführen")
+    parser.add_argument("--no-ocr-gpu", dest="ocr_use_gpu", action="store_false", help="Koharu und Baberu auf der CPU ausführen")
     parser.add_argument("--keep-pages", action="store_true", help="Einzelne PNG-Seiten zusätzlich zum PDF behalten")
     parser.add_argument("--ocr-exhaustive", action="store_true", help="Auch klare Baberu-Lesungen erneut prüfen")
     parser.add_argument("--translate-sfx", action="store_true", help="Sichere Soundeffekte mitübersetzen")

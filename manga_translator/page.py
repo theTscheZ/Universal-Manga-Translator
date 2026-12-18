@@ -461,6 +461,21 @@ def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
               baberu_plausibility=None, exhaustive=False, use_gpu=True):
+    with baberu.page_inference(use_gpu) as stats:
+        result = _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
+                            extended, comic_detector, diagnostics, koharu_detector,
+                            baberu_plausibility, exhaustive, use_gpu)
+    if stats.reads:
+        result["baberu_backend"] = stats.backend
+        result["baberu_reads"] = stats.reads
+        # Already included in detection and OCR. Do not double-count it in seconds.
+        result["baberu_seconds"] = round(stats.elapsed, 4)
+    return result
+
+
+def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
+               extended, comic_detector, diagnostics, koharu_detector,
+               baberu_plausibility, exhaustive, use_gpu):
     if source != "auto" and source not in baberu.LANGUAGES:
         raise ValueError("Baberu liest Englisch, Japanisch und Chinesisch; diese Sprache wird nicht unterstützt.")
     pixels, gray = _pixels(image)

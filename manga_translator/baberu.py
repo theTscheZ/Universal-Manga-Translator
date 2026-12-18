@@ -5,11 +5,15 @@ import os
 import subprocess
 import sys
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import file_digest
 from importlib import invalidate_caches
 from importlib.util import find_spec
 from pathlib import Path
+from time import perf_counter
 from urllib.request import urlopen
 from uuid import uuid4
 
@@ -102,8 +106,30 @@ def install(assets, update):
     _runtime(update)
 
 
+@dataclass
+class PageInference:
+    use_gpu: bool
+    backend: str | None = None
+    reads: int = 0
+    elapsed: float = 0.
+
+
+_active_page = ContextVar("baberu_page", default=None)
+
+
+@contextmanager
+def page_inference(use_gpu):
+    """Keep device selection and measurements local to each OCR task."""
+    stats = PageInference(use_gpu)
+    token = _active_page.set(stats)
+    try:
+        yield stats
+    finally:
+        _active_page.reset(token)
+
+
 @lru_cache(maxsize=1)
-def _load(assets):
+def _load(assets, use_gpu=False):
     directory = assets / "baberu"
     for remote, (size, digest) in ARTIFACTS.items():
         path = directory / Path(remote).name
@@ -113,8 +139,11 @@ def _load(assets):
     options = runtime.SessionOptions()
     options.intra_op_num_threads = min(3, os.cpu_count() or 1)
     options.inter_op_num_threads = 1
-    engines = tuple(runtime.InferenceSession(str(directory / name), options, providers=["CPUExecutionProvider"])
-                    for name in PATHS[:3])
+    # The encoder runs once per crop. Transferring decoder state for every
+    # character is slower than keeping both decoder sessions on the CPU.
+    vision = ocr_runtime.session(directory / PATHS[0], 3, use_gpu)
+    engines = (vision, *(runtime.InferenceSession(str(directory / name), options, providers=["CPUExecutionProvider"])
+                          for name in PATHS[1:3]))
     charset = json.loads((directory / PATHS[3]).read_text(encoding="utf-8"))
     return engines, charset
 
@@ -130,7 +159,9 @@ class ReadText(str):
 
 def read(image, assets):
     """Read one existing crop; localization is kept separate."""
-    (vision, prime, advance), alphabet = _load(assets)
+    stats = _active_page.get()
+    start = perf_counter()
+    (vision, prime, advance), alphabet = _load(assets, use_gpu=bool(stats and stats.use_gpu))
     rgb = np.asarray(image.convert("RGB").resize((224, 224), Image.Resampling.BICUBIC), np.float32)
     tensor = ((rgb / 255.0 - MEAN) / STD).transpose(2, 0, 1)[None]
     embedding, = vision.run(["vision_embeds"], {"pixel_values": tensor})
@@ -168,6 +199,10 @@ def read(image, assets):
         predictions = advance.run(None, feed)
         position += 1
     text = "".join(alphabet[index - 4] for index in sequence if 4 <= index < len(alphabet) + 4).strip()
+    if stats is not None:
+        stats.reads += 1
+        stats.elapsed += perf_counter() - start
+        stats.backend = vision.backend if stats.backend in (None, vision.backend) else "mixed"
     return ReadText(text, min(margins, default=0.0) if valid and step < 255 else 0.0)
 
 

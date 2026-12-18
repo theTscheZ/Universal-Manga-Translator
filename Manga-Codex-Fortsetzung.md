@@ -8,7 +8,7 @@ Ein universeller Manga-Übersetzer. Für alle Serien dieselbe Erkennung, Maskier
 
 ## Stand
 
-Gesamtlauf vom 18. Dezember nach der letzten Korrektur für Banner. 346 Tests bestanden, einer übersprungen (333,29 Sekunden). Banner behalten ihre getrennte Prüfung nach Wortgruppen.
+GPU-Runde vom 18. Dezember auf Basis fbd9d01. Der vorhandene GPU-Schalter aktiviert auch den Bildencoder von Baberu. Die Decoder bleiben auf der CPU. Auf Seite 9 mit 84 Lesungen dauerte der neue Lauf 22,74 statt 37,96 Sekunden im direkt vorher gemessenen Stand. Die früheren 63,51 Sekunden waren eine separate Messung. Alle elf Testbilder blieben pixelgleich bei festen deutschen Texten. Einzelne Rohlesungen weichen ab. Details in RESEARCH.md. Gesamtlauf mit 348 bestandenen Tests und einem übersprungenen Test. Keine laufende App neu gestartet. Auftrag 10, Luna und Glossar unverändert.
 
 Ausgangspunkt 175f2c9. Die OCR prüft einzelne abweichende Zeichen am Original und erkennt dünne Buchstaben am Anfang oder Ende einer freistehenden Zeile. Die Ersetzung schützt farbige Ränder auch bei aktivierter Randoption. 79 von 84 eigenen Teststellen eingesetzt. Auf drei zur Entwicklung genutzten Seiten 10 von 14 statt 8 von 14. Auf zwei getrennten Kontrollseiten unverändert 8 von 9. Details und Zeiten in RESEARCH.md. Tests mit festen deutschen Vorgaben, keine Luna-Inferenz.
 
@@ -32,6 +32,6 @@ Nur einen GPU-Lauf zur selben Zeit ausführen, auch bei Modelltests in unittest.
 
 ## Als Nächstes
 
-1. Nachlesungen messen. Die Einzelzeichenprüfung erhöht auf manchen Seiten die Laufzeit deutlich. Zuerst pro Seite zusätzliche Baberu-Aufrufe, Dauer und Nutzen protokollieren. Unnötige Wiederholungen vermeiden, korrekte Lesungen und Schutz der Zeichnungen mit denselben Prüfpunkten absichern.
+1. Benachbarte Blasen aus Punkt 2 als Nächstes prüfen. Die OCR protokolliert jetzt baberu_reads, baberu_seconds und baberu_backend je Seite. Die Baberu-Zeit ist in der Gesamtdauer enthalten. Messdaten im temporären Testordner unter native18.log, fast18.log und perf.log. Die alten Hilfsskripte für interne Laufzeitmessungen beziehen sich auf die frühere Modellinitialisierung. Für neue Messungen native18.py und cases.py mit neuen Präfixen verwenden.
 2. Benachbarte Blasen über Zeilenabstände, Konturen und unabhängige Lesungen trennen. Auf Tokyo Ghoul:re Seite 9 werden zwei getrennt erwartete Aussagen zusammen gelesen. Eine weitere Gruppe bleibt unsicher. Auf Seite 14 wird die unterste kleine Blasengruppe falsch gelesen und zurückgestellt. Ältere offene Beispiele auf Seiten 5 und 12 betreffen zusammengezogene Aussagen, Namen und Randbuchstaben.
 3. Kleine schräge Schrift auf farbigen Gegenständen prüfen, etwa die Einladung in Folge 8 auf Seite 2. In Folge 7 auf Seite 4 fehlen sichere Positionen oder der Text reicht bis an den Rand. Neue Kontrollseiten mit Geräuschen und zeichnungsreichen Bereichen vorab markieren. Nie Beispielsätze, Seitenpositionen oder Seriennamen in die Erkennungslogik einbauen.
