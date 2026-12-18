@@ -124,6 +124,36 @@ def detect(gray):
                 # Short islands between outlined strokes are not letters.
                 expected = int(np.count_nonzero(stats[ids, 3] >= .8*size))
                 rows = [row]
+        # A narrow upright stem can be completely filled. Only include it
+        # inside a line between two letters with the same baseline.
+        for a, b, c, d, height, group in rows:
+            for i in np.unique(labels[b:d, a:c]):
+                if not i or i in ids:
+                    continue
+                xx, yy, ww, hh, area = stats[i]
+                if (ww <= .22*height and hh*.1 <= ww and area >= .65*ww*hh
+                        and abs(yy-b) <= .16*height and abs(yy+hh-d) <= .16*height
+                        and 0 < xx-a and xx+ww < c
+                        and any(0 <= xx-stats[j, 0]-stats[j, 2] <= .35*height for j in group)
+                        and any(0 <= stats[j, 0]-xx-ww <= .35*height for j in group)):
+                    ids.append(i)
+                    if expected is not None:
+                        expected += 1
+            if not large:
+                # A leading ellipsis often lies outside the word rectangle.
+                x0 = max(0, a-height*2)
+                dots = []
+                for i in np.unique(labels[d-height//3:d+2, x0:a]):
+                    xx, yy, ww, hh, area = stats[i]
+                    if (i and abs(yy+hh-d) <= height*.12 and 2 <= ww <= height*.3
+                            and 2 <= hh <= height*.3 and area >= .5*ww*hh and xx+ww <= a):
+                        dots.append(i)
+                dots.sort(key=lambda i: stats[i, 0])
+                if (len(dots) == 3 and a-stats[dots[-1], 0] <= .42*height
+                        and np.ptp(np.diff(stats[dots, 0])) <= .15*height
+                        and np.max(np.diff(stats[dots, 0])) <= .5*height):
+                    ids.extend(dots)
+                    left = min(left, int(stats[dots[0], 0]))
         for row in rows:
             for i in _trailing_marks(stats, row):
                 ids.append(i)

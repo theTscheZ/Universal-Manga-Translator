@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Sehr kleine ineinanderlaufende Blasen und angeschnittene Konturschrift können weiter unvollständig oder falsch gelesen werden. Einzelne schräge Aufschriften haben nur eine Lesung ohne freigegebene Ersetzung.
+
 CPU und CUDA können bei Baberu durch numerische Unterschiede einzelne Zeichen unterschiedlich lesen. Die Laufzeit hängt auch vom Seiteninhalt, der Anzahl der Nachprüfungen, dem Start der Modelle und der Systemlast ab. Der Bildencoder kann bei einem CUDA-Fehler innerhalb einer Seite zur CPU wechseln.
 
 Zusätzliche OCR-Ansichten kosten je nach Seite spürbar Zeit. Einzelne fehlerhafte Lesungen können in mehreren Ansichten übereinstimmen. Kleine schräge Beschriftungen auf Gegenständen und zusammenhängende Sprechblasen bleiben schwierig. Der Schutz farbiger Ränder setzt einen überwiegend weißen Hintergrund voraus. Bei unklarer Trennung kann die Ersetzung entfallen.

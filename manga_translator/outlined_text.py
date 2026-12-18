@@ -231,6 +231,49 @@ def _isolated_text(gray, existing):
     return found
 
 
+def printed_labels(rgb, gray, existing, assets):
+    """Read inclined print on colored surfaces without assuming a flat fill."""
+    if not np.any(np.ptp(rgb[::4, ::4], axis=2) > 25):
+        return
+    ink = (gray < 130).astype(np.uint8)
+    stats = cv2.connectedComponentsWithStats(cv2.dilate(ink, np.ones((3, 3), np.uint8)))[2]
+    x, y, w, h, area = stats.T
+    valid = ((w >= 36) & (w < gray.shape[1]*.25) & (h >= 12) & (h <= 95)
+             & (w > 1.8*h) & (area > .19*w*h) & (area < .69*w*h))
+    for i in np.flatnonzero(valid):
+        x0, y0, width, height = map(int, stats[i, :4])
+        box = x0-2, y0-2, width+4, height+4
+        if (min(x0, y0, gray.shape[1]-x0-width, gray.shape[0]-y0-height) < 3
+                or covered(box, existing, .3)):
+            continue
+        patch = np.s_[y0-2:y0+height+2, x0-2:x0+width+2]
+        mask = ink[patch]
+        if not .05 < mask.mean() < .26 or cv2.boundingRect(mask) != (3, 3, width-2, height-2):
+            continue
+        paper = rgb[patch][mask == 0]
+        if np.median(np.ptp(paper, axis=1)) < 24 or np.median(gray[patch][mask == 0]) < 160:
+            continue
+        _, (long, short), angle = cv2.minAreaRect(cv2.findNonZero(mask))
+        if short > long:
+            short, long = long, short
+            angle += 90
+        angle = (angle+90) % 180-90
+        if not (7 <= abs(angle) <= 35 and 7 <= short <= 42 and 3.2*short <= long <= 12*short):
+            continue
+        components = cv2.connectedComponentsWithStats(mask)[2][1:]
+        letters = components[components[:, 4] > 6]
+        if not (5 <= len(letters) <= 22 and np.all(letters[:, 3] >= .35*short)
+                and np.all(letters[:, 3] <= 1.5*short)):
+            continue
+        first = baberu.read(Image.fromarray(rgb[patch]), assets).strip()
+        if not re.fullmatch(r"[a-zA-Z]{5,22}", first) or len(set(first.lower())) < 4:
+            continue
+        straight = Image.fromarray(255-mask*255).convert("RGB").rotate(
+            angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white")
+        if first.casefold() == baberu.read(straight, assets).strip().casefold():
+            yield box, first
+
+
 def _small_slanted(gray, existing):
     """Find tiny inclined asides that a larger joining kernel attaches to art."""
     mask = (gray < 115).astype(np.uint8)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 18. Dezember 2026 · Getrennte Dialoge
+
+Versetzte Textgruppen werden einzeln gelesen. Die OCR berücksichtigt Blasen innerhalb heller Panels, schmale Buchstaben und schräge Aufschriften auf farbigem Grund.
+
 ## 18. Dezember 2026 · Schnellere OCR
 
 Der vorhandene NVIDIA-Schalter beschleunigt auch die Bildverarbeitung von Baberu. Vorschau, Warteschlange und Protokoll nennen die aktiven Geräte. Die Vorschau zeigt außerdem Anzahl und Dauer der Baberu-Lesungen.

@@ -1,5 +1,9 @@
 # Recherche und CPU-Benchmark
 
+## Getrennte Dialoge am 18. Dezember 2026
+
+Nur englische OCR mit CUDA. Auf Tokyo Ghoul:re Kapitel 2, Seiten 5, 6, 9, 12, 14 und 16 wurden die Buchstabenfolgen von 31 ausgewählten Textstellen jeweils einzeln gefunden. Auf den zuvor ungenutzten Seiten 18 und 19 stimmten 13 weitere markierte Stellen. In der verkleinerten Vorschau war FURIOUS fälschlich als FORENSICS notiert. Das vergrößerte Original bestätigte die OCR. Vergleich pro Seite ohne Satzzeichen, Ziffern und Leerzeichen, ergänzende Sichtprüfung der Reihenfolge. Keine vollständige Seitenbewertung. Seite 9 benötigte im abschließenden Lauf 20,43 Sekunden, Pepper & Carrot Folge 7 Seite 4 benötigte 8,31 Sekunden. Die vier markierten Blasen wurden vollständig gelesen. In Folge 8 Seite 2 ist die Aufschrift auf dem Brief lesbar, der Hintergrund bleibt geschützt.
+
 ## Baberu auf der RTX 4060 Laptop GPU am 18. Dezember 2026
 
 Ausgangspunkt fbd9d01. Auf der bisher mit 63,51 Sekunden gemessenen Seite dauerte ein erneuter Lauf mit Koharu CUDA und Baberu CPU 37,96 Sekunden. Koharu benötigte 3,85 Sekunden. Bei 84 unterschiedlichen Ausschnitten verbrauchte Baberu 31,65 Sekunden, davon der Bildencoder 17,43 Sekunden. Die Messung enthält Modellstart und Instrumentierung. Die GPU-Auslastung erreichte während Koharu kurz 100 Prozent.

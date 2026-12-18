@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from . import (baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
-               footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
+               dialogue_blocks, footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
 
 
 def _german_text(text):
@@ -267,6 +267,28 @@ def _column_rows(gray, region, ink, run):
     return part, found
 
 
+def _separate_dialogue(gray, region, assets, right_to_left):
+    for columns, parts in dialogue_blocks.candidates(gray, region):
+        checked = []
+        for box, ink in parts:
+            part = detector.rectangle(box) if region.detected_text else _slice_region(region, box)
+            found = bubble_lettering.row_candidate(gray, part)
+            if found is None or not np.array_equal(ink, found.letters):
+                break
+            checked.append((part, found))
+        if len(checked) != 2:
+            continue
+        result = []
+        for part, found in checked:
+            text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True)
+            if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
+                    or baberu_retry.suspicious_english(text)):
+                return []
+            result.append((part.box, text))
+        return result[::-1] if columns and right_to_left else result
+    return []
+
+
 def _paired_rows(gray, region, assets, right_to_left, original=""):
     """Separate staggered paragraphs or a complete reading beside a long contour."""
     if region.detected_text or ocr.panel_sized(region.box, gray.shape):
@@ -403,6 +425,22 @@ def _complete_rim_word(image, region, original, assets, bounds):
     return None
 
 
+def _plain_dialogue(region, gray):
+    """Judge the white interior, not the artwork outside a curved balloon."""
+    valid = cv2.erode(region.mask, np.ones((5, 5), np.uint8), borderType=cv2.BORDER_CONSTANT,
+                      borderValue=0) > 0
+    crop = region.crop(gray)
+    if not valid.any() or np.mean(crop[valid] > 225) < .78:
+        return False
+    ink = valid & (crop < 155)
+    if not .02 < ink.mean() < .20:
+        return False
+    bands = baberu_retry._line_bands(ink)
+    return (2 <= len(bands) <= 10 and all(5 <= b-a <= 44 for a, b in bands)
+            and all(np.count_nonzero(ink[a:b]) > 4*(b-a) for a, b in bands)
+            and all(b-a <= 1.8*max(a-x, y-b) for (x, a), (b, y) in zip(bands, bands[1:])))
+
+
 def _secondary_outline(region, gray):
     """Keep weak panel interiors and single dark fragments behind model boxes."""
     if not region.extra_outline:
@@ -413,6 +451,24 @@ def _secondary_outline(region, gray):
             or (h < 44 and np.median(crop) < 70))
 
 
+def _prefer_balloon(region, proposal, gray, pixels):
+    """Keep a tight model crop unless its rectangle includes substantial outside ink."""
+    if not _plain_dialogue(region, gray) or not np.any(np.ptp(proposal.crop(pixels), axis=2) > 24):
+        return False
+    x, y, w, h = region.box
+    a, b, width, height = proposal.box
+    left, top = max(x, a), max(y, b)
+    right, bottom = min(x+w, a+width), min(y+h, b+height)
+    if left >= right or top >= bottom:
+        return False
+    inside = region.mask[top-y:bottom-y, left-x:right-x] > 0
+    if inside.sum() < .65*width*height:
+        return False
+    dark = proposal.crop(gray) < 155
+    outside = dark.sum() - (dark[top-b:bottom-b, left-a:right-a] & inside).sum()
+    return outside > .05*dark.size
+
+
 def _superseded_outline(region, gray, size, area):
     if region.detected_text:
         return False
@@ -421,7 +477,7 @@ def _superseded_outline(region, gray, size, area):
     # Letters with closed counters can themselves look like balloons.
     if size > 45 and ratio < .25 and np.mean(region.crop(gray) < 155) > .55:
         return True
-    if not region.extra_outline:
+    if not region.extra_outline or _plain_dialogue(region, gray):
         return False
     return (_secondary_outline(region, gray) or
             ((ratio > 4 or ratio < .35) and np.mean(region.crop(gray) < 155) > .20))
@@ -514,6 +570,12 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         anchors = [r for r in regions if r.box not in deferred]
         extra = koharu.proposals(pixels, anchors, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
                                  use_gpu=use_gpu, backend=koharu_backend)
+        for region in regions:
+            if region.box not in deferred or region.detected_text:
+                continue
+            matches = [p for p in extra if ocr.covered(region.box, [p], .55)]
+            if len(matches) == 1 and _prefer_balloon(region, matches[0], gray, pixels):
+                extra = [p for p in extra if p is not matches[0]]
         regions = [r for r in regions if r.box not in deferred or not ocr.covered(r.box, extra, .55)]
         regions = ocr.sort_regions(regions + extra, right_to_left)
     elif comic_detector:
@@ -521,11 +583,14 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         regions = ocr.sort_regions(regions + extra, right_to_left)
     floating = {}
     stacked = {}
+    labels = {}
     alternatives = {}
     if extended and koharu_detector and source in {"auto", "en"}:
         regions, floating = _supplement_rows(gray, regions, assets, alternatives, flat_reads)
         stacked = dict(stacked_text.isolated_columns(gray, [r.box for r in regions], assets))
         regions.extend(detector.rectangle(box) for box in stacked)
+        labels = dict(outlined_text.printed_labels(pixels, gray, regions, assets))
+        regions.extend(detector.rectangle(box) for box in labels)
         regions = ocr.sort_regions(regions, right_to_left)
     ordered = panels.reading_order(gray, regions, right_to_left)
     detection_time = seconds(start)
@@ -535,8 +600,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     complete_rows = set()
     halos = set()
     for panel_number, region in ordered:
-        if region.box in stacked:
-            text = stacked[region.box]
+        if region.box in stacked or region.box in labels:
+            text = stacked.get(region.box) or labels[region.box]
             samples.append((panel_number, region, None, None, text, text))
             continue
         if region.box in floating:
@@ -595,6 +660,13 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record["baberu_retry"] = "Kontrast und Entzerrung"
         if panel_number is not None:
             record["panel"] = panel_number
+        if region.box in labels:
+            if language == "en":
+                record.update(original=original, reader="baberu", detector="printed_label", text_confirmed=True,
+                              reason="Schräge Aufschrift in zwei Ansichten gelesen",
+                              position_warning="Farbige Oberfläche bleibt im Original erhalten")
+                records.append(record)
+            continue
         if region.box in floating:
             if language == "en":
                 record.update(original=original, reader="baberu", detector="free_rows", glyph_mask="floating",
@@ -674,6 +746,16 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     record["reason"] = "Gezielte Baberu-Nachprüfung ergab keine bestätigte Lesung"
                 records.append(record)
                 continue
+        if (extended and language == "en" and not region.known_sound_effect
+                and (pair := _separate_dialogue(gray, region, assets, right_to_left))):
+            for box, text in pair:
+                child = dict(record, box=list(box), original=text, reader="baberu", text_confirmed=True,
+                             status="offen", glyph_mask="rows", baberu_recheck_status="bestätigt",
+                             reason="Versetzte Dialogblöcke einzeln bestätigt")
+                if not region.detected_text:
+                    child["region_slice"] = list(region.box)
+                records.append(child)
+            continue
         if original:
             record.update(original=original, reader="baberu")
         compatible = (bool(ocr.SCRIPT[language].search(original)) and not ocr.SCRIPT["ko"].search(original)

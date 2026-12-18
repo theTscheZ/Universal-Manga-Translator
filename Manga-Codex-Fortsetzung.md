@@ -30,8 +30,10 @@ Messung vom 15. Dezember mit identischem CUDA-Backend und vorgegebenem deutschem
 
 Nur einen GPU-Lauf zur selben Zeit ausführen, auch bei Modelltests in unittest. Für getrennte Messungen der alten Version prüfen, ob page.__file__ tatsächlich auf die Referenz und ocr_runtime.ASSETS auf die installierten Modelle im Projekt zeigt.
 
+## Aktuelle OCR-Runde auf Basis 4174d49
+
+Nur universelle Texterkennung weiterentwickeln. Keine Übersetzungsvergleiche. 353 Tests bestanden, einer übersprungen. Einzelne bestätigte Masken für benachbarte Dialoge, geschachtelte Blasen, schmale Buchstaben und schräge Aufschriften. Ergebnisse in RESEARCH.md. Temporäre Skripte regions18.py und all18.py, Ergebnisse next-*.json und abschließend last-0.json sowie last-9.json. In all18.py bei der Auswertung die falsche Referenz FORENSICS durch FURIOUS ersetzen.
+
 ## Als Nächstes
 
-1. Benachbarte Blasen aus Punkt 2 als Nächstes prüfen. Die OCR protokolliert jetzt baberu_reads, baberu_seconds und baberu_backend je Seite. Die Baberu-Zeit ist in der Gesamtdauer enthalten. Messdaten im temporären Testordner unter native18.log, fast18.log und perf.log. Die alten Hilfsskripte für interne Laufzeitmessungen beziehen sich auf die frühere Modellinitialisierung. Für neue Messungen native18.py und cases.py mit neuen Präfixen verwenden.
-2. Benachbarte Blasen über Zeilenabstände, Konturen und unabhängige Lesungen trennen. Auf Tokyo Ghoul:re Seite 9 werden zwei getrennt erwartete Aussagen zusammen gelesen. Eine weitere Gruppe bleibt unsicher. Auf Seite 14 wird die unterste kleine Blasengruppe falsch gelesen und zurückgestellt. Ältere offene Beispiele auf Seiten 5 und 12 betreffen zusammengezogene Aussagen, Namen und Randbuchstaben.
-3. Kleine schräge Schrift auf farbigen Gegenständen prüfen, etwa die Einladung in Folge 8 auf Seite 2. In Folge 7 auf Seite 4 fehlen sichere Positionen oder der Text reicht bis an den Rand. Neue Kontrollseiten mit Geräuschen und zeichnungsreichen Bereichen vorab markieren. Nie Beispielsätze, Seitenpositionen oder Seriennamen in die Erkennungslogik einbauen.
+Sehr kleine Doppelblase oben links auf Seite 18 und Konturschrift rechts oben auf Seite 19 aus dem lokalen Prüfbestand untersuchen. Dort sind noch falsche Fragmente freigegeben. Die Prüfliste deckt diese Stellen bisher nicht ab. Auch die kleine Infobox unten auf Seite 14 bleibt unsicher. Weitere unabhängige Seiten markieren und die Zuordnung zu jeder einzelnen Blase prüfen. Keine Ausnahmen für Serien oder Wortfolgen.

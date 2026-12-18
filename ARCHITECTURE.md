@@ -1,5 +1,7 @@
 # Architektur
 
+dialogue_blocks.py sucht Trennräume relativ zur Buchstabenhöhe. Nur zwei getrennt bestätigte Zeilenmasken werden übernommen. Spalten folgen der Leserichtung, übereinander liegende Absätze der Höhe. Farbige Aufschriften ohne sichere Hintergrundmaske bleiben als gelesene Prüfstellen erhalten.
+
 Die Gerätewahl für die OCR gilt pro Seite. Koharu und der Bildencoder von Baberu nutzen getrennte ONNX-Sitzungen mit automatischem CPU-Rückfall. Beide Decoder von Baberu bleiben auf der CPU. Der Kontext der Seite zählt die tatsächlichen Lesungen und erfasst die verwendeten Geräte. Die Baberu-Zeit ist bereits in Erkennung und OCR enthalten und wird separat ausgewiesen.
 
 Bei englischer Konturschrift und schwachen Detektorlesungen prüft Baberu einzelne Zeichen am unmaskierten Original. Auf hellem Grund müssen zwei Lesungen einen größeren Abstand zwischen dem besten und dem zweitbesten Zeichenwert liefern. Auf dunklem Grund dient das Negativ als zweite Ansicht. Unsichere Sonderzeichen neben Buchstaben können die Freigabe verhindern. Bei dünnen zusätzlichen Randzeichen einer freistehenden Zeile muss auch die Zahl der gelesenen Buchstaben zur Geometrie passen.

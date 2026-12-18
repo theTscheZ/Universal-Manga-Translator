@@ -129,11 +129,41 @@ def dark_balloons(gray):
         yield from _split_touching(region)
 
 
+def _nested_balloons(gray, regions, inner):
+    """A pale screen may connect two white balloons to the panel frame."""
+    for parent in regions:
+        x, y, w, h = parent.box
+        if parent.mask.mean() < .9*255:
+            yield parent
+            continue
+        children = []
+        for region in inner:
+            a, b, width, height = region.box
+            if not (x < a and y < b and a+width < x+w and b+height < y+h
+                    and .07*w*h < width*height < .6*w*h and not covered(region.box, children, .1)):
+                continue
+            ink = (region.crop(gray) < 155) & (region.mask > 0)
+            if not .02 < ink.mean() < .3:
+                continue
+            rows = np.flatnonzero(ink.any(axis=1))
+            bands = np.split(rows, np.flatnonzero(np.diff(rows) > 2)+1)
+            if 2 <= len(bands) <= 10 and all(5 <= len(band) <= 40 for band in bands):
+                region.extra_outline = True
+                children.append(region)
+        if len(children) >= 2:
+            yield from children
+        else:
+            yield parent
+
+
 def detect(gray: np.ndarray, right_to_left: bool, extended=False, split=True) -> list[Region]:
     regions = list(_outlined_regions(gray, 168, True))
     if extended:
         for threshold in (150, 195, 168, 210, 225):
-            for region in _outlined_regions(gray, threshold, False):
+            outlines = list(_outlined_regions(gray, threshold, False))
+            if split and threshold == 225:
+                regions = list(_nested_balloons(gray, regions, outlines))
+            for region in outlines:
                 if not covered(region.box, regions):
                     region.extra_outline = True
                     regions.append(region)
