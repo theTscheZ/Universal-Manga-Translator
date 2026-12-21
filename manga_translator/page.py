@@ -678,6 +678,13 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 candidate = floating[region.box][1]
                 if candidate.display_ink is not None:
                     record["display_lettering"] = True
+                elif record["status"] == "offen":
+                    x, y, _, _ = region.box
+                    a, b, w, h = cv2.boundingRect(candidate.erase.astype(np.uint8))
+                    if free_rows.adjacent_lettering(gray, (x+a, y+b, w, h), candidate.glyph_height):
+                        record.update(status="ocr_unsicher",
+                                      reason="Freistehende Zeile gehört möglicherweise zu einem größeren Schriftblock")
+                        record.pop("text_confirmed", None)
                 if (candidate.display_ink is not None and record["status"] == "offen"
                         and not display_lettering.background(region.crop(gray), candidate.display_ink)):
                     record.update(status="ocr_unsicher",
@@ -756,6 +763,14 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     child["region_slice"] = list(region.box)
                 records.append(child)
             continue
+        if (extended and language == "en" and not region.known_sound_effect
+                and dialogue_blocks.joined_interiors(gray, region)):
+            if original:
+                record.update(original=original, reader="baberu")
+            record.update(reason="Verbundene Blasen konnten nicht vollständig einzeln gelesen werden",
+                          baberu_recheck_status="kein_konsens")
+            records.append(record)
+            continue
         if original:
             record.update(original=original, reader="baberu")
         compatible = (bool(ocr.SCRIPT[language].search(original)) and not ocr.SCRIPT["ko"].search(original)
@@ -786,6 +801,15 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 safe = coverage >= .80
             else:
                 safe = False
+            if (extended and language == "en" and boxes and not vertical and region.extra_outline
+                    and np.mean(region.crop(gray) > 215) < .60
+                    and len(lines := render.line_bounds(boxes)) == 1):
+                x, y, _, _ = region.box
+                a, b, right, bottom = lines[0]
+                if free_rows.adjacent_lettering(gray, (x+a, y+b, right-a, bottom-b), round(.8 * (bottom-b))):
+                    record["reason"] = "Die Randlesung gehört möglicherweise zu einem größeren Schriftblock"
+                    records.append(record)
+                    continue
             if language == "en" and boxes and not vertical and not region.detected_text:
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 rim = render.tiny_uncovered_rim(region.crop(gray), region, reading, threshold)
@@ -1192,6 +1216,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     if parent:
                         found = (bubble_lettering.row_candidate(gray, parent) if proposal["glyph_mask"] == "rows"
                                  else bubble_lettering.candidate(gray, parent, open_rim=proposal["glyph_mask"] == "bubble_rim"))
+                        if found is not None and parent.detected_text:
+                            rim = _colored_rim(parent.crop(pixels))
+                            if rim is not None:
+                                found.safe[rim] = 0
+                                found.erase[rim] = False
                     status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
                 else:

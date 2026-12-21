@@ -1,5 +1,13 @@
 # Changelog
 
+## 21. Dezember 2026 · Schutz vor unvollständigem Satz
+
+Bei schmal verbundenen, nicht getrennt bestätigten Blasen und einzelnen Fragmenten eines größeren Schriftblocks bleibt der Originaltext stehen. Der OCR-Bericht hält die Lesung und den Grund für die zurückgestellte Stelle fest.
+
+Der Farbrandschutz gilt auch beim Ersetzen über bestätigte Zeilenmasken.
+
+Die optionale lokale OCR-Sprachprüfung gibt Ollama bis zu zwei Minuten für Modellstart und erste Antwort.
+
 ## 18. Dezember 2026 · Getrennte Dialoge
 
 Versetzte Textgruppen werden einzeln gelesen. Die OCR berücksichtigt Blasen innerhalb heller Panels, schmale Buchstaben und schräge Aufschriften auf farbigem Grund.

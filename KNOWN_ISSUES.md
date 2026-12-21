@@ -1,6 +1,8 @@
 # Bekannte Einschränkungen
 
-Sehr kleine ineinanderlaufende Blasen und angeschnittene Konturschrift können weiter unvollständig oder falsch gelesen werden. Einzelne schräge Aufschriften haben nur eine Lesung ohne freigegebene Ersetzung.
+Sehr kleine Doppelblasen und angeschnittene Konturschrift können weiter unvollständig gelesen werden. Als unsicher erkannte Fragmente bleiben zur Prüfung im Original. Breitere Verbindungen zwischen Blasen können weiterhin als eine Region durchkommen. Kleine Infoboxen können lesbare Wörter mit falschen Ziffern oder Satzzeichen mischen. Einzelne schräge Aufschriften haben nur eine Lesung ohne freigegebene Ersetzung.
+
+Beim separaten Neusatz aus gespeicherter OCR können rekonstruierte Konturrahmen leicht von den gespeicherten Rahmen abweichen. Dann bleibt das Original mit dem Berichtseintrag `keine_tintenmaske` erhalten. Der Fall trat auch im Vergleichsstand a0d2cdf auf.
 
 CPU und CUDA können bei Baberu durch numerische Unterschiede einzelne Zeichen unterschiedlich lesen. Die Laufzeit hängt auch vom Seiteninhalt, der Anzahl der Nachprüfungen, dem Start der Modelle und der Systemlast ab. Der Bildencoder kann bei einem CUDA-Fehler innerhalb einer Seite zur CPU wechseln.
 

@@ -54,6 +54,20 @@ class ArtworkGuardTests(TestCase):
         self.assertTrue(np.all(rgb[80:] == 255))
         self.assertTrue(np.all(rgb[:, 95:] == 255))
 
+    def test_confirmed_rows_preserve_colored_art_at_the_detector_edge(self):
+        image = Image.new("RGB", (300, 155), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"), 26)
+        draw.text((61, 49), "KEEP IT HERE", font=font, fill="black")
+        draw.text((98, 77), "FOR NOW.", font=font, fill="black")
+        draw.rectangle((205, 80, 268, 89), fill=(255, 244, 198))
+        proposal = dict(status="offen", box=[35, 35, 230, 78], original="KEEP IT HERE FOR NOW.",
+                        detector="koharu", glyph_mask="rows", text_confirmed=True)
+        output, [record], _ = page.typeset(image, {"regions": [proposal]}, ["Lass es erst einmal hier."],
+                                           False, ASSETS / "fonts", force_text_at_edge=True)
+        self.assertEqual(record["status"], "übersetzt")
+        self.assertEqual(output.crop((205, 80, 269, 90)).tobytes(), image.crop((205, 80, 269, 90)).tobytes())
+
     def test_isolated_lettering_on_white_and_black(self):
         image = Image.new("RGB", (820, 1200), "white")
         draw = ImageDraw.Draw(image)

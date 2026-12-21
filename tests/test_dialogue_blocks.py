@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+import cv2
 import numpy as np
 
 from manga_translator import baberu, detector, dialogue_blocks, free_rows, ocr, page
@@ -55,3 +56,27 @@ class DialogueTests(TestCase):
         self.gray[42:52, 48] = 0
         [candidate] = free_rows.detect(self.gray)
         self.assertTrue(np.all(np.asarray(candidate.ocr_image)[4:14, 22] == 0))
+
+    def test_joined_contour_requires_ink_in_both_interiors(self):
+        mask = np.zeros_like(self.gray)
+        cv2.ellipse(mask, (53, 105), (32, 44), 0, 0, 360, 255, -1)
+        cv2.ellipse(mask, (114, 68), (36, 45), 0, 0, 360, 255, -1)
+        region = ocr.Region(self.region.box, mask)
+        paragraph(self.gray, 34, 91, 1)
+        self.assertFalse(dialogue_blocks.joined_interiors(self.gray, region))
+        paragraph(self.gray, 93, 58, 1)
+        self.assertTrue(dialogue_blocks.joined_interiors(self.gray, region))
+        cv2.ellipse(mask, (82, 88), (69, 65), 0, 0, 360, 255, -1)
+        self.assertFalse(dialogue_blocks.joined_interiors(self.gray, region))
+
+    def test_outlined_fragment_with_nearby_glyphs_is_distinguished_from_plain_dialogue(self):
+        gray = np.full((125, 175), 65, np.uint8)
+        box = (46, 61, 47, 10)
+        gray[56:76, 43:96] = 255
+        paragraph(gray, *box[:2], 1)
+        self.assertFalse(free_rows.adjacent_lettering(gray, box, 10))
+        gray[37:54, 43:96] = 255
+        paragraph(gray, 46, 40, 1)
+        self.assertTrue(free_rows.adjacent_lettering(gray, box, 10))
+        gray[gray == 65] = 255
+        self.assertFalse(free_rows.adjacent_lettering(gray, box, 10))

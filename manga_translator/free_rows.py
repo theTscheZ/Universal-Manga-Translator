@@ -43,6 +43,32 @@ def _lines(gray, labels, stats):
     return sorted(lines)
 
 
+def adjacent_lettering(gray, box, size):
+    """Look past one mask for similar glyphs on the same or adjacent line."""
+    x, y, width, height = box
+    if not 8 <= size <= 42 or height > 2.4 * size:
+        return False
+    margin = round(2.4 * size)
+    left, top = max(0, x - margin), max(0, y - margin)
+    crop = gray[top:y+height+margin, left:x+width+margin]
+    if np.mean(crop > 215) > .64:
+        return False
+    x, y = x-left, y-top
+    right, bottom = x+width, y+height
+    _, labels, stats, _ = cv2.connectedComponentsWithStats((crop < 115).astype(np.uint8))
+    for a, b, end, base, other_size, glyphs in _lines(crop, labels, stats):
+        if len(glyphs) < 3 or not .65 * size <= other_size <= 1.45 * size:
+            continue
+        x_gap = max(x-end, a-right)
+        y_gap = max(y-base, b-bottom)
+        if 0 <= x_gap <= 1.65 * size and abs(bottom-base) <= .34 * size:
+            return True
+        overlap = min(right, end) - max(x, a)
+        if -.20 * size <= y_gap <= 1.25 * size and overlap >= .55 * min(width, end-a):
+            return True
+    return False
+
+
 def _thin_ends(gray, labels, stats, row):
     """Recover light end strokes only next to a well-aligned capital row."""
     left, top, right, bottom, size, group = row

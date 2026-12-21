@@ -4,6 +4,23 @@ import cv2
 import numpy as np
 
 
+def joined_interiors(gray, region):
+    """Find separate text-bearing interiors in one small light contour."""
+    _, _, width, height = region.box
+    if region.detected_text or min(width, height) < 42 or max(width, height) > 300:
+        return False
+    inside = region.mask > 0
+    crop = region.crop(gray)
+    if not inside.any() or np.mean(crop[inside] > 225) < .75:
+        return False
+    distance = cv2.distanceTransform(np.pad(inside.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    cores = (distance >= .5 * distance.max()).astype(np.uint8)
+    _, tags, stats, _ = cv2.connectedComponentsWithStats(cores)
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    ink = np.bincount(tags[crop < 155], minlength=len(stats))[1:]
+    return np.count_nonzero((areas >= .05 * inside.sum()) & (ink >= .05 * areas)) >= 2
+
+
 def _seams(mask, size):
     # Prefer paragraphs above one another. A column gap can be narrower
     # than a space if two adjacent balloons have different baselines.

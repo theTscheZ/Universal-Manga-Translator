@@ -1,5 +1,35 @@
 # Recherche und CPU-Benchmark
 
+## Schutz vor Teilfreigaben unter Windows am 21. Dezember 2026
+
+Baseline a0d2cdf. RTX 2080 SUPER mit CUDA für Koharu Layout HighRes und Baberus Bildencoder. Beide Baberu-Decoder liefen auf der CPU. Tesseract 5.5.3 lieferte die Positionen. Die OCR lief pro Seite nacheinander. Deutscher Satz mit festen Texten und aktiver Randoption. Die Freigabeprobe gab auch falsch freigegebenen Kandidaten einen kurzen Testtext, um unerwünschte Änderungen sichtbar zu machen.
+
+| Prüfseite | OCR vorher | OCR danach | Baberu-Lesungen vorher → danach |
+| --- | ---: | ---: | ---: |
+| Tokyo Ghoul:re Kapitel 2, Seite 18 | 29,56 s | 30,62 s | 76 → 68 |
+| Seite 19 | 11,86 s | 35,21 s | 38 → 36 |
+| Seite 14 | 19,54 s | 41,59 s | 61 → 61 |
+| Seite 21, vorab markierte Kontrolle | 12,48 s | 14,12 s | 32 → 32 |
+| Seite 9, Zeitvergleich | 20,26 s | 22,32 s | 78 → 78 |
+| Pepper & Carrot Folge 8, Seite 4 | 5,11 s | 7,22 s | 8 → 8 |
+| Folge 8, Seite 5 | 5,01 s | 5,75 s | 6 → 6 |
+
+Die Zeiten sind Einzelmessungen vor dem Satz. Die abschließende Prüfung wurde nach anhaltend hoher GPU-Auslastung in mehreren Prozessen wiederholt. Die Seiten 14 und 19 waren in der Baseline aufgewärmt und im abschließenden Vergleich jeweils die erste Seite im Prozess. Die Referenz FURIOUS auf Seite 18 wurde am Original abgeglichen und erneut gelesen. Die kleine Doppelblase blieb in der Baseline wegen widersprüchlicher Lesungen stehen. Die neue Regel erkennt ihre zwei Innenbereiche und meldet die fehlende getrennte Bestätigung. Die Infobox auf Seite 14 blieb in beiden Läufen pixelgleich.
+
+In der Konturschrift oben rechts auf Seite 19 gab die Baseline ein Wort aus der ersten Zeile und eine falsch gelesene letzte Zeile frei. Die beiden Löschmasken umfassten im markierten Ausschnitt 2.016 Pixel. In der Freigabeprobe änderten sich dort 1.829 Bildpixel. Danach blieben der markierte Schriftblock und die Bildpixel darin erhalten. Beide Fragmente stehen mit Prüfgrund im Bericht.
+
+Auf der vorab markierten Seite 21 wurden vier von neun Stellen jeweils gelesen, der richtigen Blase zugeordnet und sichtbar gesetzt. Eine zweite, breiter verbundene Doppelblase wurde weiterhin als eine Region ausgegeben. In Pepper & Carrot blieben die vier Dialoge korrekt zugeordnet und sichtbar gesetzt. Buchcover und Soundeffekt auf Seite 5 blieben auch in der Freigabeprobe pixelgleich. Der Zeilensatz auf Seite 4 änderte am geprüften Blasenrand vorher 61 farbige Pixel. Mit dem Farbrandschutz waren es null. Auf sechs wiederverwendeten eigenen Seiten waren 77 von 84 Buchstaben- und Ziffernfolgen freigegeben, 76 Stellen erhielten sichtbaren deutschen Satz. Der Vergleich ignoriert Leerzeichen und Interpunktion und zählt nur die vorab markierten Stellen.
+
+Auf einer neu gezeichneten Seite blieben der markierte Schriftblock mit weißem Saum und die eng verbundene Doppelblase im Original. Die Freigabeprobe änderte im Schriftblock 3.777 Pixel in der Baseline und danach null. Ein korrekt gelesener Nachbardialog wurde in beiden Ständen gleich gesetzt. Eine Zahl in der eigenen Infobox blieb falsch freigegeben.
+
+Die Stichprobe mit 76 sichtbaren Stellen auf den sechs eigenen Seiten wurde direkt nach der OCR gesetzt. Ein separater Satzlauf aus gespeicherter OCR fand auf der ersten eigenen Seite sieben der 14 Masken wieder. Der Effekt ließ sich mit derselben Seite auch in der Baseline reproduzieren.
+
+Die OCR-Stichprobe erforderte keine Entscheidung von Gemma. In einer getrennten lokalen Sprachprobe mit `gemma3:1b` brach der Kaltstart mit dem bisherigen Zeitlimit von 25 Sekunden ab. Eine Messung mit längerem Zeitlimit lieferte nach 98,31 Sekunden die erwarteten Entscheidungen. Ein weiterer Aufruf über die App-Funktion mit dem neuen Limit von 120 Sekunden lieferte dieselben Entscheidungen in 5,73 Sekunden. Ollama meldete das Modell vollständig im Grafikspeicher.
+
+Im Gesamtlauf bestanden 352 Tests, vier wurden übersprungen. Nach der Ergänzung des Farbrandschutzes bestanden die 30 gezielt wiederholten OCR- und Satztests.
+
+Die Farbstichprobe stammt aus [Pepper & Carrot, Folge 8 von David Revoy, englische Übersetzung Alex Gryson](https://www.peppercarrot.com/en/webcomic/ep08_Pepper-s-Birthday-Party.html). Die lokalen Ausschnitte mit deutschem Testsatz stehen unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Berichte, Löschmasken und Sichtvergleich liegen außerhalb von Git in `%TEMP%/umt-universal-e9ca181/windows-ocr-20261221`.
+
 ## Getrennte Dialoge am 18. Dezember 2026
 
 Nur englische OCR mit CUDA. Auf Tokyo Ghoul:re Kapitel 2, Seiten 5, 6, 9, 12, 14 und 16 wurden die Buchstabenfolgen von 31 ausgewählten Textstellen jeweils einzeln gefunden. Auf den zuvor ungenutzten Seiten 18 und 19 stimmten 13 weitere markierte Stellen. In der verkleinerten Vorschau war FURIOUS fälschlich als FORENSICS notiert. Das vergrößerte Original bestätigte die OCR. Vergleich pro Seite ohne Satzzeichen, Ziffern und Leerzeichen, ergänzende Sichtprüfung der Reihenfolge. Keine vollständige Seitenbewertung. Seite 9 benötigte im abschließenden Lauf 20,43 Sekunden, Pepper & Carrot Folge 7 Seite 4 benötigte 8,31 Sekunden. Die vier markierten Blasen wurden vollständig gelesen. In Folge 8 Seite 2 ist die Aufschrift auf dem Brief lesbar, der Hintergrund bleibt geschützt.

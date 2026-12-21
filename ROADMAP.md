@@ -1,6 +1,6 @@
 # Roadmap
 
-Nächste OCR-Prüfung mit sehr kleinen Doppelblasen und unvollständigen Randzeilen. Weitere unabhängige Seiten vor der Erkennung markieren.
+Die Windows-Prüfung umfasst sehr kleine Doppelblasen, unvollständige Konturschrift und Kleingedrucktes. Unsichere Teile verbundener Blasen und freistehender Schrift bleiben im Original. Nächste OCR-Prüfung mit breiter verbundenen Blasen und kleinen Infoboxen mit Zahlen. Weitere unabhängige Seiten vor der Erkennung markieren.
 
 Die CUDA-Beschleunigung für Baberus Bildencoder wurde auf elf Seiten geprüft. Weitere Laufzeitmessungen sollen die tatsächliche Zahl der Baberu-Lesungen einbeziehen.
 
