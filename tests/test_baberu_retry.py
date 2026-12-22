@@ -11,6 +11,11 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_punctuation_loop_excludes_short_replies_and_text(self):
+        self.assertTrue(baberu_retry.punctuation_loop(" [ ] " * 20))
+        for value in ("...?!", "!? " * 10, "A" + "!" * 32, "1" * 40, "☆" * 30):
+            self.assertFalse(baberu_retry.punctuation_loop(value))
+
     def test_missing_letter_requires_word_and_line_agreement(self):
         gray = np.full((28, 110), 255, np.uint8)
         for x in range(5, 65, 10):

@@ -15,6 +15,13 @@ def _normalized(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("’", "'").split())
 
 
+def punctuation_loop(text):
+    """A long decoder loop without any letters is not a usable transcription."""
+    symbols = "".join(text.split())
+    return (len(symbols) >= 24 and len(set(symbols)) <= 3
+            and all(unicodedata.category(c).startswith("P") for c in symbols))
+
+
 def missing_letter(gray, boxes, original, assets):
     """Require an extra tall component, a word read and a matching full line."""
     tokens = original.split()

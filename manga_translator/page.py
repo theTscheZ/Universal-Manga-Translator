@@ -833,11 +833,13 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
         elif language == "en" and original.strip().upper() == "O" and not region.detected_text:
             record.update(status="ocr_unsicher", reason="Einzelner Kreis ohne weiteren Text")
-        elif (extended and language == "en" and not original
-              and (confirmed := _retry_plain_rows(gray, region, original, assets))):
+        elif (extended and language == "en" and (not original or baberu_retry.punctuation_loop(original))
+              and (confirmed := _retry_plain_rows(gray, region, "", assets))):
+            if original:
+                record["baberu_first_pass"] = original
             record.update(original=confirmed, reader="baberu", text_confirmed=True, status="offen",
                           glyph_mask="rows", baberu_recheck_status="bestätigt",
-                          reason="Leere Erstlesung anhand der vollständigen Textzeilen korrigiert")
+                          reason="Erstlesung ohne Buchstaben anhand der vollständigen Textzeilen korrigiert")
         elif compatible:
             boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
             coverage = 0.0
