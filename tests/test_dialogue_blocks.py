@@ -118,6 +118,25 @@ class DialogueTests(TestCase):
             self.assertEqual([text for _, text in result], ["FIRST", "LAST"])
             self.assertLessEqual(result[0][0][1]+result[0][0][3], result[1][0][1])
 
+    def test_staggered_rows_can_share_a_baseline_band_without_sharing_ink(self):
+        paragraph(self.gray, 80, 20, 3)
+        paragraph(self.gray, 19, 63, 3)
+        pair = dialogue_blocks.staggered_pair(self.gray, self.region)
+        self.assertIsNotNone(pair)
+        self.assertEqual(sum(mask.sum() for _, mask in pair), (self.gray < 155).sum())
+        with patch.object(baberu, "read", side_effect=["FIRST", "FIRST", "SECOND", "SECOND"]):
+            result = page._separate_dialogue(self.gray, self.region, Path("."), True)
+        self.assertEqual([text for _, text in result], ["FIRST", "SECOND"])
+        self.gray[140:152, 47:51] = 0
+        self.assertIsNone(dialogue_blocks.staggered_pair(self.gray, self.region))
+
+    def test_staggered_rows_reject_shared_punctuation(self):
+        paragraph(self.gray, 71, 20, 3)
+        paragraph(self.gray, 19, 63, 3)
+        self.assertIsNotNone(dialogue_blocks.staggered_pair(self.gray, self.region))
+        self.gray[61:63, 68] = 0
+        self.assertIsNone(dialogue_blocks.staggered_pair(self.gray, self.region))
+
     def test_nested_balloon_pair_needs_two_text_interiors(self):
         children = [detector.rectangle((x, 25, 70, 105)) for x in (10, 104)]
         paragraph(self.gray, 20, 50)

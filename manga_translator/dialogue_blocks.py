@@ -49,11 +49,68 @@ def _seams(mask, size):
             yield columns, max(seams)[1]
 
 
+def staggered_pair(gray, region):
+    """Find a step between two paragraphs whose adjacent lines overlap in height."""
+    x, y, w, h = region.box
+    if region.detected_text or min(w, h) < 48 or max(w, h) > 360:
+        return None
+    ink = (region.crop(gray) < 155) & (region.mask > 0)
+    _, tags, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    _, top, width, height, area = stats.T
+    ids = np.flatnonzero((height >= 6) & (height <= 40) & (area >= height) & (width <= 6*height))
+    if not 8 <= len(ids) <= 160:
+        return None
+    size = int(np.median(height[ids]))
+    ids = ids[(height[ids] >= .7*size) & (height[ids] <= 1.4*size)]
+    ids = ids[np.argsort(top[ids])]
+    groups = np.split(ids, np.flatnonzero(np.diff(top[ids]) > .4*size)+1)
+    if len(groups) < 4:
+        return None
+    rows = []
+    for group in groups:
+        l, t = stats[group, :2].min(axis=0)
+        r, b = (stats[group, :2]+stats[group, 2:4]).max(axis=0)
+        rows.append((int(l), int(t), int(r-l), int(b-t)))
+    for i in range(2, len(rows)-1):
+        a, b, u, v = rows[i-1]
+        c, d, p, q = rows[i]
+        if not (-.35*size <= d-b-v <= .35*size and max(c-a-u, a-c-p) >= .5*size):
+            continue
+        # A normal word space cannot separate two complete blocks with
+        # distinct horizontal centers and a common pitch on either side.
+        parts = []
+        assigned = np.zeros_like(ink)
+        for section, components in ((rows[:i], groups[:i]), (rows[i:], groups[i:])):
+            centers = [l+rw/2 for l, _, rw, _ in section]
+            gaps = np.diff([t for _, t, _, _ in section])
+            if np.ptp(centers) > 1.5*size or min(gaps) < size or max(gaps) > 2.4*size:
+                break
+            left = max(0, min(r[0] for r in section)-3)
+            right = min(w, max(r[0]+r[2] for r in section)+3)
+            start = max(0, section[0][1]-3)
+            end = min(h, section[-1][1]+section[-1][3]+3)
+            # Use whole connected components. Cutting across the bounding
+            # rectangle would pick up the first strokes of the other line.
+            scope = tags[start:end, left:right]
+            small = (height[scope] < .7*size) & (area[scope] > 1)
+            part = np.isin(scope, np.concatenate(components)) | small
+            if np.any(assigned[start:end, left:right] & part):
+                # Even a punctuation mark must belong to only one reading.
+                break
+            assigned[start:end, left:right] |= part
+            parts.append(((x+left, y+start, right-left, end-start), part))
+        if len(parts) == 2 and not np.any(ink & ~assigned & (area[tags] >= size)):
+            return parts
+    return None
+
+
 def candidates(gray, region):
-    """Propose two disjoint boxes and their visible ink for mask validation."""
+    """Propose two boxes with disjoint ink for mask validation."""
     x, y, w, h = region.box
     if min(w, h) < 48 or max(w, h) > 720:
         return
+    if pair := staggered_pair(gray, region):
+        yield False, pair
     ink = (region.crop(gray) < 155) & (region.mask > 0)
     if not .008 < ink.mean() < .32:
         return

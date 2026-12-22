@@ -271,6 +271,8 @@ def _separate_dialogue(gray, region, assets, right_to_left):
     """Return two confirmed readings, [] for no split, or None for an unsafe diagonal pair."""
     unresolved = []
     for columns, parts in dialogue_blocks.candidates(gray, region):
+        if not columns and parts[0][0][1] + parts[0][0][3] > parts[1][0][1]:
+            unresolved = None
         if columns:
             bands = [np.flatnonzero(ink.any(axis=1)) + box[1] for box, ink in parts]
             if bands[0][-1] < bands[1][0] or bands[1][-1] < bands[0][0]:
@@ -518,6 +520,8 @@ def _superseded_outline(region, gray, size, area):
     if size > 45 and ratio < .25 and np.mean(region.crop(gray) < 155) > .55:
         return True
     if not region.extra_outline or _plain_dialogue(region, gray):
+        return False
+    if dialogue_blocks.staggered_pair(gray, region):
         return False
     return (_secondary_outline(region, gray) or
             ((ratio > 4 or ratio < .35) and np.mean(region.crop(gray) < 155) > .20))
