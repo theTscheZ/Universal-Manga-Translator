@@ -759,6 +759,18 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     dilate = lambda mask, n: cv2.dilate(mask.astype(np.uint8),
                                        np.ones((n * 2 + 1, n * 2 + 1), np.uint8)) > 0
     footprint = dilate(core, pad)
+    if region.detected_text:
+        # A detector crop often cuts through the balloon wall itself. Keep
+        # strokes which run out of the crop separate from enclosed glyphs.
+        _, labels = cv2.connectedComponents(raw.astype(np.uint8))
+        boundary = np.unique(np.concatenate((labels[0], labels[-1], labels[:, 0], labels[:, -1])))
+        wall = raw & np.isin(labels, boundary)
+        if wall.any():
+            if np.count_nonzero(wall & exact) > .12 * np.count_nonzero(exact):
+                return None
+            footprint &= ~dilate(wall, 1)
+            if any(not (exact & footprint)[y:y+h, x:x+w].any() for x, y, w, h in boxes):
+                return None
     # Include antialiasing and just the adjacent dark ink, never propagate
     # through a connected component that could include an entire drawing.
     erase = dilate(raw & footprint, 1) & footprint
@@ -820,7 +832,8 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
 
 
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
-            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False):
+            dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False,
+            enclosed_paper=False):
     if _oversized_word(reading):
         return "tinte_am_rand", None, None
     source = region.crop(rgb)
@@ -954,7 +967,7 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     erase_area = safe
     clipped = False
     if not region.detected_text:
-        outline_margin = np.ones((5, 5), np.uint8)
+        outline_margin = np.ones((3, 3) if enclosed_paper else (5, 5), np.uint8)
         erase_area = cv2.erode(region.mask, outline_margin, borderType=cv2.BORDER_CONSTANT, borderValue=0)
         raw = (grayscale < threshold) & (region.mask > 0)
         if np.any(ink & (erase_area == 0)):

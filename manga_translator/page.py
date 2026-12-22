@@ -1151,6 +1151,45 @@ def _colored_rim(source):
         return np.isin(labels, art)
 
 
+def _enclosing_balloon(gray, region, reading):
+    """Look beyond a detector crop for a closed, text-only paper interior."""
+    x, y, w, h = region.box
+    if reading.vertical or not reading.words or max(w, h) > 320:
+        return None
+    margin = min(96, max(w, h))
+    left, top = max(0, x-margin), max(0, y-margin)
+    crop = gray[top:y+h+margin, left:x+w+margin]
+    paper = (crop >= 215).astype(np.uint8)
+    center = (float(x-left+w/2), float(y-top+h/2))
+    for diameter in (1, 5):
+        # A tiny break in the contour may join the paper to the panel.
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (diameter, diameter))
+        clean = cv2.morphologyEx(paper, cv2.MORPH_OPEN, kernel)
+        contours, hierarchy = cv2.findContours(clean, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        for i, contour in enumerate(contours):
+            a, b, width, height = cv2.boundingRect(contour)
+            if (hierarchy[0, i, 3] != -1 or min(a, b, crop.shape[1]-a-width, crop.shape[0]-b-height) < 2
+                    or not .85*w <= width <= 2*w or not 1.15*h <= height <= 4*h
+                    or cv2.pointPolygonTest(contour, center, False) <= 0):
+                continue
+            area = cv2.contourArea(contour)
+            if area < .65*width*height or area < .89*cv2.contourArea(cv2.convexHull(contour)):
+                continue
+            mask = np.zeros((height, width), np.uint8)
+            cv2.drawContours(mask, [contour - np.array([a, b], np.int32)], 0, 255, cv2.FILLED)
+            balloon = ocr.Region((left+a, top+b, width, height), mask)
+            words = [(l+x-left-a, t+y-top-b, u, v) for l, t, u, v in reading.words]
+            if any(l < 0 or t < 0 or l+u > width or t+v > height for l, t, u, v in words):
+                continue
+            local = ocr.Reading(reading.language, reading.text, reading.confidence, words, False, reading.word_texts)
+            ink = (balloon.crop(gray) < 155) & (mask > 0)
+            if (not .015 < ink.mean() < .32 or np.any(ink & (render._word_areas(balloon, local) == 0))
+                    or any(not ink[t:t+v, l:l+u].any() for l, t, u, v in words)):
+                continue
+            return balloon, local
+    return None
+
+
 def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold, *,
                           custom_fonts, dry_run):
     # Old all-row slices were stored for a tighter text layout, not to crop
@@ -1338,7 +1377,17 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     # ink and would otherwise hide the requested fallback.
                     status, style, method = normal(dry_run or try_force)
                 recovered_normally = False
-                if (rim is None and status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
+                enclosed = None
+                if (rim is None and contact is None and region.detected_text and not proposal.get("contact_dialogue")
+                        and status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"}
+                        and proposal.get("text_confirmed") and reading.language == "en"):
+                    enclosed = _enclosing_balloon(gray, region, reading)
+                    if enclosed:
+                        balloon, local = enclosed
+                        status, style, method = render.replace(pixels, gray, balloon, local, text, fonts,
+                                                              enclosed_paper=True, **options)
+                        recovered_normally = status == "übersetzt"
+                if (not enclosed and rim is None and status in {"tinte_am_rand", "text_passt_nicht"} and proposal.get("detector") in {"koharu", "comic"}
                         and proposal.get("text_confirmed") and reading.language == "en"
                         and (recovered := dark_lettering.positioned_candidate(pixels, region, reading))):
                     repaired = dark_lettering.replace(pixels, recovered, text, fonts, **options)
@@ -1346,7 +1395,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         status, style, method = repaired
                         recovered_normally = True
                 forced = None
-                if try_force and rim is None and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (
+                if not enclosed and try_force and rim is None and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (
                         status == "übersetzt" and contact is None and
                         (proposal.get("edge_sliver") or "rand_geclippt" in (method or "").split("+")))):
                     forced = _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, threshold,

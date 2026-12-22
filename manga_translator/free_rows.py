@@ -52,11 +52,19 @@ def adjacent_lettering(gray, box, size):
     margin = round(2.4 * size)
     left, top = max(0, x - margin), max(0, y - margin)
     crop = gray[top:y+height+margin, left:x+width+margin]
-    if np.mean(crop > 215) > .64:
-        return False
     x, y = x-left, y-top
     right, bottom = x+width, y+height
     _, labels, stats, _ = cv2.connectedComponentsWithStats((crop < 115).astype(np.uint8))
+    # One omitted letter is too small to form a second row. At the page
+    # edge even that one letter can reveal a cut-off caption.
+    for a, b, w, h, area in stats[1:]:
+        gap = max(x-a-w, a-right)
+        if (-min(w*.4, size*.25) <= gap <= .35*size and .65*size <= h <= 1.35*size and .2*h <= w <= 1.4*h
+                and abs(b+h-bottom) <= .3*size and .15*w*h <= area <= .85*w*h
+                and (left+a <= .5*size or left+a+w >= gray.shape[1]-.5*size)):
+            return True
+    if np.mean(crop > 215) > .64:
+        return False
     for a, b, end, base, other_size, glyphs in _lines(crop, labels, stats):
         if len(glyphs) < 3 or not .65 * size <= other_size <= 1.45 * size:
             continue
@@ -188,8 +196,10 @@ def detect(gray):
                 if (ww <= .22*height and hh*.1 <= ww and area >= .65*ww*hh
                         and abs(yy-b) <= .16*height and abs(yy+hh-d) <= .16*height
                         and 0 < xx-a and xx+ww < c
-                        and any(0 <= xx-stats[j, 0]-stats[j, 2] <= .35*height for j in group)
-                        and any(0 <= stats[j, 0]-xx-ww <= .35*height for j in group)):
+                        and any(0 <= xx-stats[j, 0]-stats[j, 2] <= .85*height for j in group)
+                        and any(0 <= stats[j, 0]-xx-ww <= .85*height for j in group)
+                        and any(0 <= max(xx-stats[j, 0]-stats[j, 2], stats[j, 0]-xx-ww) <= .35*height
+                                for j in group)):
                     ids.append(i)
                     if expected is not None:
                         expected += 1

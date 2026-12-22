@@ -18,6 +18,22 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ForceEdgeTests(TestCase):
+    def test_tight_detector_can_use_closed_paper_but_not_another_line(self):
+        image = Image.new("L", (180, 160), 180)
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((41, 22, 139, 138), fill=255, outline=0, width=3)
+        for x in range(63, 119, 10):
+            draw.rectangle((x, 74, x+5, 85), fill=0)
+        region = page.detector.rectangle((59, 70, 63, 20))
+        reading = ocr.Reading("en", "Original", 90, [(4, 4, 56, 12)], False)
+        self.assertIsNone(page._enclosing_balloon(np.array(image), region, reading))
+        region = page.detector.rectangle((59, 62, 63, 36))
+        reading.words = [(4, 12, 56, 12)]
+        balloon, local = page._enclosing_balloon(np.array(image), region, reading)
+        self.assertEqual(balloon.box[0]+local.words[0][0], 63)
+        draw.rectangle((84, 49, 98, 58), fill=0)
+        self.assertIsNone(page._enclosing_balloon(np.array(image), region, reading))
+
     def setUp(self):
         pixels = np.full((80, 120, 3), 255, np.uint8)
         mask = np.full((80, 120), 255, np.uint8)

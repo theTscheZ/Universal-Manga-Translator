@@ -131,6 +131,19 @@ class DialogueTests(TestCase):
         [candidate] = free_rows.detect(self.gray)
         self.assertTrue(np.all(np.asarray(candidate.ocr_image)[4:14, 22] == 0))
 
+    def test_narrow_stem_after_word_space_is_not_lost(self):
+        paragraph(self.gray, 30, 42, 1)
+        paragraph(self.gray, 87, 42, 1)
+        self.gray[42:52, 84] = 0
+        [candidate] = free_rows.detect(self.gray)
+        self.assertTrue(np.all(np.asarray(candidate.ocr_image)[4:14, 58] == 0))
+
+    def test_crop_with_one_missing_letter_at_page_edge(self):
+        paragraph(self.gray, 3, 42, 1)
+        self.assertTrue(free_rows.adjacent_lettering(self.gray, (11, 40, 45, 14), 10))
+        self.gray[42:52, :11] = 255
+        self.assertFalse(free_rows.adjacent_lettering(self.gray, (11, 40, 45, 14), 10))
+
     def test_joined_contour_requires_ink_in_both_interiors(self):
         mask = np.zeros_like(self.gray)
         cv2.ellipse(mask, (53, 105), (32, 44), 0, 0, 360, 255, -1)
