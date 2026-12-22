@@ -4,6 +4,7 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -12,6 +13,43 @@ from . import baberu
 
 def _normalized(value):
     return " ".join(unicodedata.normalize("NFKC", value).casefold().replace("’", "'").split())
+
+
+def missing_letter(gray, boxes, original, assets):
+    """Require an extra tall component, a word read and a matching full line."""
+    tokens = original.split()
+    if len(tokens) != len(boxes) or len(tokens) < 2:
+        return None
+
+    def read(left, top, right, bottom):
+        crop = gray[max(0, top-2):bottom+2, max(0, left-2):right+2]
+        view = ImageOps.expand(Image.fromarray(crop), border=4, fill=255)
+        return baberu.read(view.convert("RGB"), assets).strip()
+
+    for i, ((x, y, w, h), token) in enumerate(zip(boxes, tokens)):
+        if not (9 <= h <= 48 and re.fullmatch(r"[(]?[A-Z]{4,16}[)]?", token)):
+            continue
+        line = [j for j, (_, t, _, v) in enumerate(boxes) if abs(t+v/2-y-h/2) < .45*h]
+        if len(line) < 2 or line != list(range(line[0], line[-1]+1)):
+            continue
+        ink = gray[max(0, y-1):y+h+1, max(0, x-1):x+w+1] < 90
+        if not ink.size:
+            continue
+        stats = cv2.connectedComponentsWithStats(ink.astype(np.uint8), connectivity=4)[2][1:]
+        if np.count_nonzero(stats[:, 3] >= .65*h) != len(token)+1:
+            continue
+        word = read(x, y, x+w, y+h)
+        if len(word) != len(token)+1 or not any(
+                'A' <= ch <= 'Z' and word[:k]+word[k+1:] == token for k, ch in enumerate(word)):
+            continue
+        tokens[i] = word
+        bounds = [boxes[j] for j in line]
+        row = read(min(a for a, _, _, _ in bounds), min(b for _, b, _, _ in bounds),
+                   max(a+c for a, _, c, _ in bounds), max(b+d for _, b, _, d in bounds))
+        if _normalized(row) != _normalized(" ".join(tokens[j] for j in line)):
+            return ""
+        return " ".join(tokens)
+    return None
 
 
 # Narrow English checks, not a grammar validator. These only spend another

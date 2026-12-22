@@ -11,6 +11,20 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_missing_letter_requires_word_and_line_agreement(self):
+        gray = np.full((28, 110), 255, np.uint8)
+        for x in range(5, 65, 10):
+            gray[5:20, x:x+5] = 0
+        boxes = [(5, 5, 55, 15), (72, 5, 28, 15)]
+        for word, row, expected in [("LETTER", "LETTER BOX", "LETTER BOX"),
+                                    ("LETTER", "LETER BOX", ""),
+                                    ("BETTER", None, None)]:
+            with patch.object(baberu_retry.baberu, "read", side_effect=[word, row]):
+                self.assertEqual(baberu_retry.missing_letter(gray, boxes, "LETER BOX", Path(".")), expected)
+        with patch.object(baberu_retry.baberu, "read") as read:
+            self.assertIsNone(baberu_retry.missing_letter(gray, boxes, "LETTER BOX", Path(".")))
+            read.assert_not_called()
+
     def setUp(self):
         self.ink = np.zeros((185, 90), dtype=bool)
         for y in range(55, 140, 11):

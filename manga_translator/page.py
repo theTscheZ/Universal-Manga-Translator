@@ -1010,6 +1010,19 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     record.update(status="ocr_unsicher", reason="Schräge Schriftfragmente, möglicher Soundeffekt")
                     records.append(record)
                     continue
+                if (extended and stable and language == "en" and not vertical and not malformed
+                        and record.get("baberu_recheck_status") != "kein_konsens"):
+                    revised = baberu_retry.missing_letter(region.crop(gray), boxes, original, assets)
+                    if revised == "":
+                        record.update(status="ocr_unsicher", baberu_recheck_status="kein_konsens",
+                                      reason="Zeichenanzahl, Wort und Zeile widersprechen sich")
+                        records.append(record)
+                        continue
+                    if revised:
+                        record.setdefault("baberu_first_pass", original)
+                        record.update(original=revised, baberu_retry="Zeichenanzahl, Wort und Zeile",
+                                      baberu_recheck_status="bestätigt")
+                        original = revised
                 reading.text = original
                 tokens = original.split()
                 reading.word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
