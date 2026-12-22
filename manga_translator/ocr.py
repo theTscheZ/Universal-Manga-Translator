@@ -129,18 +129,34 @@ def dark_balloons(gray):
         yield from _split_touching(region)
 
 
+def _screen_leak(gray, parent, child, bands):
+    """A pale connection can pull tall artwork into a balloon's text mask."""
+    x, y, w, h = parent.box
+    a, b, width, height = child.box
+    if not .25*w*h < width*height < .72*w*h:
+        return False
+    outside = parent.mask > 0
+    overlap = outside[b-y:b-y+height, a-x:a-x+width]
+    if np.mean(overlap[child.mask > 0]) < .97:
+        return False
+    overlap[child.mask > 0] = False
+    other = outside & (parent.crop(gray) < 155)
+    stats = cv2.connectedComponentsWithStats(other.astype(np.uint8))[2][1:]
+    typical = np.median([len(band) for band in bands])
+    return bool(np.any(stats[:, cv2.CC_STAT_HEIGHT] >= 3*typical))
+
+
 def _nested_balloons(gray, regions, inner):
     """A pale screen may connect two white balloons to the panel frame."""
     for parent in regions:
         x, y, w, h = parent.box
-        if parent.mask.mean() < .9*255:
-            yield parent
-            continue
+        rectangular = parent.mask.mean() >= .9*255
         children = []
+        tighter = []
         for region in inner:
             a, b, width, height = region.box
-            if not (x < a and y < b and a+width < x+w and b+height < y+h
-                    and .07*w*h < width*height < .6*w*h and not covered(region.box, children, .1)):
+            if not (x <= a and y <= b and a+width <= x+w and b+height <= y+h
+                    and .07*w*h < width*height < .72*w*h):
                 continue
             ink = (region.crop(gray) < 155) & (region.mask > 0)
             if not .02 < ink.mean() < .3:
@@ -148,10 +164,17 @@ def _nested_balloons(gray, regions, inner):
             rows = np.flatnonzero(ink.any(axis=1))
             bands = np.split(rows, np.flatnonzero(np.diff(rows) > 2)+1)
             if 2 <= len(bands) <= 10 and all(5 <= len(band) <= 40 for band in bands):
-                region.extra_outline = True
-                children.append(region)
+                if (rectangular and x < a and y < b and a+width < x+w and b+height < y+h
+                        and width*height < .6*w*h and not covered(region.box, children, .1)):
+                    region.extra_outline = True
+                    children.append(region)
+                if _screen_leak(gray, parent, region, bands):
+                    tighter.append(region)
         if len(children) >= 2:
             yield from children
+        elif len(tighter) == 1 and not rectangular:
+            tighter[0].extra_outline = True
+            yield tighter[0]
         else:
             yield parent
 

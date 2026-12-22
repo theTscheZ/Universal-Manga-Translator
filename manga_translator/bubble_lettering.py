@@ -19,17 +19,18 @@ class Candidate:
     textured: bool = False
 
 
-def row_candidate(gray, region):
+def row_candidate(gray, region, *, split=False):
     """Reconstruct horizontal lines on plain paper without OCR word boxes."""
     crop = region.crop(gray)
     h, w = crop.shape
-    if not (25 <= w <= 320 and 25 <= h <= 360 and np.mean(crop > 225) > .62):
-        return None
     valid = region.mask > 0
+    paper = crop[valid] if split else crop
+    if not (25 <= w <= 320 and 25 <= h <= 360 and paper.size and np.mean(paper > 225) > .62):
+        return None
     raw = crop < 155
     _, tags, stats, _ = cv2.connectedComponentsWithStats(raw.astype(np.uint8))
     ids = [i for i, (x, y, width, height, area) in enumerate(stats[1:], 1)
-           if 5 <= height <= min(44, h*.35) and width <= height*5 and area >= height
+           if 5 <= height <= min(44, h*.35) and width <= height*(6 if split else 5) and area >= height
            and y > 1 and y+height < h-1 and x >= 1 and x+width < w
            and valid[y:y+height, x:x+width].any()]
     if not 1 <= len(ids) <= 120:

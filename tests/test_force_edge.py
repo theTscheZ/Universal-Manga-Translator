@@ -58,6 +58,17 @@ class ForceEdgeTests(TestCase):
         self.assertFalse(changed[:27, :12].any())
         self.assertFalse(changed[47:, :12].any())
 
+    def test_tall_artwork_in_an_old_word_list_is_not_overpainted(self):
+        boxes = [(11, 30, 5, 14), (18, 30, 4, 14), (26, 30, 3, 14),
+                 (31, 30, 6, 14), (41, 12, 12, 56)]
+        draw = ImageDraw.Draw(self.image)
+        draw.rectangle((32, 30, 35, 43), fill="black")
+        draw.line((42, 12, 52, 67), fill="black", width=3)
+        original = np.array(self.image)
+        result, rows = self.typeset(force=True, reading=dict(self.proposal["reading"], words=boxes))
+        self.assertNotEqual(rows[0]["status"], "übersetzt")
+        np.testing.assert_array_equal(np.asarray(result), original)
+
     def test_saved_render_uses_the_switch_and_reports_the_overpaint(self):
         analysis = {"language": "en", "seconds": {}, "regions": [self.proposal]}
         draft = {"translations": ["Hallo!"], "transcript": [], "tight": False, "timing": 0.0}

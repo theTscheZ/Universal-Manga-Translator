@@ -278,9 +278,16 @@ def _separate_dialogue(gray, region, assets, right_to_left):
         checked = []
         for box, ink in parts:
             part = detector.rectangle(box) if region.detected_text else _slice_region(region, box)
-            found = bubble_lettering.row_candidate(gray, part)
-            if found is None or not np.array_equal(ink, found.letters):
+            found = bubble_lettering.row_candidate(gray, part, split=not region.detected_text)
+            if found is None or np.any(found.letters & ~ink):
                 break
+            if np.any(missing := ink & ~found.letters):
+                # The clipped balloon wall can contribute isolated pixels
+                # to the proposed mask. Leave those pixels untouched.
+                interior = cv2.erode(part.mask, np.ones((3, 3), np.uint8))
+                if (region.detected_text or np.any(missing & (interior > 0))
+                        or np.any(cv2.boxFilter(ink.astype(np.uint8), -1, (3, 3), normalize=False)[missing] > 1)):
+                    break
             checked.append((part, found))
         if len(checked) != 2:
             continue
@@ -1233,7 +1240,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         parent = _slice_region(container, box) if container else None
                     found = None
                     if parent:
-                        found = (bubble_lettering.row_candidate(gray, parent) if proposal["glyph_mask"] == "rows"
+                        found = (bubble_lettering.row_candidate(gray, parent, split=bool(proposal.get("region_slice")))
+                                 if proposal["glyph_mask"] == "rows"
                                  else bubble_lettering.candidate(gray, parent, open_rim=proposal["glyph_mask"] == "bubble_rim"))
                         if found is not None and parent.detected_text:
                             rim = _colored_rim(parent.crop(pixels))

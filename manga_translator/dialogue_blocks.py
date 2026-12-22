@@ -61,26 +61,44 @@ def candidates(gray, region):
     _, _, width, height, area = stats.T
     ids = np.flatnonzero((height >= 6) & (height <= 40) & (width <= height*4)
                          & (area >= height*1.35) & (area <= width*height*.95))
-    if not 8 <= len(ids) <= 240:
+    if not 6 <= len(ids) <= 240:
         return
+    sparse = len(ids) < 8
     size = int(np.median(height[ids]))
-    ids = ids[(height[ids] >= size*.68) & (height[ids] <= size*1.5)]
+    # A row may consist of a fused word and a single remaining character.
+    # Estimate the scale from ordinary components before admitting wide ones.
+    ids = np.flatnonzero((height >= max(5, size*.65)) & (height <= size*1.5)
+                         & (width <= height*6) & (area >= height*1.35)
+                         & (area <= width*height*.95))
+    if len(ids) > 240:
+        return
     # Isolated dots and fragments of the surrounding contour cannot start
     # their own paragraph. Reattach punctuation after finding the split.
-    ids = [i for i in ids if np.count_nonzero(abs(stats[ids, 1]-stats[i, 1]) < size*.35) >= 2]
+    ids = [i for i in ids if np.count_nonzero(abs(stats[ids, 1]-stats[i, 1]) < size*.4) >= 2]
     if not ids:
         return
     letters = np.isin(tags, ids)
     for columns, seam in _seams(letters, size):
+        if sparse:
+            # Two short replies can contain very few connected components.
+            # Require a full paragraph break inside a real balloon.
+            rows = np.flatnonzero(letters.any(axis=1))
+            if columns or region.detected_text or np.max(np.diff(rows)) < 4*size:
+                continue
         side = (np.arange(w)[None, :] if columns else np.arange(h)[:, None]) < seam
         parts = []
         for scope in (side, ~side):
             block = letters & scope
             near = cv2.dilate(block.astype(np.uint8), np.ones((size+1, 2*size+1), np.uint8))
             labels = np.unique(tags[(near > 0) & ink & scope])
-            keep = labels[(height[labels] <= size*1.55) & (width[labels] <= size*4)]
+            keep = labels[(height[labels] <= size*1.55) & ((width[labels] <= size*4) | np.isin(labels, ids))]
             core = np.isin(tags, keep)
             if np.any(core & ~scope):
+                break
+            # Do not silently drop a standalone final word or line that
+            # failed the row grouping above.
+            omitted = np.unique(tags[ink & scope & ~core])
+            if np.any((height[omitted] >= .6*size) & (area[omitted] >= size)):
                 break
             u, v, bw, bh = cv2.boundingRect(core.astype(np.uint8))
             pad = max(size, bh) if bh < size*1.6 else max(4, round(.4*size))

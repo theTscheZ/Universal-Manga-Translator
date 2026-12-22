@@ -50,6 +50,38 @@ class DialogueTests(TestCase):
         paragraph(self.gray, 21, 66, 1)
         self.assertFalse(list(dialogue_blocks.candidates(self.gray, self.region)))
 
+    def test_sparse_replies_need_a_wide_break_inside_a_contour(self):
+        for x, y in ((90, 30), (40, 105)):
+            paragraph(self.gray, x, y, 1)
+            self.gray[y:y+10, x+30:x+50] = 255
+            self.gray[y:y+10, x+3:x+6] = 0
+        [(_, pair)] = dialogue_blocks.candidates(self.gray, self.region)
+        self.assertEqual(len(pair), 2)
+        rectangle = detector.rectangle(self.region.box)
+        self.assertFalse(list(dialogue_blocks.candidates(self.gray, rectangle)))
+
+    def test_fused_row_is_kept_and_an_unassigned_word_blocks_partial_masks(self):
+        paragraph(self.gray, 40, 25, 2)
+        paragraph(self.gray, 60, 110, 3)
+        self.gray[127:137, 60:112] = 255
+        self.gray[127:137, 60:63] = 0
+        self.gray[127:130, 60:112] = 0
+        paragraph(self.gray, 116, 127, 1)
+        [(_, parts)] = dialogue_blocks.candidates(self.gray, self.region)
+        self.assertEqual(sum(mask.sum() for _, mask in parts), (self.gray < 155).sum())
+        self.gray[161:171, 75:80] = 0
+        self.assertFalse(list(dialogue_blocks.candidates(self.gray, self.region)))
+
+    def test_screen_connected_to_tall_art_uses_the_inner_balloon(self):
+        mask = self.region.mask.copy()
+        mask[:70, :65] = 0
+        parent = ocr.Region(self.region.box, mask)
+        child = ocr.Region((75, 0, 100, 145), mask[:145, 75:175].copy())
+        paragraph(self.gray, 94, 31)
+        self.assertEqual(list(ocr._nested_balloons(self.gray, [parent], [child])), [parent])
+        self.gray[90:150, 43:47] = 0
+        self.assertEqual(list(ocr._nested_balloons(self.gray, [parent], [child])), [child])
+
     def test_offset_paragraphs_preserve_top_to_bottom_order(self):
         paragraph(self.gray, 22, 16)
         paragraph(self.gray, 59, 100)

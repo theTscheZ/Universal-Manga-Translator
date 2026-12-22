@@ -704,6 +704,13 @@ def _outlined_edge(rgb, region, reading, text, fonts, *, custom_fonts=None, dry_
     return "übersetzt", "BoldItalic", "rand_erzwungen"
 
 
+def _oversized_word(reading):
+    # Older checkpoints may include part of a drawing beside several
+    # regular text rows. Do not treat that tall outlier as a word stencil.
+    heights = [box[3] for box in reading.words]
+    return not reading.vertical and len(heights) >= 5 and max(heights) >= 3 * np.median(heights)
+
+
 def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
                     custom_fonts=None, dry_run=False):
     """Last resort for confirmed positions: overpaint only near original glyphs."""
@@ -721,6 +728,8 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     if outlined := _outlined_edge(rgb, region, reading, text, fonts,
                                   custom_fonts=custom_fonts, dry_run=dry_run):
         return outlined
+    if _oversized_word(reading):
+        return None
     # Oversized word boxes can contain an entire part of the drawing.
     # For open lettering never use those boxes as an erase stencil.
     if (region.detected_text and not reading.vertical and len(boxes) >= 3
@@ -812,6 +821,8 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
 
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
             dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False):
+    if _oversized_word(reading):
+        return "tinte_am_rand", None, None
     source = region.crop(rgb)
     grayscale = region.crop(gray)
     allowed = _word_areas(region, reading)
