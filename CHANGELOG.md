@@ -1,5 +1,9 @@
 # Changelog
 
+## 22. Dezember 2026 · Kleine Dialoge und Raster
+
+Kurze Antworten, eng gedruckte Wörter und weit getrennte Beschriftungen lassen sich häufiger einzeln setzen. Die OCR unterscheidet regelmäßige Rasterpunkte von Satzzeichen. Schräge Kurztexte behalten ihre Neigung. Bei übergroßen Wortrahmen schützt der Satz die Zeichnung auch bei aktivierter Randoption.
+
 ## 22. Dezember 2026 · Schriftgröße und Zeilenbild
 
 Kurze Dialoge übernehmen nach Möglichkeit Größe, Zeilenabstand, Zeilenzahl und vertikale Position des Originals. Satzzeichen allein können den Schriftgrad weniger stark drücken. Separat erkannte Blasenzeilen folgen jetzt der gemessenen Strichstärke und Neigung. Einzelne fett markierte Wörter bleiben unterscheidbar.

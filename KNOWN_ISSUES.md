@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Einzelne vollständige Lesungen am Panelrand bleiben mit `tinte_am_rand` im Original. Bei zusammenhängenden Wortrahmen kann der Größenschutz auch mehrere echte Textzeilen zurückstellen. Alte OCR-Daten können die frühere, zu große Kontur enthalten. Für die engere Zuordnung ist eine neue Erkennung nötig.
+
 Die Versalhöhe ist eine Näherung. Handschrift, kleine kursive Zeichen und gemischte Schriftgrößen können zu abweichender Neigung oder Gewichtung führen. Bei langen Zieltexten oder durch Rasterpunkte unterbrochenen Freiflächen kann der Satz kleiner ausfallen oder mehr Zeilen brauchen. Die zusätzliche Zeilenmessung gilt für horizontale Dialoge bis 24 Wörter. Eine vollständig wirkende, falsch gelesene Zahl bleibt auch mit der Klammerprüfung möglich.
 
 Sehr kleine Doppelblasen und angeschnittene Konturschrift können weiter unvollständig gelesen werden. Als unsicher erkannte Fragmente bleiben zur Prüfung im Original. Breitere Verbindungen zwischen Blasen können weiterhin als eine Region durchkommen. Kleine Infoboxen können lesbare Wörter mit falschen Ziffern oder Satzzeichen mischen. Einzelne schräge Aufschriften haben nur eine Lesung ohne freigegebene Ersetzung.

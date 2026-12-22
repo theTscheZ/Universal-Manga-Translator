@@ -1,6 +1,7 @@
 """Find aligned Latin lettering with a light outline on variable backgrounds."""
 
 import re
+import unicodedata
 
 import cv2
 import numpy as np
@@ -95,7 +96,31 @@ def _thin_ends(gray, labels, stats, row):
     return left, top, right, bottom, size, group
 
 
-def _trailing_marks(stats, row):
+def _screen_dots(gray, labels, stats, bounds, size):
+    """Match tiny components to the paper pattern above and below the text."""
+    left, top, right, bottom = bounds
+    margin = min(size, 28)
+    x, y = max(0, left-3*size), max(0, top-margin)
+    crop = gray[y:bottom+margin, x:right+3*size]
+    known = np.ones(crop.shape, bool)
+    known[max(0, top-y-2):bottom-y+2] = False
+    if np.count_nonzero(known & (crop < 115)) < 20:
+        return set()
+    tile = dark_lettering._repeating_tile(np.repeat(crop[:, :, None], 3, axis=2), crop, known)
+    if tile is None:
+        return set()
+    local = labels[y:y+crop.shape[0], x:x+crop.shape[1]]
+    rows, cols = np.where(local > 0)
+    ids = local[rows, cols]
+    expected = tile[rows % tile.shape[0], cols % tile.shape[1], 0]
+    # A white halo can lighten the underlying dots. Keep any component
+    # with a darker stroke or a pixel outside the repeated pattern.
+    matches = (expected < 115) & (crop[rows, cols].astype(int) >= expected.astype(int) - 6)
+    unique, counts = np.unique(ids[matches], return_counts=True)
+    return set(unique[(counts == stats[unique, 4]) & (stats[unique, 2:4].max(axis=1) <= 4)])
+
+
+def _trailing_marks(stats, row, screen):
     """Pair detached !/? tops with baseline dots, even past the word margin."""
     _, top, right, bottom, size, _ = row
     x, y, w, h, area = stats.T
@@ -107,6 +132,8 @@ def _trailing_marks(stats, row):
     found = []
     edge = right
     for i in dots[np.argsort(x[dots])]:
+        if i in screen:
+            continue
         if x[i]-edge > size*.48:
             break
         # A slanted mark can have its dot slightly left of the stem.
@@ -150,6 +177,7 @@ def detect(gray):
                 # Short islands between outlined strokes are not letters.
                 expected = int(np.count_nonzero(stats[ids, 3] >= .8*size))
                 rows = [row]
+        screen = _screen_dots(gray, labels, stats, (left, top, right, bottom), size) if not large else set()
         # A narrow upright stem can be completely filled. Only include it
         # inside a line between two letters with the same baseline.
         for a, b, c, d, height, group in rows:
@@ -171,7 +199,7 @@ def detect(gray):
                 dots = []
                 for i in np.unique(labels[d-height//3:d+2, x0:a]):
                     xx, yy, ww, hh, area = stats[i]
-                    if (i and abs(yy+hh-d) <= height*.12 and 2 <= ww <= height*.3
+                    if (i and i not in screen and abs(yy+hh-d) <= height*.12 and 2 <= ww <= height*.3
                             and 2 <= hh <= height*.3 and area >= .5*ww*hh and xx+ww <= a):
                         dots.append(i)
                 dots.sort(key=lambda i: stats[i, 0])
@@ -181,7 +209,7 @@ def detect(gray):
                     ids.extend(dots)
                     left = min(left, int(stats[dots[0], 0]))
         for row in rows:
-            for i in _trailing_marks(stats, row):
+            for i in _trailing_marks(stats, row, screen):
                 ids.append(i)
                 right = max(right, int(stats[i, 0]+stats[i, 2]))
         short = len(ids) == 3 and not large and right-left >= 2.3*size
@@ -202,7 +230,7 @@ def detect(gray):
         # Include nearby dots, apostrophes and exclamation marks, never rays.
         for i in (() if large else np.unique(local)):
             a, b, w, h, area = stats[i]
-            if (i and area >= 3 and w <= size*.88 and h <= size*.81
+            if (i and i not in screen and area >= 3 and w <= size*.88 and h <= size*.81
                     and left-size*.2 <= a and a+w <= right+margin-1
                     and top-size*.1 <= b and b+h <= bottom+size*.26):
                 part = np.s_[b-1:b+h+1, a-1:a+w+1]
@@ -232,7 +260,7 @@ def detect(gray):
                                 border=4, fill="white")
         yield dark_lettering.Candidate((x, y, end-x, base-y), image, near & ~other, safe*255,
                                        size, outlined=True, floating=True, display_ink=ink if large else None,
-                                       expected_letters=expected)
+                                       expected_letters=expected, screen_ink=ink if screen else None)
 
 
 def _plausible(text, minimum=5):
@@ -244,14 +272,15 @@ def _plausible(text, minimum=5):
 
 def read(candidate, assets):
     crop = candidate.ocr_image
-    first = " ".join(baberu.read(crop, assets).split())
+    first = " ".join(unicodedata.normalize("NFKC", baberu.read(crop, assets)).split())
     large = candidate.display_ink is not None
     minimum = 4 if large else 5
     if not large and re.fullmatch("[a-zA-Z]{3}-", first):
         minimum = 3
     if not _plausible(first, minimum):
         return ""
-    second = " ".join(baberu.read(ImageOps.expand(crop, border=5, fill="white"), assets).split())
+    second = " ".join(unicodedata.normalize("NFKC", baberu.read(
+        ImageOps.expand(crop, border=5, fill="white"), assets)).split())
     if candidate.expected_letters is not None:
         if len(_normalized(first)) != candidate.expected_letters or first.casefold() != second.casefold():
             return ""
@@ -265,6 +294,10 @@ def read(candidate, assets):
             return ""
         return first
     if _normalized(first) == _normalized(second) and (minimum != 3 or first == second):
+        if first.replace(" ", "") == second.replace(" ", "") and first != second:
+            wider = baberu.read(ImageOps.expand(crop, border=9, fill="white"), assets)
+            if " ".join(unicodedata.normalize("NFKC", wider).split()) == second:
+                return second
         return first
     if _plausible(second, minimum) and minimum != 3:
         wider = baberu.read(ImageOps.expand(crop, border=9, fill="white"), assets)

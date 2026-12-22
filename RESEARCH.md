@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## Kleine Doppelblasen und Raster am 22. Dezember 2026
+
+Ausgangspunkt b0ddbb2. Lokale OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. Satz mit aktiver Randoption und vorgegebenem Deutsch, keine Luna-Anfragen. Zeiten betreffen die OCR. Auf der vorab markierten Seite 23 von Tokyo Ghoul:re Kapitel 2 wurden anfangs sieben von neun Dialogen einzeln erkannt (12,69 s, 31 Baberu-Lesungen). Die Sichtprüfung zeigte trotz Treffern übermalte Zeichnung. Nach der Korrektur neun einzeln gelesen, acht sichtbar gesetzt (10,61 s, 35 Lesungen). Oben blieb die Figur neben der Blase intakt. Unten blieb ein unsicherer Einsatz am Panelrand aus. Beide Schutzstellen blieben pixelgleich. Der Vergleich außerhalb der Textmarkierungen mit 18 Pixeln Zugabe sank von 962 geänderten Pixeln auf null, auch beim Neusatz der alten OCR.
+
+Auf Seite 21 sechs statt vier von neun einzeln gelesen und gesetzt (11,76 s, 35 Lesungen), Seite 22 weiterhin neun von neun (11,34 s, 39). Pepper & Carrot Folge 8, Seiten 4 und 5, jeweils zwei markierte Dialoge gesetzt (4,11 und 4,13 s, acht und sechs Lesungen). Die kleine Doppelblase auf Seite 18 blieb ungeklärt.
+
+Auf sechs eigenen Seiten vor der letzten Anpassung an schräge Schrift 83 von 84 Referenzen erkannt, 82 sichtbar gesetzt. Einzelzeiten in Seitenreihenfolge 5,26 / 7,86 / 5,39 / 5,89 / 6,39 / 5,46 s bei 32 / 37 / 33 / 39 / 35 / 31 Lesungen. Die noch fehlende schräge Beschriftung wurde im anschließenden Einzellauf erkannt und mit Neigung gesetzt (14 von 14 gelesen, 13 gesetzt, 8,96 s, 39 Lesungen). Ein identischer Zieltext blieb absichtlich unverändert. Kein gemeinsamer abschließender Lauf aller sechs Seiten. Vor der Winkelanpassung 367 Tests bestanden und vier übersprungen. Abschließend 49 gezielte Tests bestanden.
+
 ## Schriftbild und kurze Antworten am 22. Dezember 2026
 
 Tests unter Windows mit UTF-8 und für den Testprozess ausgeblendeter CUDA-GPU. Der vor der abschließenden Klammerprüfung gestartete Gesamtlauf hatte 359 bestandene und vier übersprungene Tests in 305,44 s. Auf dem abschließenden Stand bestanden 31 gezielte Tests, einschließlich des Neusatzes einer alten Lesung mit fehlerhafter Klammer.

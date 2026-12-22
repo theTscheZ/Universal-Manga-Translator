@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -19,6 +20,33 @@ class DialogueTests(TestCase):
     def setUp(self):
         self.gray = np.full((180, 190), 255, np.uint8)
         self.region = ocr.Region((0, 0, 190, 180), np.full_like(self.gray, 255))
+
+    def test_confirmed_labels_must_explain_the_entire_strip(self):
+        labels = [SimpleNamespace(box=(x, 30, 50, 20), angle=0, glyph_height=10) for x in (10, 125)]
+        for label in labels:
+            paragraph(self.gray, label.box[0], 35, 1)
+        strip = detector.rectangle((7, 33, 174, 14))
+        self.assertTrue(page._separate_labels(strip, self.gray, labels))
+        self.assertFalse(page._separate_labels(strip, self.gray, labels[:1]))
+        self.gray[35:42, 87:89] = 0
+        self.assertFalse(page._separate_labels(strip, self.gray, labels))
+
+    def test_screen_dots_are_not_trailing_punctuation(self):
+        yy, xx = np.indices(self.gray.shape)
+        self.gray[(xx % 6 < 2) & (yy % 6 < 2)] = 70
+        self.gray[72:74, 90:92] = 0
+        self.gray[72:74, 99:101] = 0
+        _, labels, stats, _ = cv2.connectedComponentsWithStats((self.gray < 115).astype(np.uint8))
+        dots = free_rows._screen_dots(self.gray, labels, stats, (30, 60, 110, 80), 20)
+        self.assertIn(labels[72, 84], dots)
+        self.assertNotIn(labels[72, 90], dots)
+        self.assertNotIn(labels[72, 99], dots)
+
+    def test_fullwidth_reading_and_confirmed_word_boundary(self):
+        crop = SimpleNamespace(ocr_image=np.zeros((30, 80)), display_ink=None, expected_letters=None)
+        with (patch.object(free_rows.ImageOps, "expand", return_value=crop.ocr_image),
+              patch.object(baberu, "read", side_effect=["ＴＵＲＮＢＡＣＫ", "TURN BACK", "TURN BACK"])):
+            self.assertEqual(free_rows.read(crop, Path(".")), "TURN BACK")
 
     def test_horizontal_order_and_no_partial_confirmation(self):
         paragraph(self.gray, 15, 55)

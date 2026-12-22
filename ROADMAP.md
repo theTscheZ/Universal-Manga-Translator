@@ -1,5 +1,7 @@
 # Roadmap
 
+Nächste Prüfung mit engen Blasen am Panelrand und sehr kleinen verbundenen Dialogen. Getrennt bewerten, ob der Text vollständig erkannt wurde und ob der Satz ohne Eingriff in die Zeichnung möglich ist.
+
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
 
 Die Windows-Prüfung umfasst sehr kleine Doppelblasen, unvollständige Konturschrift und Kleingedrucktes. Unsichere Teile verbundener Blasen und freistehender Schrift bleiben im Original. Nächste OCR-Prüfung mit breiter verbundenen Blasen und kleinen Infoboxen mit Zahlen. Weitere unabhängige Seiten vor der Erkennung markieren.

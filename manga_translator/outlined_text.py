@@ -156,6 +156,22 @@ def _light_dialogue(gray, region):
     return None
 
 
+def _inclined_word(letters, stats):
+    """Measure a short line along its own baseline instead of its page box."""
+    parts = stats[1:]
+    if not 4 <= len(parts) <= 10 or min(parts[:, 4]) < 5:
+        return None
+    _, (long, short), angle = cv2.minAreaRect(cv2.findNonZero(letters))
+    if short > long:
+        short, long = long, short
+        angle += 90
+    angle = (angle+90) % 180-90
+    if (8 <= abs(angle) <= 28 and 6 <= short and 3.2*short <= long <= 8*short
+            and np.all((parts[:, 3] >= .45*short) & (parts[:, 3] <= 1.55*short))):
+        return angle, short
+    return None
+
+
 def _isolated_text(gray, existing):
     """Find compact lettering with an uninterrupted, flat margin on all sides."""
     height, width = gray.shape
@@ -200,7 +216,8 @@ def _isolated_text(gray, existing):
             glyphs = [gh for _, _, gw, gh, area in stats[1:]
                       if unit * .6 <= gh <= unit * 4 and 2 <= gw <= gh * 2 and area >= gh]
             short_row = len(glyphs) < 5
-            if short_row and (paper != 255 or len(glyphs) < 2 or w < 5*unit or w < 1.8*h
+            inclined = _inclined_word(letters, stats) if paper == 255 else None
+            if short_row and (paper != 255 or len(glyphs) < 2 or w < 5*unit or (w < 1.8*h and not inclined)
                               or (len(glyphs) < 3 and sum(areas >= 4 for areas in stats[1:, 4]) < 5)):
                 continue
             size = int(np.median(glyphs))
@@ -211,7 +228,9 @@ def _isolated_text(gray, existing):
             if erase.mean() > .70 or np.mean(cv2.absdiff(crop, paper)[~erase] > 28) > .015:
                 continue
             image = Image.fromarray(255 - letters * 255).convert("RGB")
-            found.append(Candidate(box, image, erase, (paper,)*3, size, paper=paper, short_row=short_row))
+            angle, size = inclined or (0., size)
+            found.append(Candidate(box, image, erase, (paper,)*3, round(size), paper=paper,
+                                   short_row=short_row, angle=angle))
             if len(found) == 16:
                 return found
     for item in _white_list(gray, unit):
@@ -293,17 +312,10 @@ def _small_slanted(gray, existing):
         ink = mask[b:b+height, a:a+width]
         if not .055 < ink.mean() < .28 or cv2.boundingRect(ink) != (3, 3, width-6, height-6):
             continue
-        _, (long, short), angle = cv2.minAreaRect(cv2.findNonZero(ink))
-        if short > long:
-            short, long = long, short
-            angle += 90
-        angle = (angle+90) % 180-90
-        if not (8 <= abs(angle) <= 28 and 6 <= short <= limit and 3.2*short <= long <= 8*short):
+        inclined = _inclined_word(ink, cv2.connectedComponentsWithStats(ink)[2])
+        if not inclined or inclined[1] > limit:
             continue
-        parts = cv2.connectedComponentsWithStats(ink)[2][1:]
-        if not (4 <= len(parts) <= 10 and np.all(parts[:, 4] >= 5)
-                and np.all((parts[:, 3] >= .45*short) & (parts[:, 3] <= 1.55*short))):
-            continue
+        angle, short = inclined
         erase = cv2.dilate(ink, _kernel(1)) > 0
         if np.mean(crop[~erase] < 210) > .015:
             continue

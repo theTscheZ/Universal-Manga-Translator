@@ -22,6 +22,7 @@ class Candidate:
     floating: bool = False
     display_ink: np.ndarray | None = None
     expected_letters: int | None = None
+    screen_ink: np.ndarray | None = None
 
 
 def read(candidate, assets):
@@ -456,7 +457,13 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
     if candidate.outlined:
         rows = np.flatnonzero(candidate.safe.any(axis=1))
         anchor = (int(rows[0])+int(rows[-1]))/2
-    layout = render._layout(words, candidate.safe, (font, font), maximum, min_size=minimum, anchor_y=anchor)
+    style, paths = "BoldItalic", (font, font)
+    printed = None
+    if candidate.screen_ink is not None:
+        style, paths = render.dialogue_fonts(candidate.screen_ink, words, fonts, custom_fonts)
+        printed = render.source_lines(candidate.screen_ink, words)
+    layout = render._layout(words, candidate.safe, paths, maximum, min_size=minimum,
+                            anchor_y=anchor, source=printed)
     if layout is None:
         # Borrow only nearby light pixels inside this independently verified
         # lettering crop. Leave dark artwork and original-glyph cleanup alone.
@@ -467,11 +474,11 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
         borrowed &= cv2.dilate(protected.astype(np.uint8), _kernel(1)) == 0
         borrowed[:2] = borrowed[-2:] = borrowed[:, :2] = borrowed[:, -2:] = False
         allowed = np.where((candidate.safe > 0) | borrowed, 255, 0).astype(np.uint8)
-        layout = render._layout(words, allowed, (font, font), maximum, min_size=min(minimum, 9))
+        layout = render._layout(words, allowed, paths, maximum, min_size=min(minimum, 9))
     if layout is None and compact:
-        layout = render.compact_layout(words, candidate.safe, (font, font), min(14, maximum), anchor)
+        layout = render.compact_layout(words, candidate.safe, paths, min(14, maximum), anchor)
     if layout is None:
-        return "text_passt_nicht", "BoldItalic", None
+        return "text_passt_nicht", style, None
     if not dry_run:
         if candidate.floating:
             _restore_screen(source, candidate.erase, candidate.glyph_height)
@@ -499,4 +506,4 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
         visible = alpha > 0
         blend = np.round(source * (1 - alpha[..., None]) + 27 * alpha[..., None]).astype(np.uint8)
         source[visible] = blend[visible]
-    return "übersetzt", "BoldItalic", "schwarze_glyphenmaske"
+    return "übersetzt", style, "schwarze_glyphenmaske"

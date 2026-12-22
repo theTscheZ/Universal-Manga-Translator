@@ -1,5 +1,9 @@
 # Architektur
 
+Bei einer durch helles Raster erweiterten Kontur prüft die OCR eine engere Innenkontur mit mehreren Textzeilen und hoher Fremdtinte außerhalb. Auffällig hohe Wortrahmen sperren die normale und erzwungene Übermalung. Getrennte Absätze dürfen eng verbundene Zeichen enthalten. Die Prüfung gleicht die rekonstruierten Masken ab und lässt isolierte Randpixel stehen.
+
+Die Erkennung freier Zeilen vergleicht kleine Komponenten mit der wiederholten Papierstruktur ober- und unterhalb der Schrift. Dunklere Striche bleiben erhalten. Bei einem breiten Detektorrahmen können unabhängig gelesene kurze Beschriftungen Vorrang haben, wenn dazwischen keine weitere Tinte liegt. Bei schrägen Wörtern liefert das gedrehte Begrenzungsrechteck die Schrifthöhe und Neigung.
+
 `render.source_lines` misst Höhe, Zeilenzahl, mittleren Zeilenabstand und vertikale Mitte aus der erkannten Tinte. Bei kurzen horizontalen Dialogen mit regelmäßigen Zeilen schätzt das obere Fünftel der Buchstabenhöhen die Versalhöhe. Die Höhe des H der gewählten Schrift liefert den Maßstab. Der Satz bevorzugt bei gleicher Größe die ursprüngliche Zeilenzahl. Ober- und Unterlängen des Zieltexts begrenzen den Zeilenabstand. Jede Zeile muss weiterhin ganz in der zulässigen Maske liegen. Für unsichere Messungen bleibt die bisherige Platzsuche verfügbar. Normale und separat bestätigte Dialogzeilen verwenden dieselbe Schätzung für Strichstärke und Neigung sowie dieselben Hervorhebungen.
 
 Ein einzelner kurzer Absatz neben einem mehrzeiligen Absatz kann zur zweiten Blase gehören, wenn die Schrift auf beiden Achsen deutlich getrennt ist. `_separate_dialogue` verlangt zwei unabhängig bestätigte Lesungen mit deckungsgleichen Buchstabenmasken. Bei unbestätigten diagonalen Paaren entfällt die gemeinsame Freigabe. Unausgeglichene eckige Klammern an Zahlen sperren die Ersetzung vor der lokalen Sprachprüfung und beim Neusatz aus alten OCR-Daten.

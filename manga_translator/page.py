@@ -482,6 +482,33 @@ def _prefer_balloon(region, proposal, gray, pixels):
     return outside > .05*dark.size
 
 
+def _separate_labels(proposal, gray, labels):
+    """Keep independently confirmed labels across wide, blank paper gaps."""
+    x, y, w, h = proposal.box
+    if proposal.known_sound_effect or w < 5*h:
+        return False
+    candidates = []
+    for label in labels:
+        left, top, width, height = label.box
+        if not (x <= left+width/2 < x+w and y <= top+height/2 < y+h):
+            continue
+        if not (.4*h <= label.glyph_height <= h and not label.angle):
+            return False
+        candidates.append(label)
+    if len(candidates) < 2:
+        return False
+    candidates.sort(key=lambda item: item.box[0])
+    remaining = proposal.crop(gray) < 195
+    end = None
+    for label in candidates:
+        left, top, width, height = label.box
+        if end is not None and left - end < 2*h:
+            return False
+        end = left + width
+        remaining[max(0, top-y):top+height-y, max(0, left-x):end-x] = False
+    return not remaining.any()
+
+
 def _superseded_outline(region, gray, size, area):
     if region.detected_text:
         return False
@@ -583,6 +610,9 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         anchors = [r for r in regions if r.box not in deferred]
         extra = koharu.proposals(pixels, anchors, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
                                  use_gpu=use_gpu, backend=koharu_backend)
+        labels = [outlined[box] for box in flat_reads if box in deferred and outlined[box].paper == 255]
+        if len(labels) >= 2:
+            extra = [p for p in extra if not _separate_labels(p, gray, labels)]
         for region in regions:
             if region.box not in deferred or region.detected_text:
                 continue
@@ -958,14 +988,16 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                               reason="Alle Buchstabenzeilen im Bild erneut gelesen und lokalisiert")
                 records.append(record)
                 continue
-            if (not safe and stable and language == "en" and not vertical and not malformed
+            if (stable and language == "en" and not vertical and not malformed
                     and record.get("baberu_recheck_status") != "kein_konsens"):
                 match = next((candidate for candidate in alternatives.get(region.box, ())
+                              if (not safe or candidate.screen_ink is not None)
                               if _ocr_key(free_rows.read(candidate, assets)) == key), None)
                 if match and key:
                     record.update(box=list(match.box), text_confirmed=True, status="offen",
                                   detector="free_rows", glyph_mask="floating",
-                                  reason="Fehlende Positionen durch bestätigte Buchstabenmaske ergänzt")
+                                  reason="Buchstabenmaske auf Raster bestätigt" if safe else
+                                         "Fehlende Positionen durch bestätigte Buchstabenmaske ergänzt")
                     records.append(record)
                     continue
             if safe:
