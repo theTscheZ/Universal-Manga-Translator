@@ -1,5 +1,17 @@
 # Recherche und CPU-Benchmark
 
+## Versetzte Dialoge und enge Blasen am 22. Dezember 2026
+
+Ausgangspunkt b9a9acd. Lokaler Serienlauf über 17 Seiten mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. Zeitangaben in Sekunden für die OCR, danach Anzahl der Baberu-Lesungen. Satz mit aktiver Randoption und vorgegebenem Deutsch ohne Luna. Die Treffer zählen nur vorab markierte Stellen mit übereinstimmenden Buchstaben und Ziffern. Eine zusätzliche Probe setzte auch abweichende freigegebene Kandidaten ein.
+
+Tokyo Ghoul:re Kapitel 2, neu markierte Seiten 16 und 24. Auf Seite 16 vor und nach der Änderung 15 von 15 Dialogen erkannt, 14 statt 13 sichtbar gesetzt, ein identischer Zieltext. Vorher 16,19 s bei 67 Lesungen, danach 13,89 s bei 67. In einem Kontrollausschnitt an der Nachbarblase wurden von 299 dunklen, mit dem Ausschnittrand verbundenen Pixeln vorher 46 und jetzt null verändert. Der markierte Soundeffekt blieb gleich. Auf Seite 24 blieben beide Schutzflächen und ein separat untersuchtes Randfragment unverändert. Dieses Fragment war zuvor freigegeben. Vorher 14,10 s bei 15 Lesungen, danach 9,61 s bei 15, mit lokalem Gemma-Check.
+
+Seite 19 von null auf zwei von drei gelesen und gesetzt (8,73 s bei 37 auf 12,03 s bei 44). Vier und drei Zeilen bleiben den jeweiligen Blasen zugeordnet. Die Konturschrift oben rechts blieb unverändert. Seite 18 weiterhin eins von drei (16,68 s bei 68), Seite 14 eins von zwei (16,52 s bei 61). Die kleine Doppelblase und die Infobox blieben auch in der zusätzlichen Probe pixelgleich. Einzelne Zuschnitte der Infobox widersprachen sich bei Alter und Gewicht. Nach zusätzlicher Prüfung auf gemeinsam beanspruchte Satzzeichen ergab eine neue OCR auf 19 und 18 identische Satzbilder (12,70 s bei 44 und 17,90 s bei 68).
+
+Kontrollen auf 21, 22 und 23 mit 6/9, 9/9 und 9/9 Dialogen gelesen, 6, 9 und 8 gesetzt (10,44 s bei 35, 10,50 s bei 39, 9,68 s bei 35). Zwei falsche Freigaben auf 21 in der zusätzlichen Probe. Pepper & Carrot Folge 8, Seiten 4 und 5, vier markierte Dialoge gesetzt (4,06 s bei 8 und 4,07 s bei 6). Gemischte synthetische Probe drei von fünf (4,58 s bei 15). Sechs eigene Seiten zusammen 84/84 gelesen, 83 gesetzt, ein Zieltext identisch. Zeiten 5,58 / 6,45 / 5,18 / 5,74 / 5,65 / 5,11 s bei 32 / 39 / 33 / 39 / 35 / 31 Lesungen. Neigung in der Sichtprobe erhalten. Kein Nachweis vollständiger Seitenübersetzung oder allgemeiner Beschleunigung.
+
+Testsuite auf CPU vor der letzten Absicherung gegen gemeinsam genutzte Satzzeichen gestartet. 371 bestanden, vier übersprungen (225,65 s). Mit der Absicherung alle 19 Tests aus test_dialogue_blocks bestanden, einschließlich der neuen Gegenprobe.
+
 ## Kleine Doppelblasen und Raster am 22. Dezember 2026
 
 Ausgangspunkt b0ddbb2. Lokale OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. Satz mit aktiver Randoption und vorgegebenem Deutsch, keine Luna-Anfragen. Zeiten betreffen die OCR. Auf der vorab markierten Seite 23 von Tokyo Ghoul:re Kapitel 2 wurden anfangs sieben von neun Dialogen einzeln erkannt (12,69 s, 31 Baberu-Lesungen). Die Sichtprüfung zeigte trotz Treffern übermalte Zeichnung. Nach der Korrektur neun einzeln gelesen, acht sichtbar gesetzt (10,61 s, 35 Lesungen). Oben blieb die Figur neben der Blase intakt. Unten blieb ein unsicherer Einsatz am Panelrand aus. Beide Schutzstellen blieben pixelgleich. Der Vergleich außerhalb der Textmarkierungen mit 18 Pixeln Zugabe sank von 962 geänderten Pixeln auf null, auch beim Neusatz der alten OCR.

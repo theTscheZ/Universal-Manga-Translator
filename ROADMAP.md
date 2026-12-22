@@ -1,6 +1,6 @@
 # Roadmap
 
-Nächste Prüfung mit engen Blasen am Panelrand und sehr kleinen verbundenen Dialogen. Getrennt bewerten, ob der Text vollständig erkannt wurde und ob der Satz ohne Eingriff in die Zeichnung möglich ist.
+Nächste Prüfung mit fehlenden schmalen Anfangsbuchstaben, Doppelbuchstaben und sehr kleinen verbundenen Dialogen mit nur einer kurzen Zeile auf einer Seite. Unabhängige Ausschnitte vorab markieren. Falsche Freigaben auch dann zählen, wenn die Satzprobe nur richtige Treffer ersetzt. Schriftstärke, Zeilenbild und Größe neben dem Original prüfen.
 
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
 

@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Bei einzelnen Dialogen fehlen trotz Freigabe Doppelbuchstaben oder schmale Buchstaben neben einer Klammer. In der Kontrollprobe auf Seite 21 betraf das zwei von neun Markierungen. Eine einzelne kurze Zeile reicht für die neue Trennung versetzter Absätze nicht aus. Sehr kleine Doppelblasen, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Längere Zieltexte in sehr kleinen Blasen können weiterhin kleiner ausfallen.
+
 Einzelne vollständige Lesungen am Panelrand bleiben mit `tinte_am_rand` im Original. Bei zusammenhängenden Wortrahmen kann der Größenschutz auch mehrere echte Textzeilen zurückstellen. Alte OCR-Daten können die frühere, zu große Kontur enthalten. Für die engere Zuordnung ist eine neue Erkennung nötig.
 
 Die Versalhöhe ist eine Näherung. Handschrift, kleine kursive Zeichen und gemischte Schriftgrößen können zu abweichender Neigung oder Gewichtung führen. Bei langen Zieltexten oder durch Rasterpunkte unterbrochenen Freiflächen kann der Satz kleiner ausfallen oder mehr Zeilen brauchen. Die zusätzliche Zeilenmessung gilt für horizontale Dialoge bis 24 Wörter. Eine vollständig wirkende, falsch gelesene Zahl bleibt auch mit der Klammerprüfung möglich.

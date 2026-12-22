@@ -1,5 +1,9 @@
 # Architektur
 
+Bei versetzten Absätzen in einer gemeinsamen Kontur gruppiert die OCR zusammenhängende Zeichen nach Zeilenhöhe und prüft Zeilenabstand und Zentrierung je Absatz. Die Rechtecke dürfen sich überlappen. Ihre Schriftmasken müssen getrennt bleiben, auch bei Satzzeichen. Beide Lesungen brauchen eine Bestätigung. Ein einzelnes freies Fragment darf diese Kontur nicht verdrängen.
+
+Bei Platzmangel oder unsicherem Rand sucht der Satz für bestätigten horizontalen Detektortext im Umfeld eine geschlossene helle Blase. Die Wortflächen müssen die dunklen Pixel im Inneren erklären und jedes Wort muss Tinte enthalten. Erst dann darf der Satz den Innenraum mit kleinerem Abstand nutzen. Auch beim erzwungenen Randsatz werden Randlinien geschützt.
+
 Bei einer durch helles Raster erweiterten Kontur prüft die OCR eine engere Innenkontur mit mehreren Textzeilen und hoher Fremdtinte außerhalb. Auffällig hohe Wortrahmen sperren die normale und erzwungene Übermalung. Getrennte Absätze dürfen eng verbundene Zeichen enthalten. Die Prüfung gleicht die rekonstruierten Masken ab und lässt isolierte Randpixel stehen.
 
 Die Erkennung freier Zeilen vergleicht kleine Komponenten mit der wiederholten Papierstruktur ober- und unterhalb der Schrift. Dunklere Striche bleiben erhalten. Bei einem breiten Detektorrahmen können unabhängig gelesene kurze Beschriftungen Vorrang haben, wenn dazwischen keine weitere Tinte liegt. Bei schrägen Wörtern liefert das gedrehte Begrenzungsrechteck die Schrifthöhe und Neigung.

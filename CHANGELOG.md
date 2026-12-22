@@ -1,5 +1,9 @@
 # Changelog
 
+## 22. Dezember 2026 · Versetzte Dialoge und enge Blasen
+
+Die OCR trennt versetzte mehrzeilige Antworten auch bei überlappenden Zeilenhöhen und berücksichtigt schmale Buchstaben an Wortgrenzen. Fehlende Randzeichen können die Freigabe eines Fragments verhindern. Der Satz nutzt den geprüften Innenraum enger Blasen und schützt die Kontur auch bei aktiver Randoption.
+
 ## 22. Dezember 2026 · Kleine Dialoge und Raster
 
 Kurze Antworten, eng gedruckte Wörter und weit getrennte Beschriftungen lassen sich häufiger einzeln setzen. Die OCR unterscheidet regelmäßige Rasterpunkte von Satzzeichen. Schräge Kurztexte behalten ihre Neigung. Bei übergroßen Wortrahmen schützt der Satz die Zeichnung auch bei aktivierter Randoption.
