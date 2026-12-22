@@ -1,5 +1,9 @@
 # Changelog
 
+## 22. Dezember 2026 · Ausgelassene Buchstaben und kleine Fettschrift
+
+Wort und Zeile werden bei auffälliger Zeichenzahl erneut gelesen. Lange Satzzeichenschleifen lassen sich anhand isolierter Textzeilen korrigieren. Kleine fette und leicht geneigte Dialogschrift wird beim Einsetzen besser erhalten.
+
 ## 22. Dezember 2026 · Versetzte Dialoge und enge Blasen
 
 Die OCR trennt versetzte mehrzeilige Antworten auch bei überlappenden Zeilenhöhen und berücksichtigt schmale Buchstaben an Wortgrenzen. Fehlende Randzeichen können die Freigabe eines Fragments verhindern. Der Satz nutzt den geprüften Innenraum enger Blasen und schützt die Kontur auch bei aktiver Randoption.

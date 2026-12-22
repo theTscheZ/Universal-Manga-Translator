@@ -1,6 +1,6 @@
 # Roadmap
 
-Nächste Prüfung mit fehlenden schmalen Anfangsbuchstaben, Doppelbuchstaben und sehr kleinen verbundenen Dialogen mit nur einer kurzen Zeile auf einer Seite. Unabhängige Ausschnitte vorab markieren. Falsche Freigaben auch dann zählen, wenn die Satzprobe nur richtige Treffer ersetzt. Schriftstärke, Zeilenbild und Größe neben dem Original prüfen.
+Nächste Prüfung mit sehr kleinen verbundenen Dialogen mit nur einer kurzen Zeile auf einer Seite, Konturschrift am Rand und Zahlen in Infoboxen. Einzelne kursiv hervorgehobene Wortgruppen mit inhaltlich passenden deutschen Vorgaben prüfen. Fehlende Zeichen bei verschmolzenen Buchstaben und Zeilen mit nur einem Wort unabhängig nachmessen. Falsche Freigaben auch dann zählen, wenn die Satzprobe nur richtige Treffer ersetzt.
 
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
 

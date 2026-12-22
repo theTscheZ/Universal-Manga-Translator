@@ -1,5 +1,17 @@
 # Recherche und CPU-Benchmark
 
+## Zeichenanzahl und kleine Schrift am 22. Dezember 2026
+
+Ausgangspunkt 0155831. Zwei vor der OCR markierte eigene Seiten mit gleichen sechs Texten in zwei Schriftfamilien, unterschiedlichen Größen und vier Schriftschnitten. Dazu elf vorhandene Prüfseiten. Lokale OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. Zeit je Seite in Sekunden für die OCR und Anzahl der Baberu-Lesungen. Die CPU-Tests liefen teils gleichzeitig. Feste deutsche Satzvorgaben mit aktiver Randoption, keine Luna-Anfragen. Gezählt wurden übereinstimmende Buchstaben und Ziffern in den markierten Bereichen.
+
+Tokyo Ghoul:re Kapitel 2, Seite 21 vorher 6/9 korrekt gelesen und gesetzt (10,64 s, 35). Zwei weitere Dialoge waren mit fehlenden Buchstaben freigegeben. Bei beiden enthielt der dunkle Schriftkern einen zusätzlichen hohen Bestandteil. Wort und Zeile bestätigten jeweils die Ergänzung. Abschließend 8/9 korrekt gelesen und gesetzt (14,15 s, 40). Die Blasen behielten sechs und drei Zeilen. Der einzelne Buchstabe blieb unverändert. Die feste Vorgabe für den zweiten Dialog bildet die kursive Klammer nicht ab. Die Übertragung gemischter Hervorhebungen bleibt offen.
+
+Auf den neuen Seiten zunächst 6/6 und 5/6 (7,49 s, 8 und 6,25 s, 11). Eine lange Folge von Satzzeichen ließ sich aus der isolierten Zeilenmaske zweimal vollständig lesen. Abschließend jeweils 6/6 erkannt und sichtbar gesetzt (4,91 s, 9 und 8,15 s, 15). Außerhalb der Markierungen mit 16 Pixeln Zugabe keine Änderungen und keine Löschpixel. Kleine fette und fettkursive Comic-Schrift erschien im ersten Satz zu dünn. Die zusätzliche Flächenprüfung erhielt in der Sichtprobe das Gewicht und die Zahl der Zeilen. Die beiden Seiten wurden auch zur Entwicklung verwendet.
+
+Abschließende Kontrollen auf 18, 19 und 14 mit 1/3, 2/3 und 1/2 gelesen und gesetzt (23,88 s, 69 / 10,06 s, 45 / 17,87 s, 62). Doppelblase, Konturschrift und Zahlenbox auch bei zusätzlicher Probe auf Fehlfreigaben ohne Änderungen oder Löschpixel. Weitere Kontrollen vor der letzten Erweiterung für Satzzeichenschleifen, mit erneutem Satz aus den OCR-Daten nach der Schriftanpassung. Auf 16, 22 und 23 wurden 15/15, 9/9 und 9/9 Dialoge gelesen, davon 14, 9 und 8 gesetzt (14,71 s, 69 / 10,95 s, 40 / 10,35 s, 35). Pepper & Carrot Folge 8, Seiten 4 und 5, vier markierte Dialoge gesetzt (4,11 s, 8 / 3,98 s, 6). Eigene Seite mit Neigung und Raster 14/14 gelesen, 13 gesetzt (6,54 s, 39). Synthetische Mischprobe 3/5 (4,67 s, 15).
+
+CPU-Testsuite vor der Erweiterung für Satzzeichenschleifen gestartet. 374 bestanden, vier übersprungen (239,18 s). Nach der Erweiterung 59 gezielte Tests bestanden.
+
 ## Versetzte Dialoge und enge Blasen am 22. Dezember 2026
 
 Ausgangspunkt b9a9acd. Lokaler Serienlauf über 17 Seiten mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. Zeitangaben in Sekunden für die OCR, danach Anzahl der Baberu-Lesungen. Satz mit aktiver Randoption und vorgegebenem Deutsch ohne Luna. Die Treffer zählen nur vorab markierte Stellen mit übereinstimmenden Buchstaben und Ziffern. Eine zusätzliche Probe setzte auch abweichende freigegebene Kandidaten ein.

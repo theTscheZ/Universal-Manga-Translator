@@ -1,6 +1,6 @@
 # Bekannte Einschränkungen
 
-Bei einzelnen Dialogen fehlen trotz Freigabe Doppelbuchstaben oder schmale Buchstaben neben einer Klammer. In der Kontrollprobe auf Seite 21 betraf das zwei von neun Markierungen. Eine einzelne kurze Zeile reicht für die neue Trennung versetzter Absätze nicht aus. Sehr kleine Doppelblasen, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Längere Zieltexte in sehr kleinen Blasen können weiterhin kleiner ausfallen.
+Die beiden bekannten Fehlfreigaben auf Seite 21 sind nach neuer OCR korrigiert. Die Nachprüfung fehlender Buchstaben benötigt getrennte Zeichen und eine Mehrwortzeile. Ein einzelner isolierter Buchstabe bleibt dort ungeklärt. Eine einzelne kurze Zeile reicht für die Trennung versetzter Absätze nicht aus. Sehr kleine Doppelblasen, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Längere Zieltexte in sehr kleinen Blasen können weiterhin kleiner ausfallen. Die Neigung wird für den gesamten Dialog geschätzt. Eine einzelne kursive Zeile kann dadurch ihre Hervorhebung verlieren.
 
 Einzelne vollständige Lesungen am Panelrand bleiben mit `tinte_am_rand` im Original. Bei zusammenhängenden Wortrahmen kann der Größenschutz auch mehrere echte Textzeilen zurückstellen. Alte OCR-Daten können die frühere, zu große Kontur enthalten. Für die engere Zuordnung ist eine neue Erkennung nötig.
 

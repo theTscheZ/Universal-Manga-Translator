@@ -1,5 +1,9 @@
 # Architektur
 
+Bei stabilen horizontalen englischen Dialogen der erweiterten OCR werden Wortboxen und gelesene Wörter nur bei gleicher Anzahl verglichen. Ein zusätzlicher hoher Bestandteil im dunklen Schriftkern eines Großbuchstabenworts löst eine lokale Baberu-Lesung aus. Genau ein zusätzlich gelesener Buchstabe darf übernommen werden, wenn auch die unabhängig gelesene Mehrwortzeile übereinstimmt. Widerspricht die Zeile der Ergänzung, bleibt die Region als `ocr_unsicher` erhalten. Tesseract liefert weiterhin nur Positionen.
+
+Lange Wiederholungen ausschließlich aus Satzzeichen können wie eine leere Lesung an zwei Ansichten der isolierten Zeilen geprüft werden. Der Soundeffektschutz geht vor. Beim Satz ergänzt die Fläche mehrerer Zeichen im Verhältnis zum Quadrat ihrer Höhe die geschätzte Strichbreite. Eine durchgehend ähnliche Neigung über viele Buchstaben kann eine schwache Kursivschrift bestätigen.
+
 Bei versetzten Absätzen in einer gemeinsamen Kontur gruppiert die OCR zusammenhängende Zeichen nach Zeilenhöhe und prüft Zeilenabstand und Zentrierung je Absatz. Die Rechtecke dürfen sich überlappen. Ihre Schriftmasken müssen getrennt bleiben, auch bei Satzzeichen. Beide Lesungen brauchen eine Bestätigung. Ein einzelnes freies Fragment darf diese Kontur nicht verdrängen.
 
 Bei Platzmangel oder unsicherem Rand sucht der Satz für bestätigten horizontalen Detektortext im Umfeld eine geschlossene helle Blase. Die Wortflächen müssen die dunklen Pixel im Inneren erklären und jedes Wort muss Tinte enthalten. Erst dann darf der Satz den Innenraum mit kleinerem Abstand nutzen. Auch beim erzwungenen Randsatz werden Randlinien geschützt.
