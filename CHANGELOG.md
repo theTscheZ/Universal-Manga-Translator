@@ -1,5 +1,11 @@
 # Changelog
 
+## 22. Dezember 2026 · Schriftgröße und Zeilenbild
+
+Kurze Dialoge übernehmen nach Möglichkeit Größe, Zeilenabstand, Zeilenzahl und vertikale Position des Originals. Satzzeichen allein können den Schriftgrad weniger stark drücken. Separat erkannte Blasenzeilen folgen jetzt der gemessenen Strichstärke und Neigung. Einzelne fett markierte Wörter bleiben unterscheidbar.
+
+Eine kurze, diagonal versetzte Antwort lässt sich getrennt vom längeren Dialog lesen und setzen. Bei fehlender Bestätigung bleibt das Paar erhalten. Einseitige eckige Klammern an Zahlen lösen eine Prüfmeldung aus.
+
 ## 21. Dezember 2026 · Schutz vor unvollständigem Satz
 
 Bei schmal verbundenen, nicht getrennt bestätigten Blasen und einzelnen Fragmenten eines größeren Schriftblocks bleibt der Originaltext stehen. Der OCR-Bericht hält die Lesung und den Grund für die zurückgestellte Stelle fest.

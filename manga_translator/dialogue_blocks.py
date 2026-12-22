@@ -36,7 +36,11 @@ def _seams(mask, size):
             if min(w, c) < 2.4*size or min(h, d) < .7*size:
                 continue
             if columns:
-                if min(h, d) < 2.2*size or abs(y-b)+abs(y+h-b-d) < size:
+                # A short reply can sit diagonally below a longer paragraph.
+                # Require whitespace on both axes before accepting one row.
+                diagonal = (gap >= 1.25*size and max(h, d) >= 2.2*size
+                            and max(b-y-h, y-b-d) >= .5*size)
+                if not diagonal and (min(h, d) < 2.2*size or abs(y-b)+abs(y+h-b-d) < size):
                     continue
             elif gap < 4*size and abs(2*x+w-2*a-c) < 3*size:
                 continue

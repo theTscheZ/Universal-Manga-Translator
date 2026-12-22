@@ -36,6 +36,20 @@ class DialogueTests(TestCase):
         paragraph(self.gray, 70, 30)
         self.assertFalse(list(dialogue_blocks.candidates(self.gray, self.region)))
 
+    def test_diagonal_one_line_reply_requires_two_confirmations(self):
+        paragraph(self.gray, 99, 32)
+        paragraph(self.gray, 21, 86, 1)
+        with patch.object(baberu, "read", side_effect=["ANSWER", "ANSWER", "QUESTION", "QUESTION"]):
+            pair = page._separate_dialogue(self.gray, self.region, Path("."), True)
+        self.assertEqual([text for _, text in pair], ["QUESTION", "ANSWER"])
+        with patch.object(baberu, "read", side_effect=["ANSWER", "OTHER"]):
+            self.assertIsNone(page._separate_dialogue(self.gray, self.region, Path("."), True))
+
+    def test_short_word_on_same_row_is_not_a_reply(self):
+        paragraph(self.gray, 99, 32)
+        paragraph(self.gray, 21, 66, 1)
+        self.assertFalse(list(dialogue_blocks.candidates(self.gray, self.region)))
+
     def test_offset_paragraphs_preserve_top_to_bottom_order(self):
         paragraph(self.gray, 22, 16)
         paragraph(self.gray, 59, 100)

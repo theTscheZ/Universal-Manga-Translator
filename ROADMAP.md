@@ -1,5 +1,7 @@
 # Roadmap
 
+Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
+
 Die Windows-Prüfung umfasst sehr kleine Doppelblasen, unvollständige Konturschrift und Kleingedrucktes. Unsichere Teile verbundener Blasen und freistehender Schrift bleiben im Original. Nächste OCR-Prüfung mit breiter verbundenen Blasen und kleinen Infoboxen mit Zahlen. Weitere unabhängige Seiten vor der Erkennung markieren.
 
 Die CUDA-Beschleunigung für Baberus Bildencoder wurde auf elf Seiten geprüft. Weitere Laufzeitmessungen sollen die tatsächliche Zahl der Baberu-Lesungen einbeziehen.

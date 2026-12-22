@@ -1,5 +1,9 @@
 # Architektur
 
+`render.source_lines` misst Höhe, Zeilenzahl, mittleren Zeilenabstand und vertikale Mitte aus der erkannten Tinte. Bei kurzen horizontalen Dialogen mit regelmäßigen Zeilen schätzt das obere Fünftel der Buchstabenhöhen die Versalhöhe. Die Höhe des H der gewählten Schrift liefert den Maßstab. Der Satz bevorzugt bei gleicher Größe die ursprüngliche Zeilenzahl. Ober- und Unterlängen des Zieltexts begrenzen den Zeilenabstand. Jede Zeile muss weiterhin ganz in der zulässigen Maske liegen. Für unsichere Messungen bleibt die bisherige Platzsuche verfügbar. Normale und separat bestätigte Dialogzeilen verwenden dieselbe Schätzung für Strichstärke und Neigung sowie dieselben Hervorhebungen.
+
+Ein einzelner kurzer Absatz neben einem mehrzeiligen Absatz kann zur zweiten Blase gehören, wenn die Schrift auf beiden Achsen deutlich getrennt ist. `_separate_dialogue` verlangt zwei unabhängig bestätigte Lesungen mit deckungsgleichen Buchstabenmasken. Bei unbestätigten diagonalen Paaren entfällt die gemeinsame Freigabe. Unausgeglichene eckige Klammern an Zahlen sperren die Ersetzung vor der lokalen Sprachprüfung und beim Neusatz aus alten OCR-Daten.
+
 Wenn die Zeilentrennung keine zwei bestätigten Teilmasken liefert, prüft `dialogue_blocks` den Abstand zur Kontur. Zwei getrennte Innenkerne mit Text sind ein Grund, die gemeinsame Lesung zurückzustellen. Bei kurzen freistehenden Zeilen und einzeiligen Randfunden sucht `free_rows` auf der Originalseite nach nahen Buchstaben ähnlicher Größe und Ausrichtung. Auf dunklem oder strukturiertem Grund bleiben solche Ausschnitte unverändert, wenn sie zu einem größeren Schriftblock gehören können.
 
 dialogue_blocks.py sucht Trennräume relativ zur Buchstabenhöhe. Nur zwei getrennt bestätigte Zeilenmasken werden übernommen. Spalten folgen der Leserichtung, übereinander liegende Absätze der Höhe. Farbige Aufschriften ohne sichere Hintergrundmaske bleiben als gelesene Prüfstellen erhalten.

@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Die Versalhöhe ist eine Näherung. Handschrift, kleine kursive Zeichen und gemischte Schriftgrößen können zu abweichender Neigung oder Gewichtung führen. Bei langen Zieltexten oder durch Rasterpunkte unterbrochenen Freiflächen kann der Satz kleiner ausfallen oder mehr Zeilen brauchen. Die zusätzliche Zeilenmessung gilt für horizontale Dialoge bis 24 Wörter. Eine vollständig wirkende, falsch gelesene Zahl bleibt auch mit der Klammerprüfung möglich.
+
 Sehr kleine Doppelblasen und angeschnittene Konturschrift können weiter unvollständig gelesen werden. Als unsicher erkannte Fragmente bleiben zur Prüfung im Original. Breitere Verbindungen zwischen Blasen können weiterhin als eine Region durchkommen. Kleine Infoboxen können lesbare Wörter mit falschen Ziffern oder Satzzeichen mischen. Einzelne schräge Aufschriften haben nur eine Lesung ohne freigegebene Ersetzung.
 
 Beim separaten Neusatz aus gespeicherter OCR können rekonstruierte Konturrahmen leicht von den gespeicherten Rahmen abweichen. Dann bleibt das Original mit dem Berichtseintrag `keine_tintenmaske` erhalten. Der Fall trat auch im Vergleichsstand a0d2cdf auf.

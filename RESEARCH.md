@@ -1,5 +1,24 @@
 # Recherche und CPU-Benchmark
 
+## Schriftbild und kurze Antworten am 22. Dezember 2026
+
+Tests unter Windows mit UTF-8 und für den Testprozess ausgeblendeter CUDA-GPU. Der vor der abschließenden Klammerprüfung gestartete Gesamtlauf hatte 359 bestandene und vier übersprungene Tests in 305,44 s. Auf dem abschließenden Stand bestanden 31 gezielte Tests, einschließlich des Neusatzes einer alten Lesung mit fehlerhafter Klammer.
+
+Vergleich mit 86749e9 auf 16 Seiten mit identischen gespeicherten OCR-Daten und festen deutschen Texten. Enthalten sind sechs Seiten Tokyo Ghoul:re Kapitel 2, drei Farbseiten aus Pepper & Carrot Folge 8 und sieben eigene Seiten. Für 94 passend gelesene und sichtbar gesetzte Stellen blieb der Einsatz erhalten. Die aufgezeichneten Löschmasken der Satzprobe waren identisch. Satzzeit mit Messinstrumentierung insgesamt 8,06 s zuvor und 7,94 s danach. Daraus lässt sich kein belastbarer Geschwindigkeitsvorteil ableiten. Keine Luna-Anfragen und keine Bewertung der Übersetzungsqualität.
+
+Für 24 gesetzte Blöcke lagen sowohl die Tintenbänder des Ausgangstexts als auch die gesetzten Zeilen zur Auswertung vor. Zusammenhängende belegte Bildzeilen ab vier Pixeln Höhe zählen hier als Band. Bei 19 statt 16 Blöcken stimmte die Zeilenzahl überein. Die Summe der absoluten Abweichungen sank von zehn auf fünf Zeilen. Auf Seite 21 blieben fünf und sechs Zeilen statt jeweils vier erhalten. Auf Seite 22 blieben fünf statt drei Zeilen erhalten. In zwei Blasen auf Farbseite 4 wuchs die Höhe des gesetzten H von 14 und 10 auf jeweils 18 Pixel. Die kurzen Punkte vor und nach dem Text hatten zuvor den Median der Wortgrößen gedrückt. Die Neigung der Handschrift wurde nur teilweise getroffen. Ein gerastertes eigenes Schild brauchte weiter zwei statt einer Zeile, weil geschützte Punkte die freie Fläche unterbrechen.
+
+Die neue Kontrollseite 22 wurde vor der ersten OCR mit neun Dialogen und einem Geräusch markiert. Erst nach dieser Baseline diente die versetzte Doppelblase zur Entwicklung. Die Suche nach neuen Trennstellen auf den 16 Seiten ergab zwei Fälle, beide mit einer kurzen Antwort neben einem längeren Absatz. Die echte OCR lief für diese beiden Seiten erneut. Zeiten umfassen Erkennung und Lesung, ohne Satz. Koharu Layout HighRes, Baberu-Bildencoder und Decoder liefen auf der CPU. Ein erster CUDA-Versuch auf Seite 22 wurde nach rund fünf Minuten ohne Ergebnis abgebrochen. Die CPU-Messungen unter wechselnder Last sind kein Gerätevergleich.
+
+| Probe | Zeit | Baberu-Lesungen | Einzeln gelesen und sichtbar gesetzt |
+| --- | ---: | ---: | --- |
+| Seite 22 vor der Trennung | 72,45 s | 38 | 7 von 9 Dialogen |
+| Seite 22 mit Trennung | 55,33 s | 39 | 9 von 9 Dialogen |
+| Eigene Seite mit Trennung | 43,11 s | 15 | 3 von 5 Markierungen |
+| Eigene Seite mit zusätzlicher Klammerprüfung | 59,02 s | 15 | 3 von 5 Markierungen |
+
+Die beiden neuen Paare wurden je Blase auf Lesung, Lage, Löschmaske und sichtbaren Satz geprüft. Beim markierten Geräusch blieben Maske und Differenz leer. Auf der eigenen Seite blieben Konturschrift und Infobox stehen. Die Infobox hatte eine als Ziffer gelesene öffnende Klammer. Mit einem erzwungenen kurzen Testtext änderte die falsche Freigabe zuvor 3.399 Pixel. Nach der Prüfung waren es null, sowohl mit gespeicherter Lesung als auch nach frischer Erkennung. Die richtige Zahl wurde damit nicht rekonstruiert.
+
 ## Schutz vor Teilfreigaben unter Windows am 21. Dezember 2026
 
 Baseline a0d2cdf. RTX 2080 SUPER mit CUDA für Koharu Layout HighRes und Baberus Bildencoder. Beide Baberu-Decoder liefen auf der CPU. Tesseract 5.5.3 lieferte die Positionen. Die OCR lief pro Seite nacheinander. Deutscher Satz mit festen Texten und aktiver Randoption. Die Freigabeprobe gab auch falsch freigegebenen Kandidaten einen kurzen Testtext, um unerwünschte Änderungen sichtbar zu machen.

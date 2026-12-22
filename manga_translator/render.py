@@ -1,6 +1,7 @@
 """Fit translated text to a region and only edit that region after fitting."""
 
 import re
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -62,13 +63,18 @@ def _strokes(ink):
     return weights, slants
 
 
-def _style(ink, reading):
-    if reading.vertical:
-        return "Regular"
-    weights, slants = _strokes(ink)
+def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False):
+    weights, slants = ([], []) if vertical else _strokes(ink)
     bold = bool(weights) and np.median(weights) >= 0.19
     italic = len(slants) >= 5 and np.median(slants) > 0.14
-    return (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
+    style = (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
+    if any(bold for _, bold in words) and any(not bold for _, bold in words):
+        style = style.removeprefix("Bold") or "Regular"
+    italic = "Italic" if style.endswith("Italic") else ""
+    styles = (style, f"Bold{italic}")
+    paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
+                  for name in styles)
+    return style, paths
 
 
 def emphasis(gray, region, reading, threshold):
@@ -347,7 +353,46 @@ def _stepped_layout(words, safe, boxes, paths, maximum, minimum):
     return None
 
 
-def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, anchor_y=None):
+@dataclass(frozen=True)
+class SourceLines:
+    count: int
+    height: float
+    pitch: float
+    center: float
+
+
+def source_lines(ink, words):
+    """Measure printed rows without counting isolated punctuation as words."""
+    if len(words) > 24:
+        # Long captions use the paragraph width estimate in _layout.
+        return None
+    ys = np.flatnonzero(ink.any(axis=1))
+    if not len(ys):
+        return None
+    bands = np.split(ys, np.flatnonzero(np.diff(ys) > 1) + 1)
+    bands = [b for b in bands if len(b) >= 5]
+    if not 1 <= len(bands) <= 12:
+        return None
+    row_height = float(np.median([len(b) for b in bands]))
+    if any(not .65 * row_height <= len(b) <= 1.45 * row_height for b in bands):
+        return None
+    centers = [(b[0] + b[-1] + 1) / 2 for b in bands]
+    gaps = np.diff(centers)
+    if len(gaps) and (min(gaps) < row_height or max(gaps) > 2.2 * row_height):
+        return None
+    # Descenders and accents can extend beyond the typical capital height.
+    stats = cv2.connectedComponentsWithStats(ink.astype(np.uint8))[2][1:]
+    heights = stats[:, cv2.CC_STAT_HEIGHT]
+    letters = heights[(heights >= .45 * row_height) & (heights <= 1.35 * row_height)]
+    if len(letters) < 3:
+        return None
+    cap = float(np.clip(np.percentile(letters, 80), .75 * row_height, row_height))
+    return SourceLines(len(bands), cap, float(np.median(gaps)) if len(gaps) else 1.5 * cap,
+                       float((centers[0] + centers[-1]) / 2))
+
+
+def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, anchor_y=None,
+            source=None):
     height, width = safe_region.shape
     if not words or len(words) > 160:
         return None
@@ -358,6 +403,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
     hyphenated = None
     fallback = None
     end = (len(words), 0)
+    if source:
+        # Point sizes are not comparable across fonts. Scale from the actual
+        # capital height, including when the user has selected a custom font.
+        _, top, _, bottom = _font(paths[0], 100).getbbox("H")
+        target_size = max(1, round(100 * source.height / max(1, bottom - top)))
+        max_size = min(max_size, max(min_size, target_size))
     for size in range(max_size, min_size - 1, -1):
         if fallback and size < fallback[0]:
             break
@@ -374,6 +425,13 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
         else:
             bounds = _line(words, fonts)[0]
             target_width = bounds[2] - bounds[0]
+            if source:
+                # Keep visible ascenders and descenders apart even with
+                # umlauts and mixed styles, without reserving unused space.
+                ascent, descent = -bounds[1], bounds[3]
+                extent = ascent + descent
+                stride = max(extent + 2, round(source.pitch * size / target_size))
+                possible = 1 + (height - extent) // stride
         # Skip impossible sizes before enumerating all hyphenation paths.
         # Allow generous slack for kerning and omitted spaces at line ends.
         min_rows = max(min_lines, int(np.ceil(target_width / ((width + size) * 1.15))))
@@ -425,7 +483,11 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                     options.append((extent, runs, after, with_hyphen))
                 return options
 
-            for lines in range(min_rows, max_lines + 1):
+            counts = range(min_rows, max_lines + 1)
+            if source:
+                preferred = min(source.count, len(words))
+                counts = sorted(counts, key=lambda count: abs(count - preferred))
+            for lines in counts:
                 span = (lines - 1) * stride + ascent + descent
                 start = (height - span) // 2 + ascent
                 if anchor_y is not None:
@@ -725,12 +787,7 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
                      borderType=cv2.BORDER_CONSTANT, borderValue=0)
     safe[dilate(raw & ~erase, 1)] = 0
     words = _words(text)
-    style = _style(exact, reading)
-    if any(bold for _, bold in words) and any(not bold for _, bold in words):
-        style = style.removeprefix("Bold") or "Regular"
-    bold = "BoldItalic" if style.endswith("Italic") else "Bold"
-    paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
-                  for name in (style, bold))
+    style, paths = dialogue_fonts(exact, words, fonts, custom_fonts, reading.vertical)
     maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
     anchor = None if reading.vertical else float(np.median([(t+b)/2 for _,t,_,b in line_bounds(boxes)]))
     layout = compact_layout(words, safe, paths, maximum, anchor)
@@ -777,13 +834,7 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         # original letter, including when reusing an older OCR checkpoint.
         return "tinte_am_rand", None, None
     words = _words(text)
-    style = _style(ink, reading)
-    if any(bold for _, bold in words) and any(not bold for _, bold in words):
-        style = style.removeprefix("Bold") or "Regular"
-    italic = "Italic" if style.endswith("Italic") else ""
-    styles = (style, f"Bold{italic}")
-    paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
-                  for name in styles)
+    style, paths = dialogue_fonts(ink, words, fonts, custom_fonts, reading.vertical)
     height, width = region.mask.shape
     tall_shout = (not region.detected_text and not reading.vertical and height >= 1.65 * width
                   and len(line_bounds(reading.words)) >= 3)
@@ -810,6 +861,9 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     if height > width*1.5 and len(words) == 2 and original_size >= 40:
         minimum = min(minimum, round(original_size*.75))
     boxes = None if region.detected_text else _stepped_caption(region.mask)
+    printed = None if boxes or reading.vertical or tall_shout else source_lines(ink, words)
+    if printed and printed.height > max(2.5 * original_size, 1.5 * max(w[3] for w in reading.words)):
+        printed = None
 
     # Limit off-centre dialogue to a window around the source glyphs. Preserve
     # the dedicated two-lobe layout and the confirmed tall-balloon fallback.
@@ -823,10 +877,17 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
             window = (max(0, left-pad), max(0, top-pad), min(width, right+pad), min(height, bottom+pad))
 
     def fit(mask, floor=None, *, anchor_y=None):
+        font_floor = minimum if floor is None else min(minimum, floor)
+        if printed and anchor_y is None:
+            x, y, end_x, end_y = window or (0, 0, width, height)
+            layout = _layout(words, mask[y:end_y, x:end_x], paths, min(72, round(2 * printed.height)),
+                             min_size=font_floor, source=printed, anchor_y=printed.center - y)
+            if layout:
+                return [(runs, dx+x, baseline+y) for runs, dx, baseline in layout]
         if window:
             x, y, end_x, end_y = window
             layout = _layout(words, mask[y:end_y, x:end_x], paths, maximum,
-                             min_size=minimum if floor is None else min(minimum, floor),
+                             min_size=font_floor,
                              anchor_y=(top + bottom) / 2 - y)
             return [(runs, dx+x, baseline+y) for runs, dx, baseline in layout] if layout else None
         if boxes:
@@ -835,7 +896,6 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
             lobe_minimum = min(maximum, max(11, round(original_size * .78)))
             return _stepped_layout(words, mask, boxes, paths, maximum,
                                    lobe_minimum if floor is None else min(lobe_minimum, floor))
-        font_floor = minimum if floor is None else min(minimum, floor)
         if tall_shout and len(words) >= 2:
             moderate = min(3, len(words))
             if result := _layout(words, mask, paths, maximum, min_size=font_floor, min_lines=moderate,

@@ -230,9 +230,16 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
 def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     x, y, w, h = region.box
     target = rgb[y:y+h, x:x+w]
-    font = custom_fonts / "BoldItalic.ttf" if custom_fonts else fonts / "ComicNeue-BoldItalic.ttf"
-    layout = render._layout(render._words(text), found.safe, (font, font),
-                            max(11, min(34, round(found.height * 1.65))), min_size=9)
+    words = render._words(text)
+    style, paths = render.dialogue_fonts(found.letters, words, fonts, custom_fonts)
+    printed = render.source_lines(found.letters, words)
+    layout = None
+    if printed:
+        layout = render._layout(words, found.safe, paths, 34, min_size=9,
+                                source=printed, anchor_y=printed.center)
+    if layout is None:
+        layout = render._layout(words, found.safe, paths,
+                                max(11, min(34, round(found.height * 1.65))), min_size=9)
     if layout is None and found.textured:
         # Keep the new text near the original rows, but allow a small shift
         # if a hand-drawn dot or contour obstructs the centered placement.
@@ -240,7 +247,7 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
             for top, bottom in ((2 * shift, h), (0, h - 2 * shift)):
                 if top >= bottom:
                     continue
-                moved = render._layout(render._words(text), found.safe[top:bottom], (font, font),
+                moved = render._layout(words, found.safe[top:bottom], paths,
                                        max(11, min(34, round(found.height * 1.65))), min_size=9)
                 if moved is not None:
                     layout = [(runs, x0, baseline + top) for runs, x0, baseline in moved]
@@ -248,9 +255,9 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
             if layout is not None:
                 break
     if layout is None and compact:
-        layout = render.compact_layout(render._words(text), found.safe, (font, font), 14)
+        layout = render.compact_layout(words, found.safe, paths, 14)
     if layout is None:
-        return "text_passt_nicht", "BoldItalic", None
+        return "text_passt_nicht", style, None
     if not dry_run:
         if found.textured:
             restored = cv2.inpaint(target.copy(), found.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
@@ -262,4 +269,4 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
         alpha = np.asarray(glyphs)[..., None].astype(float) / 255
         drawn = alpha[..., 0] > 0
         target[drawn] = np.round(target[drawn] * (1 - alpha[drawn]) + 25 * alpha[drawn])
-    return "übersetzt", "BoldItalic", "sprechblasen_glyphenmaske"
+    return "übersetzt", style, "sprechblasen_glyphenmaske"

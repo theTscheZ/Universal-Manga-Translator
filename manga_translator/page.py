@@ -268,7 +268,13 @@ def _column_rows(gray, region, ink, run):
 
 
 def _separate_dialogue(gray, region, assets, right_to_left):
+    """Return two confirmed readings, [] for no split, or None for an unsafe diagonal pair."""
+    unresolved = []
     for columns, parts in dialogue_blocks.candidates(gray, region):
+        if columns:
+            bands = [np.flatnonzero(ink.any(axis=1)) + box[1] for box, ink in parts]
+            if bands[0][-1] < bands[1][0] or bands[1][-1] < bands[0][0]:
+                unresolved = None
         checked = []
         for box, ink in parts:
             part = detector.rectangle(box) if region.detected_text else _slice_region(region, box)
@@ -283,10 +289,10 @@ def _separate_dialogue(gray, region, assets, right_to_left):
             text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True)
             if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
                     or baberu_retry.suspicious_english(text)):
-                return []
+                return unresolved
             result.append((part.box, text))
         return result[::-1] if columns and right_to_left else result
-    return []
+    return unresolved
 
 
 def _paired_rows(gray, region, assets, right_to_left, original=""):
@@ -753,8 +759,9 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     record["reason"] = "Gezielte Baberu-Nachprüfung ergab keine bestätigte Lesung"
                 records.append(record)
                 continue
-        if (extended and language == "en" and not region.known_sound_effect
-                and (pair := _separate_dialogue(gray, region, assets, right_to_left))):
+        check_pair = extended and language == "en" and not region.known_sound_effect
+        pair = _separate_dialogue(gray, region, assets, right_to_left) if check_pair else []
+        if pair:
             for box, text in pair:
                 child = dict(record, box=list(box), original=text, reader="baberu", text_confirmed=True,
                              status="offen", glyph_mask="rows", baberu_recheck_status="bestätigt",
@@ -763,8 +770,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     child["region_slice"] = list(region.box)
                 records.append(child)
             continue
-        if (extended and language == "en" and not region.known_sound_effect
-                and dialogue_blocks.joined_interiors(gray, region)):
+        if check_pair and (pair is None or dialogue_blocks.joined_interiors(gray, region)):
             if original:
                 record.update(original=original, reader="baberu")
             record.update(reason="Verbundene Blasen konnten nicht vollständig einzeln gelesen werden",
@@ -1030,8 +1036,20 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     return result
 
 
+def _broken_numeric_bracket(text):
+    """A missing square bracket can itself have been read as a digit."""
+    value = unicodedata.normalize("NFKC", text)
+    return (value.count("[") != value.count("]")
+            and bool(re.search(r"\[\s*\d|\d\s*\]", value)))
+
+
 def finish_ocr_review(analysis, check):
     """Resolve uncertain candidates before any translation request (also for old checkpoints)."""
+    for record in analysis["regions"]:
+        if record.get("status") == "offen" and _broken_numeric_bracket(record.get("original", "")):
+            record.update(status="ocr_unsicher", reason="Unvollständige Zahlenklammer. Original bleibt erhalten.")
+            for key in ("ocr_review_required", "text_confirmed", "ocr_local_confirmed", "reading"):
+                record.pop(key, None)
     candidates = [record for record in analysis["regions"] if record.get("ocr_review_required")]
     for offset in range(0, len(candidates), 5):
         batch = candidates[offset:offset + 5]
@@ -1158,7 +1176,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             entry = next(review, {})
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if (proposal.get("baberu_recheck_status") == "kein_konsens" or
+            if (_broken_numeric_bracket(proposal["original"]) or
+                    proposal.get("baberu_recheck_status") == "kein_konsens" or
                     (entry.get("uncertain") and proposal.get("ocr_local_confirmed"))):
                 record.update(status="ocr_unsicher", reason="Widersprüchliche Lesung. Texterkennung erneut ausführen.")
                 record.pop("text_confirmed", None)

@@ -36,6 +36,27 @@ class ReviewEngine(context.ContextualTranslator):
 
 
 class BaberuContextTests(TestCase):
+    def test_numeric_bracket_must_balance_before_local_review(self):
+        broken = candidate("Height 184] cm", 20)
+        broken["text_confirmed"] = True
+        checkpoint = dict(broken)
+        valid = candidate("Height [84] cm", 110)
+        check = Mock(return_value=[True])
+        page.finish_ocr_review({"language": "en", "regions": [broken, valid]}, check)
+        check.assert_called_once_with("en", [valid["original"]])
+        self.assertEqual(valid["status"], "offen")
+        self.assertEqual(broken["status"], "ocr_unsicher")
+        self.assertNotIn("text_confirmed", broken)
+        self.assertNotIn("reading", broken)
+
+        image = Image.new("RGB", (200, 120), "white")
+        ImageDraw.Draw(image).text((24, 24), "Height [84] cm", fill="black")
+        original = np.array(image)
+        painted, records, _ = page.typeset(image, {"regions": [checkpoint]}, ["Höhe 184 cm"], True,
+                                            Path("."), force_text_at_edge=True)
+        self.assertEqual(records[0]["status"], "ocr_unsicher")
+        np.testing.assert_array_equal(np.asarray(painted), original)
+
     def test_unstable_weak_read_with_coordinates_is_sent_to_local_check(self):
         image = Image.new("RGB", (240, 160), "white")
         ImageDraw.Draw(image).rectangle((51, 45, 70, 56), fill="black")
