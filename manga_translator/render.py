@@ -48,7 +48,7 @@ def _word_areas(region, reading):
 def _strokes(ink):
     count, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
     radii = cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 3)
-    weights, slants = [], []
+    weights, slants, densities = [], [], []
     for index in range(1, count):
         x, y, width, height, area = stats[index]
         if height < 9 or width < 4 or area < 22 or width > 1.3 * height:
@@ -56,17 +56,24 @@ def _strokes(ink):
         component = labels[y:y + height, x:x + width] == index
         values = radii[y:y + height, x:x + width][component]
         weights.append(2 * np.quantile(values, 0.85) / height)
+        densities.append(area / height**2)
         top = np.where(component[:height // 3])[1]
         bottom = np.where(component[-(height // 3):])[1]
         if top.size and bottom.size:
             slants.append((top.mean() - bottom.mean()) / height)
-    return weights, slants
+    return weights, slants, densities
 
 
 def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False):
-    weights, slants = ([], []) if vertical else _strokes(ink)
-    bold = bool(weights) and np.median(weights) >= 0.19
-    italic = len(slants) >= 5 and np.median(slants) > 0.14
+    weights, slants, densities = ([], [], []) if vertical else _strokes(ink)
+    # Pixel rounding can give small regular and bold stems the same radius.
+    # Only use ink area as a tie-breaker across several independent glyphs.
+    weight = np.median(weights) if weights else 0
+    bold = weight >= 0.19 or (weight >= 0.15 and len(weights) >= 5 and np.median(densities) >= 1/3)
+    slope = np.median(slants) if slants else 0
+    italic = len(slants) >= 5 and slope > 0.14
+    if len(slants) >= 10 and slope >= 0.12 and np.mean(np.asarray(slants) > .06) >= .8:
+        italic = True
     style = (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
     if any(bold for _, bold in words) and any(not bold for _, bold in words):
         style = style.removeprefix("Bold") or "Regular"
@@ -83,7 +90,7 @@ def emphasis(gray, region, reading, threshold):
     ink = (region.crop(gray) < threshold) & (region.mask > 0)
     scores = []
     for x, y, width, height in reading.words:
-        weights, _ = _strokes(ink[max(0, y):y + height, max(0, x):x + width])
+        weights, _, _ = _strokes(ink[max(0, y):y + height, max(0, x):x + width])
         scores.append(float(np.median(weights)) if len(weights) >= 2 else None)
     valid = [score for score in scores if score is not None]
     if len(valid) < 2:

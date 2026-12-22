@@ -14,6 +14,18 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_small_dialogue_preserves_weight_and_slant(self):
+        fonts = ASSETS / "fonts"
+        for style in ("Regular", "Italic", "Bold", "BoldItalic"):
+            with self.subTest(style=style):
+                image = Image.new("L", (600, 50), 255)
+                font = ImageFont.truetype(str(fonts / f"ComicNeue-{style}.ttf"), 22)
+                ImageDraw.Draw(image).text((5, 5), "TRAVEL THROUGH THE MOUNTAINS", font=font, fill=0)
+                ink = np.asarray(image) < 155
+                self.assertEqual(render.dialogue_fonts(ink, [], fonts, None)[0], style)
+                mixed = [("ONLY", True), ("THIS", False)]
+                self.assertFalse(render.dialogue_fonts(ink, mixed, fonts, None)[0].startswith("Bold"))
+
     def test_short_cries_keep_pixels_even_on_replay(self):
         image = Image.new("RGB", (200, 200), "white")
         image.putpixel((40, 35), (0, 0, 0))
