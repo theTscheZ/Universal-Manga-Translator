@@ -6,7 +6,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from manga_translator import baberu, detector, dialogue_blocks, free_rows, ocr, page
+from manga_translator import baberu, bubble_lettering, detector, dialogue_blocks, free_rows, ocr, page
 
 
 def paragraph(gray, x, y, lines=3):
@@ -72,6 +72,33 @@ class DialogueTests(TestCase):
         self.assertEqual([text for _, text in pair], ["QUESTION", "ANSWER"])
         with patch.object(baberu, "read", side_effect=["ANSWER", "OTHER"]):
             self.assertIsNone(page._separate_dialogue(self.gray, self.region, Path("."), True))
+
+    def test_short_diagonal_reply_needs_matching_punctuation_in_three_views(self):
+        paragraph(self.gray, 99, 32)
+        paragraph(self.gray, 21, 86, 1)
+        for third in ("TRY!", "TRY?", "DRY!"):
+            with patch.object(baberu, "read", side_effect=["TRY!", "TRY!", third, "AGAIN", "AGAIN"]):
+                result = page._separate_dialogue(self.gray, self.region, Path("."), True)
+            if third == "TRY!":
+                self.assertEqual([text for _, text in result], ["AGAIN", "TRY!"])
+            else:
+                self.assertIsNone(result)
+
+    def test_single_stem_needs_both_bars_and_clear_interior(self):
+        gray = np.full((90, 90), 255, np.uint8)
+        region = ocr.Region((0, 0, 90, 90), np.full_like(gray, 255))
+        gray[38:52, 44:46] = 0
+        gray[38:40, 41:49] = 0
+        self.assertIsNone(bubble_lettering.single_candidate(gray, region))
+        gray[50:52, 41:49] = 0
+        found = bubble_lettering.single_candidate(gray, region)
+        self.assertIsNotNone(found)
+        for readings in (["I"]*3, ["I", "I", "!"], ["1"]*3):
+            with patch.object(baberu, "read", side_effect=readings):
+                self.assertEqual(bubble_lettering.read_single(found, gray, Path(".")),
+                                 "I" if readings == ["I"]*3 else None)
+        gray[55:58, 44:46] = 0
+        self.assertIsNone(bubble_lettering.single_candidate(gray, region))
 
     def test_short_word_on_same_row_is_not_a_reply(self):
         paragraph(self.gray, 99, 32)

@@ -196,7 +196,50 @@ def _key(value):
     return "".join(char for char in unicodedata.normalize("NFKC", value).casefold() if char.isalnum())
 
 
-def confirm(found, original, assets, *, grayscale=None, allow_completion=False, tiebreak=False):
+def single_candidate(gray, region):
+    """Find a centered, isolated stem with distinct top and bottom bars."""
+    crop = region.crop(gray)
+    h, w = crop.shape
+    valid = region.mask > 0
+    if region.detected_text or min(w, h) < 40 or max(w, h) > 180 or valid.mean() < .5:
+        return None
+    inside = cv2.erode(valid.astype(np.uint8), np.ones((5, 5), np.uint8), borderValue=0) > 0
+    if not inside.any() or np.mean(crop[inside] > 225) < .94:
+        return None
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(((crop < 155) & inside).astype(np.uint8))
+    if count != 2:
+        return None
+    x, y, width, height, area = stats[1]
+    if (not 10 <= height <= min(32, h*.35) or not .3*height <= width <= .85*height
+            or abs(x+width/2-w/2) > .1*w or abs(y+height/2-h/2) > .1*h
+            or not .22 <= area/(width*height) <= .65):
+        return None
+    letters = labels == 1
+    spans = letters[y:y+height].sum(axis=1)
+    quarter = height//4
+    if (min(max(spans[:quarter]), max(spans[-quarter:])) < .8*width
+            or max(spans[quarter:-quarter]) > .55*width):
+        return None
+    fringe = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    if np.any(fringe & ~inside):
+        return None
+    erase = fringe & (crop < 240)
+    safe = inside & ((crop > 225) | erase)
+    return Candidate(letters, erase, safe.astype(np.uint8), int(height))
+
+
+def read_single(found, gray, assets):
+    y, x = np.where(found.letters)
+    patch = gray[y.min()-1:y.max()+2, x.min()-1:x.max()+2]
+    crop = Image.fromarray(patch).convert("RGB")
+    readings = [baberu.read(ImageOps.expand(crop, border=m, fill="white"), assets).strip()
+                for m in (3, 6, 9)]
+    if len(set(readings)) == 1 and re.fullmatch("[A-Z]", readings[0]):
+        return readings[0]
+
+
+def confirm(found, original, assets, *, grayscale=None, allow_completion=False, tiebreak=False,
+            short_reply=False):
     """Baberu must read the entire selected mask twice, without missing words."""
     y, x = np.where(found.letters)
     bounds = np.s_[y.min():y.max()+1, x.min():x.max()+1]
@@ -207,7 +250,7 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
     crop = Image.fromarray(pixels.astype(np.uint8)).convert("RGB")
     first = " ".join(baberu.read(ImageOps.expand(crop, border=3, fill="white"), assets).split())
     key = _key(first)
-    minimum = 2 if grayscale is not None and original else 4
+    minimum = 2 if grayscale is not None and original else (3 if short_reply else 4)
     if not (minimum <= len(key) <= 80 and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
         return None
     if original and key != _key(original):
@@ -216,6 +259,11 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
                 and len(key) <= 2 * len(prefix) and not re.search(r"[.!?]$", original)):
             return None
     second = baberu.read(ImageOps.expand(crop, border=6, fill="white"), assets)
+    if short_reply and len(key) == 3:
+        if not re.fullmatch(r"[A-Za-z]{3}[!?,.]*", first) or first != second.strip():
+            return None
+        third = baberu.read(ImageOps.expand(crop, border=9, fill="white"), assets)
+        return first if first == third.strip() else None
     if key != _key(second):
         if not tiebreak or len(key) < 10 or len(key) != len(_key(second)) or sum(
                 a != b for a, b in zip(key, _key(second))) != 1:

@@ -293,9 +293,20 @@ def _separate_dialogue(gray, region, assets, right_to_left):
             checked.append((part, found))
         if len(checked) != 2:
             continue
+        # A short reply needs a separate horizontal AND vertical footprint.
+        # The same diagonal pair can be proposed by either seam direction.
+        bounds = [cv2.boundingRect(found.letters.astype(np.uint8)) for _, found in checked]
+        diagonal = not region.detected_text and all(
+            max(part.box[axis]+box[axis] for (part, _), box in zip(checked, bounds)) >
+            min(part.box[axis]+box[axis]+box[axis+2] for (part, _), box in zip(checked, bounds))
+            for axis in (0, 1))
+        if diagonal:
+            unresolved = None
         result = []
-        for part, found in checked:
-            text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True)
+        for (part, found), bounds_part in zip(checked, bounds):
+            short = diagonal and bounds_part[3] <= 1.6*found.height
+            text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True,
+                                            short_reply=short)
             if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
                     or baberu_retry.suspicious_english(text)):
                 return unresolved
@@ -833,6 +844,12 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
         elif language == "en" and original.strip().upper() == "O" and not region.detected_text:
             record.update(status="ocr_unsicher", reason="Einzelner Kreis ohne weiteren Text")
+        elif (extended and language == "en" and not _ocr_key(original)
+              and (single := bubble_lettering.single_candidate(gray, region))
+              and (letter := bubble_lettering.read_single(single, region.crop(gray), assets))):
+            record.update(original=letter, reader="baberu", text_confirmed=True, status="offen",
+                          glyph_mask="single", baberu_first_pass=original,
+                          reason="Einzelnes Zeichen in drei Ausschnitten bestätigt")
         elif (extended and language == "en" and (not original or baberu_retry.punctuation_loop(original))
               and (confirmed := _retry_plain_rows(gray, region, "", assets))):
             if original:
@@ -1323,13 +1340,15 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         replacement = display_lettering.replace
                     status, style, method = (replacement(pixels, candidate, text, fonts, **options)
                                              if candidate else ("keine_tintenmaske", None, None))
-                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows"}:
+                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows", "single"}:
                     parent = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
                     if proposal.get("region_slice"):
                         container = regions.get(tuple(proposal["region_slice"]))
                         parent = _slice_region(container, box) if container else None
                     found = None
-                    if parent:
+                    if parent and proposal["glyph_mask"] == "single":
+                        found = bubble_lettering.single_candidate(gray, parent)
+                    elif parent:
                         found = (bubble_lettering.row_candidate(gray, parent, split=bool(proposal.get("region_slice")))
                                  if proposal["glyph_mask"] == "rows"
                                  else bubble_lettering.candidate(gray, parent, open_rim=proposal["glyph_mask"] == "bubble_rim"))
