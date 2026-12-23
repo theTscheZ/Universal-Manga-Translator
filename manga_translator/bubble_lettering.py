@@ -312,7 +312,14 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
             restored = cv2.inpaint(target.copy(), found.erase.astype(np.uint8), 2, cv2.INPAINT_NS)
             target[found.erase] = restored[found.erase]
         else:
-            target[found.erase] = 255
+            # A pure white fill leaves the old glyph silhouettes on warm paper.
+            paper = target[(found.safe > 0) & ~found.erase]
+            tone = 255
+            if len(paper) >= 16:
+                low, middle, high = np.percentile(paper, [10, 50, 90], axis=0)
+                if low.min() >= 225 and (high-low).max() <= 6:
+                    tone = np.rint(middle)
+            target[found.erase] = tone
         glyphs = Image.new("L", (w, h))
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs)[..., None].astype(float) / 255

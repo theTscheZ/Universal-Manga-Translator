@@ -7,13 +7,61 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from manga_translator import ocr, page, render
+from manga_translator import bubble_lettering, dark_lettering, ocr, page, render
 
 
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_unmarked_italic_word_can_move_but_must_be_unique(self):
+        fonts = ASSETS / "fonts"
+        image = Image.new("L", (400, 100), 255)
+        draw = ImageDraw.Draw(image)
+        boxes = []
+        tokens = ["MELISSA", "PLEASE", "LISTEN"]
+        for i, token in enumerate(tokens):
+            font = ImageFont.truetype(str(fonts / ("ComicNeue-Italic.ttf" if not i else "ComicNeue-Regular.ttf")), 25)
+            pos = (5 + 130*i, 10)
+            draw.text(pos, token, font=font, fill=0)
+            l, t, r, b = draw.textbbox(pos, token, font=font)
+            boxes.append((l, t, r-l, b-t))
+        reading = ocr.Reading("en", " ".join(tokens), 0, boxes, False, tokens)
+        for text, expected in [("Hör **zu**, Melissa!", [0, 1, 2]),
+                               ("Melissa, hör zu, Melissa!", [0, 0, 0, 0])]:
+            words, _ = render._local_italics(np.asarray(image), reading, render._words(text), (), fonts, None)
+            self.assertEqual([style for _, style in words], expected)
+
+    def test_caption_needs_every_word_and_plain_surroundings(self):
+        image = Image.new("RGB", (380, 240), "#888888")
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-Bold.ttf"), 29)
+        ImageDraw.Draw(image).multiline_text((190, 120), "OVER THE\nMOUNTAIN", font=font,
+                                            anchor="mm", align="center", fill="black",
+                                            stroke_width=3, stroke_fill="white")
+        gray = np.asarray(image.convert("L"))
+        parts = sorted(ocr.detect(gray, True, True), key=lambda r: (r.box[1], r.box[0]))
+        self.assertEqual(len(parts), 3)
+        samples = [(1, r, None, None, None, t) for r, t in zip(parts, ["OVER", "THE", "MOUNTAIN"])]
+        for text, expected in [("OVER THE MOUNTAIN", "offen"), ("OVER MOUNTAIN", "ocr_unsicher")]:
+            with patch.object(dark_lettering, "read", return_value=text):
+                group = page._joined_captions(np.asarray(image), gray, samples, ASSETS)
+            self.assertEqual(len(group), 3)
+            self.assertEqual([r["status"] for r in group.values() if r], [expected])
+        ImageDraw.Draw(image).line((130, 120, 250, 120), fill="black", width=2)
+        self.assertIsNone(dark_lettering.caption_candidate(np.asarray(image), (100, 75, 180, 90)))
+
+    def test_glyph_cleanup_preserves_warm_paper(self):
+        paper = (252, 252, 248)
+        rgb = np.full((90, 150, 3), paper, np.uint8)
+        region = ocr.Region((0, 0, 150, 90), np.full((90, 150), 255, np.uint8))
+        ink = np.zeros((90, 150), bool)
+        ink[35:48, 25:125] = True
+        rgb[ink] = 0
+        found = bubble_lettering.Candidate(ink, ink, np.ones_like(ink, np.uint8), 13)
+        result = bubble_lettering.replace(rgb, region, found, "Ja", ASSETS / "fonts")
+        self.assertEqual(result[0], "übersetzt")
+        self.assertTrue(np.all(rgb[35:48, 25:40] == paper))
+
     def test_tight_extra_outline_respects_effect_toggle_and_nearby_text(self):
         image = Image.new("RGB", (380, 240), "gray")
         draw = ImageDraw.Draw(image)

@@ -95,26 +95,37 @@ def _delimited_span(tokens, opening, closing):
         return range(start, end+1)
 
 
-def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
-    """Transfer slant only where both languages explicitly delimit a phrase."""
-    source = reading.word_texts
-    if reading.vertical or not source or len(source) != len(reading.words):
-        return words, paths
-    target = [word for word, _ in words]
+def _aligned_spans(source, target):
+    """Prefer explicit delimiters, then unique words preserved across languages."""
     for left, right in (("(", ")"), ("[", "]"), ("“", "”"), ('"', '"')):
         src = _delimited_span(source, left, right)
         dst = _delimited_span(target, left, right)
         if left in ('"', "“") and not dst:
             dst = _delimited_span(target, "„", "“")
-        if not src or not dst:
-            continue
-        # Inspect the dark cores before adjacent anti-aliased letters merge.
-        slopes = [[], []]
-        for i, (x, y, w, h) in enumerate(reading.words):
-            patch = gray[max(y, 0):max(y+h, 0), max(x, 0):max(x+w, 0)]
-            if patch.size:
-                slopes[int(i in src)].extend(_strokes(patch < 95)[1])
-        normal, phrase = slopes
+        if src and dst:
+            yield src, dst
+    before, after = ([t.strip(".,!?").casefold() for t in tokens] for tokens in (source, target))
+    for i, word in enumerate(before):
+        if (len(word) >= 5 and word.isalpha() and before.count(word) == after.count(word) == 1):
+            yield (i,), (after.index(word),)
+
+
+def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
+    """Transfer slant only for a reliably aligned word or phrase."""
+    source = reading.word_texts
+    if reading.vertical or not source or len(source) != len(reading.words):
+        return words, paths
+    target = [word for word, _ in words]
+    measured = None
+    for src, dst in _aligned_spans(source, target):
+        if measured is None:
+            # Inspect the dark cores before adjacent anti-aliased letters merge.
+            measured = []
+            for x, y, w, h in reading.words:
+                patch = gray[max(y, 0):max(y+h, 0), max(x, 0):max(x+w, 0)]
+                measured.append(_strokes(patch < 95)[1] if patch.size else [])
+        normal = [s for i, slopes in enumerate(measured) if i not in src for s in slopes]
+        phrase = [s for i in src for s in measured[i]]
         if min(len(normal), len(phrase)) < 5:
             continue
         base, tilt = np.median(normal), np.median(phrase)

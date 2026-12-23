@@ -11,6 +11,22 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_numeric_rows_require_consensus_and_separate_digits(self):
+        gray = np.full((48, 80), 255, np.uint8)
+        for top in (5, 28):
+            for x in (4, 10, 32, 38):
+                gray[top:top+12, x:x+4] = 0
+        lines = ["AB 23", "AB 23", "AB", "23", "23",
+                 "54 km", "54 km", "54", "54", "km"]
+        def verify(first, replies):
+            with patch.object(baberu_retry.baberu, "read", side_effect=replies):
+                return baberu_retry.numeric_rows(gray, gray < 155, first, Path("."))
+        self.assertEqual(verify("AB 123 54 km", lines), "AB 23 54 km")
+        self.assertIsNone(verify("AB 33 54 km", lines))
+        self.assertIsNone(verify("AB 123 54 km", lines[:4]+["28"]))
+        gray[5, 36:38] = 0
+        self.assertIsNone(verify("AB 123 54 km", lines))
+
     def test_punctuation_loop_excludes_short_replies_and_text(self):
         self.assertTrue(baberu_retry.punctuation_loop(" [ ] " * 20))
         for value in ("...?!", "!? " * 10, "A" + "!" * 32, "1" * 40, "☆" * 30):

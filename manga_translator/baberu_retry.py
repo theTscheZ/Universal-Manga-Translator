@@ -119,6 +119,48 @@ def _line_bands(ink):
     return [(int(group[0]), int(group[-1]) + 1) for group in groups if len(group) >= 3]
 
 
+def numeric_rows(gray, ink, original, assets):
+    """Verify a small numeric caption at line and isolated word scales."""
+    def read(patch, pad):
+        image = ImageOps.expand(Image.fromarray(patch), border=pad, fill=255).convert("RGB")
+        text = unicodedata.normalize("NFKC", baberu.read(image, assets))
+        return " ".join(text.replace("【", "[").replace("】", "]").split())
+
+    bands = _line_bands(ink)
+    if not 2 <= len(bands) <= 3:
+        return None
+    result = []
+    for top, end in bands:
+        cols = np.flatnonzero(ink[top:end].any(axis=0))
+        groups = np.split(cols, np.flatnonzero(np.diff(cols) > .36*(end-top))+1)
+        if not 2 <= len(groups) <= 7:
+            return None
+        line = gray[top:end, cols[0]:cols[-1]+1]
+        text = read(line, 9)
+        if (not re.fullmatch(r"[a-zA-Z0-9 .%\[\]-]+", text) or len(text.split()) != len(groups)
+                or not re.search(r"\d", text) or text != read(line, 12)):
+            return None
+        for word, span in zip(text.split(), groups):
+            part = gray[top:end, span[0]:span[-1]+1]
+            if read(part, 6).casefold() != word.casefold():
+                return None
+            if any(c.isdigit() for c in word):
+                if not re.fullmatch(r"(?:\d+|\[\d+\])", word) or read(part, 3) != word:
+                    return None
+                # A bracket or a merged digit must not silently change the count.
+                count, _, stats, _ = cv2.connectedComponentsWithStats((part < 155).astype(np.uint8))
+                if count-1 != len(word) or np.any(stats[1:, 3] < .55*(end-top)):
+                    return None
+        result.append(text)
+    text = " ".join(result)
+    before, after = (re.findall(r"\d+", s) for s in (original, text))
+    if (len(before) != len(after) or not re.search(r"[A-Za-z]", text)
+            or not any(a == b for a, b in zip(before, after))
+            or any(len(a) == len(b) and a != b for a, b in zip(before, after))):
+        return None
+    return text
+
+
 def separated_blocks(crop, ink, original, assets):
     """A small, often tilted aside can disappear in the square full-balloon input.
 

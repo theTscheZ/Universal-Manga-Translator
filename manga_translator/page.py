@@ -238,6 +238,24 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     return None
 
 
+def _numeric_caption(gray, region, original, assets):
+    if (region.detected_text or region.extra_outline or len(re.findall(r"\d+", original)) < 2
+            or ocr.panel_sized(region.box, gray.shape)):
+        return None
+    x, y, w, h = region.box
+    ink = (region.crop(gray) < 155) & (region.mask > 0)
+    a, b, u, v = cv2.boundingRect(ink.astype(np.uint8))
+    if not (u > v and u <= 280 and min(a, b, w-a-u, h-b-v) >= 6):
+        return None
+    pad = min(20, a, b, w-a-u, h-b-v)
+    part = _slice_region(region, (x+a-pad, y+b-pad, u+2*pad, v+2*pad))
+    found = bubble_lettering.row_candidate(gray, part, split=True)
+    if found is None or found.letters.sum() != ink.sum() or np.mean(part.crop(gray) > 225) < .75:
+        return None
+    if text := baberu_retry.numeric_rows(part.crop(gray), found.letters, original, assets):
+        return part.box, text
+
+
 def _retry_plain_rows(gray, region, original, assets):
     """Recheck empty and truncated English readings on complete, isolated rows."""
     if region.detected_text or ocr.panel_sized(region.box, gray.shape):
@@ -1065,6 +1083,15 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if retry:
                     record.update(original=retry, baberu_first_pass=original, baberu_retry="Kontrast und Entzerrung")
                     original, stable = retry, True
+            if (extended and language == "en" and not vertical
+                    and (_broken_numeric_bracket(original) or record.get("baberu_recheck_status") == "kein_konsens")
+                    and (caption := _numeric_caption(gray, region, original, assets))):
+                box, text = caption
+                record.update(original=text, box=list(box), region_slice=list(region.box), glyph_mask="rows",
+                              baberu_first_pass=original, text_confirmed=True, status="offen",
+                              baberu_recheck_status="bestätigt", reason="Zahlen einzeln und zeilenweise bestätigt")
+                records.append(record)
+                continue
             if (extended and language == "en" and not vertical and not malformed
                     and record.get("baberu_recheck_status") == "kein_konsens"
                     and (confirmed := _retry_plain_rows(gray, region, original, assets))):
