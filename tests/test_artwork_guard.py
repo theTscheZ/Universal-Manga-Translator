@@ -14,6 +14,33 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_projection_checks_direction_of_weak_stem_slant(self):
+        y, x = np.indices((24, 80))
+        for offset, expected in ((-1, True), (0, False), (1, False)):
+            patch = np.where((x-offset*(y//5)) % 10 < 2, 0, 255).astype(np.uint8)
+            self.assertEqual(render._slanted_stems(patch), expected)
+
+    def test_caption_reconstructs_screen_but_rejects_nonrepeating_art(self):
+        y, x = np.indices((180, 320))
+        paper = np.where((x+2*y) % 7 < 2, 121, 161).astype(np.uint8)
+        image = Image.fromarray(paper).convert("RGB")
+        font = ImageFont.truetype(str(ASSETS / "fonts" / "ComicNeue-Bold.ttf"), 29)
+        ImageDraw.Draw(image).multiline_text((160, 90), "UNDER THE\nBRIDGE", font=font,
+                                            anchor="mm", align="center", fill="black",
+                                            stroke_width=3, stroke_fill="white")
+        rgb = np.array(image)
+        box = (53, 45, 214, 90)
+        caption = dark_lettering.caption_candidate(rgb, box)
+        self.assertIsNotNone(caption)
+        self.assertIsNotNone(caption.screen_tile)
+        restored = rgb.copy()
+        with patch.object(render, "_draw_lines"):
+            result = dark_lettering.replace(restored, caption, "Am Fluss", ASSETS / "fonts")
+        self.assertEqual(result[0], "übersetzt")
+        self.assertTrue(np.all(restored == paper[..., None]))
+        rgb[90, 60:87] = 132
+        self.assertIsNone(dark_lettering.caption_candidate(rgb, box))
+
     def test_unmarked_italic_word_can_move_but_must_be_unique(self):
         fonts = ASSETS / "fonts"
         image = Image.new("L", (400, 100), 255)

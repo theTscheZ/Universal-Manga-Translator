@@ -23,6 +23,7 @@ class Candidate:
     display_ink: np.ndarray | None = None
     expected_letters: int | None = None
     screen_ink: np.ndarray | None = None
+    screen_tile: np.ndarray | None = None
 
 
 def read(candidate, assets):
@@ -156,7 +157,7 @@ def outlined_candidate(rgb, box):
 
 
 def caption_candidate(rgb, box):
-    """Reconstruct a complete outlined caption on plain midtone paper."""
+    """Reconstruct a complete outlined caption on plain or repeating midtones."""
     x, y, w, h = box
     if min(x, y, rgb.shape[1]-x-w, rgb.shape[0]-y-h) < 1:
         return None
@@ -165,13 +166,28 @@ def caption_candidate(rgb, box):
         return None
     source = rgb[y:y+h, x:x+w]
     paper = source[~candidate.erase]
-    if len(paper) < .25*w*h or np.max(np.ptp(paper, axis=0)) > 12:
-        return None
-    if not 120 <= np.median(paper) <= 200:
+    if len(paper) < .25*w*h or not 120 <= np.median(paper) <= 200:
         return None
     ink = np.asarray(candidate.ocr_image.convert("L")) < 128
     if ink.shape != (h, w) or np.any((source.max(axis=2) < 110) & ~ink):
         return None
+    if np.max(np.ptp(paper, axis=0)) > 12:
+        gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+        tile = _repeating_tile(source, gray, ~candidate.erase)
+        if tile is None:
+            return None
+        # A mostly periodic crop can still contain a thin drawn line.
+        # Check every visible cell before allowing a replacement.
+        y, x = np.indices(gray.shape)
+        background = tile[y % tile.shape[0], x % tile.shape[1]]
+        delta = source.astype(np.int16) - background
+        if np.any(np.abs(delta[~candidate.erase]) > 6):
+            return None
+        # Beyond the antialiased letter edge a white rim can only brighten paper.
+        edge = cv2.dilate(ink.astype(np.uint8), _kernel(2)) > 0
+        if np.any(delta[~edge] < -6):
+            return None
+        candidate.screen_tile = tile
     candidate.screen_ink = ink
     return candidate
 
@@ -501,7 +517,11 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
     if layout is None:
         return "text_passt_nicht", style, None
     if not dry_run:
-        if candidate.floating:
+        if candidate.screen_tile is not None:
+            tile = candidate.screen_tile
+            y, x = np.where(candidate.erase)
+            source[candidate.erase] = tile[y % tile.shape[0], x % tile.shape[1]]
+        elif candidate.floating:
             _restore_screen(source, candidate.erase, candidate.glyph_height)
         elif candidate.outlined:
             restored = cv2.inpaint(source.copy(), candidate.erase.astype(np.uint8), 3, cv2.INPAINT_NS)

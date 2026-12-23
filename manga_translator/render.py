@@ -110,6 +110,28 @@ def _aligned_spans(source, target):
             yield (i,), (after.index(word),)
 
 
+def _slanted_stems(patch):
+    """Check whether deskewing concentrates a word's ink in vertical strokes."""
+    y, x = np.where(patch < 200)
+    if not len(x):
+        return False
+    weight = (255.0 - patch[y, x]) / 255.0
+    width = patch.shape[1] + 2 * patch.shape[0] + 1
+
+    def concentration(step):
+        # Split each pixel between adjacent columns to avoid rounding peaks.
+        position = x + patch.shape[0] + step * .02 * y
+        left = position.astype(int)
+        fraction = position - left
+        profile = (np.bincount(left, weight * (1-fraction), minlength=width)
+                   + np.bincount(left+1, weight * fraction, minlength=width))
+        return profile @ profile
+
+    scores = [concentration(step) for step in range(-15, 16)]
+    best = int(np.argmax(scores))
+    return 5 <= best-15 <= 14 and scores[best] >= 1.06 * scores[15]
+
+
 def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
     """Transfer slant only for a reliably aligned word or phrase."""
     source = reading.word_texts
@@ -120,17 +142,22 @@ def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
     for src, dst in _aligned_spans(source, target):
         if measured is None:
             # Inspect the dark cores before adjacent anti-aliased letters merge.
-            measured = []
+            measured, patches = [], []
             for x, y, w, h in reading.words:
                 patch = gray[max(y, 0):max(y+h, 0), max(x, 0):max(x+w, 0)]
+                patches.append(patch)
                 measured.append(_strokes(patch < 95)[1] if patch.size else [])
         normal = [s for i, slopes in enumerate(measured) if i not in src for s in slopes]
         phrase = [s for i in src for s in measured[i]]
         if min(len(normal), len(phrase)) < 5:
             continue
         base, tilt = np.median(normal), np.median(phrase)
-        if base > .07 or tilt < .14 or tilt-base < .12:
+        if base > .07:
             continue
+        if tilt < .14 or tilt-base < .12:
+            if (len(src) != 1 or tilt < .07 or tilt-base < .07
+                    or not _slanted_stems(patches[src[0]])):
+                continue
         # Indices 0/1 retain the regular/bold choice, 2/3 are their italic variants.
         extra = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
                       for name in ("Italic", "BoldItalic"))
