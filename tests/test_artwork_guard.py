@@ -14,6 +14,49 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_tight_extra_outline_respects_effect_toggle_and_nearby_text(self):
+        image = Image.new("RGB", (380, 240), "gray")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((80, 90, 179, 119), fill="white")
+        for x in range(84, 175, 16):
+            draw.rectangle((x, 94, x+6, 115), fill="black")
+        mask = np.full((30, 100), 255, np.uint8)
+        region = ocr.Region((80, 90, 100, 30), mask, extra_outline=True)
+        self.assertIsNotNone(page._tight_lettering(region, np.asarray(image.convert("L"))))
+        for text, enabled, adjacent, status in [
+                ("WHOOSH!", False, False, "soundeffekt"),
+                ("WHOOSH!", True, False, "offen"),
+                ("WORDS", False, True, "ocr_unsicher")]:
+            with (patch.object(ocr, "detect", return_value=[region]),
+                  patch.object(page.baberu, "read", return_value=text),
+                  patch.object(page.free_rows, "adjacent_lettering", return_value=adjacent),
+                  patch.object(ocr, "positions", return_value=([(4, 4, 88, 22)], False))):
+                result = page.recognize(image, "en", True, None, ASSETS, enabled, extended=True)
+            self.assertEqual(result["regions"][0]["status"], status)
+
+    def test_only_a_uniquely_delimited_slanted_phrase_gets_local_italics(self):
+        fonts = ASSETS / "fonts"
+        image = Image.new("L", (400, 100), 255)
+        draw = ImageDraw.Draw(image)
+        boxes = []
+        tokens = ["(LOOK", "AGAIN)", "HIDDEN", "DOOR."]
+        for i, token in enumerate(tokens):
+            style = "Italic" if i < 2 else "Regular"
+            font = ImageFont.truetype(str(fonts / f"ComicNeue-{style}.ttf"), 23)
+            pos = (5 + i%2*160, 5 + i//2*40)
+            draw.text(pos, token, font=font, fill=0)
+            l, t, r, b = draw.textbbox(pos, token, font=font)
+            boxes.append((l, t, r-l, b-t))
+        reading = ocr.Reading("en", " ".join(tokens), 0, boxes, False, tokens)
+        paths = (fonts / "ComicNeue-Regular.ttf", fonts / "ComicNeue-Bold.ttf")
+        for text, expected in [("(Sieh **nach**) am **Tor**.", [2, 3, 0, 1]),
+                               ("Sieh nach am Tor.", [0]*4),
+                               ("(Sieh nach) (am Tor).", [0]*4)]:
+            words, selected = render._local_italics(np.asarray(image), reading, render._words(text),
+                                                     paths, fonts, None)
+            self.assertEqual([style for _, style in words], expected)
+            self.assertEqual(len(selected), 4 if max(expected) >= 2 else 2)
+
     def test_small_dialogue_preserves_weight_and_slant(self):
         fonts = ASSETS / "fonts"
         for style in ("Regular", "Italic", "Bold", "BoldItalic"):

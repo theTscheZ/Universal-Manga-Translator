@@ -84,6 +84,50 @@ def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False):
     return style, paths
 
 
+def _delimited_span(tokens, opening, closing):
+    """Return one unambiguous span aligned to complete words."""
+    text = " ".join(tokens)
+    if text.count(opening) != (2 if opening == closing else 1) or text.count(closing) != text.count(opening):
+        return None
+    start = next((i for i, t in enumerate(tokens) if t.startswith(opening)), None)
+    end = next((i for i, t in enumerate(tokens) if t.rstrip(".,!?").endswith(closing)), None)
+    if start is not None and end is not None and start <= end and end-start+1 < len(tokens):
+        return range(start, end+1)
+
+
+def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
+    """Transfer slant only where both languages explicitly delimit a phrase."""
+    source = reading.word_texts
+    if reading.vertical or not source or len(source) != len(reading.words):
+        return words, paths
+    target = [word for word, _ in words]
+    for left, right in (("(", ")"), ("[", "]"), ("“", "”"), ('"', '"')):
+        src = _delimited_span(source, left, right)
+        dst = _delimited_span(target, left, right)
+        if left in ('"', "“") and not dst:
+            dst = _delimited_span(target, "„", "“")
+        if not src or not dst:
+            continue
+        # Inspect the dark cores before adjacent anti-aliased letters merge.
+        slopes = [[], []]
+        for i, (x, y, w, h) in enumerate(reading.words):
+            patch = gray[max(y, 0):max(y+h, 0), max(x, 0):max(x+w, 0)]
+            if patch.size:
+                slopes[int(i in src)].extend(_strokes(patch < 95)[1])
+        normal, phrase = slopes
+        if min(len(normal), len(phrase)) < 5:
+            continue
+        base, tilt = np.median(normal), np.median(phrase)
+        if base > .07 or tilt < .14 or tilt-base < .12:
+            continue
+        # Indices 0/1 retain the regular/bold choice, 2/3 are their italic variants.
+        extra = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
+                      for name in ("Italic", "BoldItalic"))
+        return [(word, int(bold)+2 if i in dst else bold)
+                for i, (word, bold) in enumerate(words)], paths + extra
+    return words, paths
+
+
 def emphasis(gray, region, reading, threshold):
     if reading.vertical or not reading.word_texts or len(reading.words) < 2:
         return []
@@ -522,6 +566,12 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                             continue
                         left, _, right, _ = bounds
                         penalty = (right - left - target) ** 2 + tail[0]
+                        # Prefer to keep a delimited italic phrase on one line
+                        # when it fits without reducing the lettering size.
+                        if len(paths) == 4 and after != end:
+                            next_word, offset = after
+                            if words[next_word][1] >= 2 and (offset or words[next_word-1][1] >= 2):
+                                penalty += (.85 * target) ** 2
                         if with_hyphen:
                             penalty += (size * 1.5) ** 2
                             if first[1]:
@@ -816,6 +866,8 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     safe[dilate(raw & ~erase, 1)] = 0
     words = _words(text)
     style, paths = dialogue_fonts(exact, words, fonts, custom_fonts, reading.vertical)
+    if style == "Regular":
+        words, paths = _local_italics(grayscale, reading, words, paths, fonts, custom_fonts)
     maximum = min(72, max(14, round(min(height, width) * .31)), max(14, round(size * 1.55)))
     anchor = None if reading.vertical else float(np.median([(t+b)/2 for _,t,_,b in line_bounds(boxes)]))
     layout = compact_layout(words, safe, paths, maximum, anchor)
@@ -866,6 +918,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         return "tinte_am_rand", None, None
     words = _words(text)
     style, paths = dialogue_fonts(ink, words, fonts, custom_fonts, reading.vertical)
+    if style == "Regular":
+        words, paths = _local_italics(grayscale, reading, words, paths, fonts, custom_fonts)
     height, width = region.mask.shape
     tall_shout = (not region.detected_text and not reading.vertical and height >= 1.65 * width
                   and len(line_bounds(reading.words)) >= 3)

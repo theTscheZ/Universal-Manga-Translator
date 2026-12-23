@@ -467,6 +467,19 @@ def _plain_dialogue(region, gray):
             and all(b-a <= 1.8*max(a-x, y-b) for (x, a), (b, y) in zip(bands, bands[1:])))
 
 
+def _tight_lettering(region, gray):
+    """A pale outline hugging dark glyphs can look like a speech balloon."""
+    x, y, w, h = region.box
+    if not region.extra_outline or w < 1.6*h:
+        return None
+    ink = (region.crop(gray) < 115) & (region.mask > 0)
+    if not .12 <= ink.mean() <= .55:
+        return None
+    a, b, width, height = cv2.boundingRect(ink.astype(np.uint8))
+    if width >= .8*w and height >= .65*h:
+        return x+a, y+b, width, height
+
+
 def _secondary_outline(region, gray):
     """Keep weak panel interiors and single dark fragments behind model boxes."""
     if not region.extra_outline:
@@ -833,8 +846,9 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(original=original, reader="baberu")
         compatible = (bool(ocr.SCRIPT[language].search(original)) and not ocr.SCRIPT["ko"].search(original)
                       and (language != "en" or not ocr.SCRIPT["ja"].search(original)))
+        tight = _tight_lettering(region, gray) if extended else None
         sound_effect = region.known_sound_effect or (ocr.is_sound_effect(original) and (
-            region.detected_text or language != "en"
+            region.detected_text or language != "en" or tight is not None
             or bool(re.fullmatch(r"(?:BANG|BOOM|KRAK|WHAM|ZAP)[!?]+", original))))
         if language == "en" and ocr.vocalization(original):
             sound_effect = True
@@ -842,6 +856,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(sound_effect=True)
         if sound_effect and not translate_sfx:
             record.update(status="soundeffekt", reason="Soundeffekt (unverändert)")
+        elif tight and language == "en" and free_rows.adjacent_lettering(gray, tight, tight[3]):
+            record.update(status="ocr_unsicher", reason="Konturschrift gehört möglicherweise zu einem größeren Textblock")
         elif language == "en" and original.strip().upper() == "O" and not region.detected_text:
             record.update(status="ocr_unsicher", reason="Einzelner Kreis ohne weiteren Text")
         elif (extended and language == "en" and not _ocr_key(original)
