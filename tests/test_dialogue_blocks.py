@@ -17,6 +17,32 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_isolated_leading_row_requires_complete_read_and_no_other_owner(self):
+        gray = np.full((130, 120), 255, np.uint8)
+        paragraph(gray, 36, 57, 2)
+        gray[40:50, 57:63] = 0
+        region = detector.rectangle((20, 51, 80, 46))
+        reading = ocr.Reading("en", "FOUND IT", 0., [(16, 6, 48, 10), (16, 23, 48, 10)], False)
+        with patch.object(baberu, "read", return_value="I FOUND IT"):
+            box, text = page._leading_row(gray, region, reading, [region], Path("."))
+            self.assertEqual(text, "I FOUND IT")
+            self.assertLess(box[1], 40)
+            other = detector.rectangle((53, 38, 14, 14))
+            self.assertIsNone(page._leading_row(gray, region, reading, [region, other], Path(".")))
+        with patch.object(baberu, "read", return_value="I LOST IT"):
+            self.assertIs(page._leading_row(gray, region, reading, [region], Path(".")), False)
+
+    def test_distant_thin_contour_does_not_veto_paragraphs(self):
+        paragraph(self.gray, 100, 8)
+        paragraph(self.gray, 20, 80)
+        cv2.line(self.gray, (50, 152), (63, 165), 0)
+        pairs = list(dialogue_blocks.candidates(self.gray, self.region))
+        self.assertTrue(pairs)
+        for _, parts in pairs:
+            self.assertTrue(all(y+h < 152 for (_, y, _, h), _ in parts))
+        self.gray[152:165, 50:54] = 0
+        self.assertFalse(list(dialogue_blocks.candidates(self.gray, self.region)))
+
     def test_overlapping_baselines_need_two_balloon_interiors(self):
         gray = np.full((100, 160), 255, np.uint8)
         mask = np.zeros_like(gray)

@@ -199,9 +199,21 @@ def candidates(gray, region):
             # Do not silently drop a standalone final word or line that
             # failed the row grouping above.
             omitted = np.unique(tags[ink & scope & ~core])
-            if np.any((height[omitted] >= .6*size) & (area[omitted] >= size)):
-                break
             u, v, bw, bh = cv2.boundingRect(core.astype(np.uint8))
+            significant = omitted[(height[omitted] >= .6*size) & (area[omitted] >= size)]
+            if len(significant):
+                # Broken diagonal contours can leave a few one-pixel
+                # traces far beyond a paragraph. Never include these in
+                # the child masks, or discard a nearby or solid stroke.
+                if columns or region.detected_text or bh < 3*size or len(significant) > 3:
+                    break
+                top_y = stats[significant, 1]
+                gap = np.maximum(top_y-v-bh, v-top_y-height[significant])
+                if np.any(gap < 2*size) or np.any(width[significant] < 2):
+                    break
+                traces = np.isin(tags, significant).astype(np.uint8)
+                if cv2.erode(traces, np.ones((2, 2), np.uint8)).any():
+                    break
             pad = max(size, bh) if bh < size*1.6 else max(4, round(.4*size))
             left, top = max(0, u-pad), max(0, v-pad)
             end, base = min(w, u+bw+pad), min(h, v+bh+pad)

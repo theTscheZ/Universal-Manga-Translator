@@ -105,9 +105,18 @@ def _aligned_spans(source, target):
         if src and dst:
             yield src, dst
     before, after = ([t.strip(".,!?").casefold() for t in tokens] for tokens in (source, target))
+    anchors = {}
     for i, word in enumerate(before):
         if (len(word) >= 5 and word.isalpha() and before.count(word) == after.count(word) == 1):
-            yield (i,), (after.index(word),)
+            anchors[i] = after.index(word)
+            yield (i,), (anchors[i],)
+    # One translated word between the same two unique anchors. Do not
+    # guess its position across reordered anchors or a phrase expansion.
+    for i, j in anchors.items():
+        if (anchors.get(i+2) == j+2 and before[i+1].isalpha() and after[j+1].isalpha()
+                and before[i+1] not in after and after[j+1] not in before
+                and before.count(before[i+1]) == after.count(after[j+1]) == 1):
+            yield (i+1,), (j+1,)
 
 
 def _slanted_stems(patch):
@@ -139,6 +148,7 @@ def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
         return words, paths
     target = [word for word, _ in words]
     measured = None
+    italic = set()
     for src, dst in _aligned_spans(source, target):
         if measured is None:
             # Inspect the dark cores before adjacent anti-aliased letters merge.
@@ -158,10 +168,12 @@ def _local_italics(gray, reading, words, paths, fonts, custom_fonts):
             if (len(src) != 1 or tilt < .07 or tilt-base < .07
                     or not _slanted_stems(patches[src[0]])):
                 continue
+        italic.update(dst)
+    if italic:
         # Indices 0/1 retain the regular/bold choice, 2/3 are their italic variants.
         extra = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
                       for name in ("Italic", "BoldItalic"))
-        return [(word, int(bold)+2 if i in dst else bold)
+        return [(word, int(bold)+2 if i in italic else bold)
                 for i, (word, bold) in enumerate(words)], paths + extra
     return words, paths
 

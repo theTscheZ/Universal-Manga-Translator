@@ -14,6 +14,20 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_local_italics_keep_multiple_spans_and_existing_bold(self):
+        source = "MARTHA VISITS LONDON AND MEETS ROBERT".split()
+        reading = ocr.Reading("en", " ".join(source), 0., [(10*i, 0, 9, 12) for i in range(6)],
+                              False, source)
+        gray = np.full((12, 60), 255, np.uint8)
+        slopes = [(None, [s]*6) for s in (0, .2, 0, 0, 0, .2)]
+        with patch.object(render, "_strokes", side_effect=slopes):
+            words, _ = render._local_italics(gray, reading, render._words(
+                "Martha **besucht** London und trifft Robert"), (), ASSETS / "fonts", None)
+        self.assertEqual([style for _, style in words], [0, 3, 0, 0, 0, 2])
+        for text in ("Martha besucht heute London", "London besucht Martha", "Martha besucht London besucht"):
+            spans = list(render._aligned_spans(source, text.split()))
+            self.assertFalse(any(1 in src for src, _ in spans))
+
     def test_projection_checks_direction_of_weak_stem_slant(self):
         y, x = np.indices((24, 80))
         for offset, expected in ((-1, True), (0, False), (1, False)):

@@ -238,6 +238,43 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     return None
 
 
+def _leading_row(gray, region, reading, regions, assets):
+    """Recover a centered single glyph just above a tight detector crop."""
+    x, y, w, h = region.box
+    if not 2 <= len(reading.words) <= 6 or not 30 <= w <= 240 or not 25 <= h <= 240:
+        return None
+    rows = render.line_bounds(reading.words)
+    if not 2 <= len(rows) <= 4:
+        return None
+    size = int(np.median([b-t for _, t, _, b in rows]))
+    if not 9 <= size <= 36 or y < 2*size or any(abs(l+r-w) > size for l, _, r, _ in rows):
+        return None
+    top = min(t for _, t, _, _ in rows)
+    if not 2 <= top <= size:
+        return None
+    strip = gray[y-2*size:y+top-1, x:x+w]
+    count, _, stats, _ = cv2.connectedComponentsWithStats((strip < 155).astype(np.uint8))
+    if count != 2:
+        return None
+    a, b, u, v, area = map(int, stats[1])
+    if not (b >= 2 and b < 2*size and .65*size <= v <= 1.3*size and .3*v <= u <= 1.3*v
+            and abs(2*a+u-w) <= .55*size and .2*size <= 2*size+top-b-v <= size
+            and area >= .2*u*v and np.mean(strip > 225) > .85):
+        return None
+    first = (x+a, y-2*size+b, u, v)
+    if ocr.covered(first, [other for other in regions if other.box != region.box], .25):
+        return None
+    start = first[1] - min(b, size//2)
+    part = detector.rectangle((x, start, w, y+h-start))
+    found = bubble_lettering.row_candidate(gray, part)
+    if found is None or np.any((part.crop(gray) < 155) & ~found.letters):
+        return None
+    text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray))
+    if text and re.match(r"^[A-Za-z] ", text) and _ocr_key(text[2:]) == _ocr_key(reading.text):
+        return part.box, text
+    return False
+
+
 def _numeric_caption(gray, region, original, assets):
     if region.detected_text or region.extra_outline or ocr.panel_sized(region.box, gray.shape):
         return None
@@ -1181,6 +1218,19 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 reading.text = original
                 tokens = original.split()
                 reading.word_texts = tokens if language == "en" and len(tokens) == len(boxes) else None
+                if (extended and stable and language == "en" and not vertical and not malformed
+                        and record.get("detector") in {"koharu", "comic"}
+                        and record.get("baberu_recheck_status") != "kein_konsens"):
+                    leading = _leading_row(gray, region, reading, regions, assets)
+                    if leading is not None:
+                        if leading:
+                            record.update(box=list(leading[0]), original=leading[1], glyph_mask="rows",
+                                          status="offen", text_confirmed=True, baberu_first_pass=original,
+                                          reason="Einzelzeichen oberhalb des Textes im Gesamtblock bestätigt")
+                        else:
+                            record.update(status="ocr_unsicher", reason="Mögliche erste Zeile nicht bestätigt")
+                        records.append(record)
+                        continue
                 # Word coordinates sometimes include the balloon border.
                 # Trust isolated rows only after rereading the entire sentence.
                 if (extended and language == "en" and stable and region.detected_text and not vertical
