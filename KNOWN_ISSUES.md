@@ -1,8 +1,8 @@
 # Bekannte Einschränkungen
 
-Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Eng umrandete Wörter eines größeren Blocks werden teils nur zurückgestellt. Vorhandene OCR-Daten für solche Konturen erneut erzeugen.
+Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Das Zusammenführen von Konturwörtern benötigt einen gleichmäßigen Hintergrund. Für alte Aufträge die OCR erneut ausführen.
 
-Bei gemischtem Satz benötigt die lokale Neigungsübertragung eine eindeutige Entsprechung der abgegrenzten Passage im Zieltext und ausreichend messbare Buchstaben. Ohne diese Zuordnung bleibt die Neigung des Gesamtblocks maßgeblich. Längere Übersetzungen können zusätzliche Zeilen brauchen oder kleiner ausfallen.
+Bei gemischtem Satz benötigt die lokale Neigungsübertragung eine eindeutige Entsprechung der Passage oder eines einzelnen Wortes im Zieltext und ausreichend messbare Buchstaben. Schwache Neigung kann auch bei unverändertem Namen verloren gehen. Längere Übersetzungen können zusätzliche Zeilen brauchen oder kleiner ausfallen.
 
 Einzelne vollständige Lesungen am Panelrand bleiben mit `tinte_am_rand` im Original. Bei zusammenhängenden Wortrahmen kann der Größenschutz auch mehrere echte Textzeilen zurückstellen. Alte OCR-Daten können die frühere, zu große Kontur enthalten. Für die engere Zuordnung ist eine neue Erkennung nötig.
 

@@ -315,11 +315,18 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
             # A pure white fill leaves the old glyph silhouettes on warm paper.
             paper = target[(found.safe > 0) & ~found.erase]
             tone = 255
+            erase = found.erase
             if len(paper) >= 16:
                 low, middle, high = np.percentile(paper, [10, 50, 90], axis=0)
                 if low.min() >= 225 and (high-low).max() <= 6:
                     tone = np.rint(middle)
-            target[found.erase] = tone
+                    # Pale antialias pixels can fall above the fixed erase threshold.
+                    # Only extend onto flat paper directly touching a verified glyph.
+                    if np.array_equal(low, high):
+                        edge = cv2.dilate(found.letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+                        faint = np.all((target >= tone-16) & (target < tone), axis=2)
+                        erase = erase | (edge & faint & (found.safe > 0))
+            target[erase] = tone
         glyphs = Image.new("L", (w, h))
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs)[..., None].astype(float) / 255

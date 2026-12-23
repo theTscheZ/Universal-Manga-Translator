@@ -1,5 +1,9 @@
 # Changelog
 
+## 23. Dezember 2026 · Konturschrift und Zahlenboxen
+
+Die erweiterte englische OCR führt passende Konturfragmente auf einfarbigem Grund zusammen und prüft unsichere Zahlen zusätzlich zeilenweise und einzeln. Der Satz erhält den Farbton heller Blasen und kann die Neigung eines eindeutig wiedererkannten Wortes auch nach einem Wechsel der Wortstellung übernehmen.
+
 ## 23. Dezember 2026 · Kurze Antworten und gemischter Satz
 
 Kurze Antworten in versetzten Doppelblasen und einzelne Buchstaben mit Querstrichen können mit drei Lesungen bestätigt werden. Der Satz erhält die Neigung eindeutig abgegrenzter kursiver Passagen neben normaler und fetter Schrift. Eng anliegende helle Konturen schützen erkannte Soundeffekte und verhindern das Ersetzen einzelner Fragmente eines größeren Schriftblocks.

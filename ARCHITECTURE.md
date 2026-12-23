@@ -1,5 +1,11 @@
 # Architektur
 
+Eng anliegende helle Konturen desselben Panels können einen gemeinsamen Block bilden. Voraussetzung sind zwei bis vier ähnlich zentrierte Zeilen in vergleichbarer Schriftgröße, passende dunkle Zeichenkerne und ein gleichmäßiger Hintergrund. Die OCR vergleicht den vollständigen Block mit den in Leserichtung sortierten Fragmenten. Bei Widerspruch bleibt der Block unsicher. Der Satz rekonstruiert die Maske `caption` am Original und prüft den Hintergrund erneut.
+
+Bei unbestätigten Zahlenboxen in hellen geschlossenen Flächen prüft die OCR vollständige Zeilen und die über Wortabstände getrennten Ausschnitte. Sie vergleicht Ziffern, Klammern und Anzahl der zusammenhängenden Zeichen. Bei einer Erstlesung ohne Buchstaben oder Zahlen ist zusätzlich eine übereinstimmende Doppellesung des engeren Gesamtblocks nötig. Die Ausgabe verwendet die vorhandene Zeilenmaske.
+
+Bei der Übertragung von Kursivschrift haben explizit abgegrenzte Passagen Vorrang. Zusätzlich kommen unverändert übernommene Wörter ab fünf Buchstaben infrage, die in beiden Texten nur einmal vorkommen und eine deutlich stärkere Neigung als die übrige Schrift zeigen.
+
 Bei diagonal getrennten Schriftflächen einer Blasenkontur kann eine einzeilige Antwort mit drei Buchstaben freigegeben werden. Die Masken beider Teile müssen passen. Drei Baberu-Ausschnitte der kurzen Antwort müssen einschließlich Satzzeichen übereinstimmen. Ein einzelner zentrierter Stamm mit zwei Querstrichen in einem sonst leeren Blaseninneren erhält bei einer Erstlesung ohne Buchstaben oder Zahlen eine eigene Prüfung mit drei Ansichten. Der Satz rekonstruiert dafür die Maske `single` am Original.
 
 Bei eng anliegender Zusatzkontur unterscheidet die OCR anhand von Tintendichte und Ausdehnung zwischen Schrift mit hellem Rand und normalem Blaseninneren. Sie berücksichtigt die vorhandene SFX-Erkennung und prüft angrenzende gleichartige Zeilen vor der Freigabe.

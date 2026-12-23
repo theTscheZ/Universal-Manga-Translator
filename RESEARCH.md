@@ -1,5 +1,17 @@
 # Recherche und CPU-Benchmark
 
+## Konturschrift, Zahlen und Kursivsatz am 23. Dezember 2026
+
+Ausgangspunkt 721f70c. Lokale OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. OCR-Zeiten in Sekunden und Anzahl der Baberu-Lesungen. CPU-Tests liefen teils gleichzeitig. Feste deutsche Vorgaben und aktive Randoption ohne Luna. Gezählt sind markierte, räumlich zugeordnete Texte mit passenden Buchstaben und Ziffern. Schutzflächen werden separat kontrolliert.
+
+Zwei vorab markierte eigene Seiten mit acht unterschiedlichen Konturblöcken und derselben Zahlenbox und Dialogprobe pro Seite. Vorher je 1/6 als vollständige Einheit gelesen und gesetzt (7,45 s bei 24 und 5,63 s bei 21), anschließend je 6/6 (8,52 s und 6,07 s bei je 39). Auf der früheren Kontrollseite mit Konturfragmenten 11/11 statt 10/11 (11,97 s bei 26 statt 6,71 s bei 24). Die zuvor zurückgestellten drei Fragmente erschienen als ein zweizeiliger deutscher Text. Bei der synthetischen Mischprobe jetzt 4/5 statt 3/5 (5,37 s bei 29). Die zuvor als Ziffer gelesene öffnende Klammer wurde bei der Prüfung der Zeilen und Einzelwörter korrekt gelesen.
+
+Eine weitere eigene Seite mit anderen Konturblöcken, zwei kursiven Namen, einer kleinen versetzten Doppelblase und einer hellen Zahlenbox erreichte zunächst 7/8 (8,05 s bei 32). Die große freie Fläche der Box führte zu einer Erstlesung aus Auslassungspunkten. Nach zusätzlicher Prüfung der vollständigen engeren Ansicht 8/8 (11,00 s bei 47). Der verschobene Name blieb kursiv, der zweite Name erschien aufrecht. Die durchgehende Linie zwischen zwei Schriftzeilen und der Soundeffekt blieben erhalten. Diese Seite wurde nach der ersten Messung zur Entwicklung verwendet.
+
+Tokyo Ghoul:re Kapitel 2, Seite 21 weiterhin 9/9 (12,17 s bei 43). Seiten 18, 19 und 14 mit 1/3, 2/3 und 1/2 (16,53 s bei 69 / 10,70 s bei 45 / 17,30 s bei 62). Die ungelösten Stellen blieben in der zusätzlichen Freigabeprobe unverändert. Eigene Doppelblasen-Seiten je 10/10 (5,82 s und 5,56 s bei je 32). Vor der letzten Ergänzung für leere Zahlenboxen auf 16 und 23 alle 15 und 9 markierten Dialoge gelesen, 14 und 8 gesetzt (14,36 s bei 69 und 9,84 s bei 35). Pepper & Carrot Folge 8, Seiten 4 und 5, je zwei markierte Dialoge gesetzt (4,13 s bei 8 und 4,09 s bei 6).
+
+CPU-Testsuite vor der letzten Ergänzung für leere Erstlesungen und helle Schriftkanten gestartet. 383 Tests bestanden und vier übersprungen (235,69 s). Abschließend 79 gezielte Tests bestanden. Erneuter Satz der elf letzten Seiten aus gespeicherter OCR mit abschließender Hintergrundkorrektur. Keine geänderten Pixel außerhalb der erfolgreichen Markierungen mit 18 Pixeln Zugabe. Keine Aussage über die vollständige Erkennung unmarkierter Bereiche.
+
 ## Kurze Antworten, gemischter Satz und Konturen am 23. Dezember 2026
 
 Ausgangspunkt 2f049de. Vor der OCR markierte eigene Seiten, vorhandene private Kontrollen und Pepper & Carrot. Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Zeiten in Sekunden für die OCR und Zahl der Baberu-Lesungen. Die CPU-Tests liefen teils gleichzeitig. Deutscher Satz mit festen Vorgaben und aktiver Randoption ohne Luna. Die Treffer zählen passende Buchstaben und Ziffern mit räumlicher Zuordnung. Eine zusätzliche Probe setzte auch für abweichende freigegebene Kandidaten Prüftexte ein.

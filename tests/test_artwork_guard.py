@@ -57,10 +57,16 @@ class ArtworkGuardTests(TestCase):
         ink = np.zeros((90, 150), bool)
         ink[35:48, 25:125] = True
         rgb[ink] = 0
+        rgb[34, 30] = (244, 244, 240)
+        rgb[34, 31] = (211, 245, 246)
+        rgb[30, 30] = (244, 244, 240)
         found = bubble_lettering.Candidate(ink, ink, np.ones_like(ink, np.uint8), 13)
         result = bubble_lettering.replace(rgb, region, found, "Ja", ASSETS / "fonts")
         self.assertEqual(result[0], "übersetzt")
         self.assertTrue(np.all(rgb[35:48, 25:40] == paper))
+        self.assertTupleEqual(tuple(rgb[34, 30]), paper)
+        self.assertTupleEqual(tuple(rgb[34, 31]), (211, 245, 246))
+        self.assertTupleEqual(tuple(rgb[30, 30]), (244, 244, 240))
 
     def test_tight_extra_outline_respects_effect_toggle_and_nearby_text(self):
         image = Image.new("RGB", (380, 240), "gray")

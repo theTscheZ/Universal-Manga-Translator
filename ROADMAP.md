@@ -1,6 +1,6 @@
 # Roadmap
 
-Nächste Prüfung mit verschmolzenen Zeichen an der Blasenwand, sehr kleinen verbundenen Antworten ohne klare Lücke und Zahlen in Infoboxen. Eng umrandete Wörter zu vollständigen Beschriftungen zusammenführen, bevor einzelne Teile ersetzt werden. Hervorhebungen ohne eindeutige Klammern oder Anführungszeichen separat prüfen. Falsche Freigaben auch bei Satzproben mit festen Texten zählen.
+Nächste Prüfung mit verschmolzenen Zeichen an der Blasenwand, sehr kleinen verbundenen Antworten ohne klare Lücke und Infoboxen mit gemischten Schriftgrößen. Für Konturschrift auf strukturiertem Hintergrund zuerst die Masken gegen Linien und Raster prüfen. Schwache Neigung einzelner Wörter und Hervorhebungen bei geänderter Wortwahl separat bewerten.
 
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
 

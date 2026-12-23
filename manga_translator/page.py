@@ -239,10 +239,12 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
 
 
 def _numeric_caption(gray, region, original, assets):
-    if (region.detected_text or region.extra_outline or len(re.findall(r"\d+", original)) < 2
-            or ocr.panel_sized(region.box, gray.shape)):
+    if region.detected_text or region.extra_outline or ocr.panel_sized(region.box, gray.shape):
         return None
     x, y, w, h = region.box
+    empty = not _ocr_key(original)
+    if not empty and len(re.findall(r"\d+", original)) < 2:
+        return None
     ink = (region.crop(gray) < 155) & (region.mask > 0)
     a, b, u, v = cv2.boundingRect(ink.astype(np.uint8))
     if not (u > v and u <= 280 and min(a, b, w-a-u, h-b-v) >= 6):
@@ -252,8 +254,21 @@ def _numeric_caption(gray, region, original, assets):
     found = bubble_lettering.row_candidate(gray, part, split=True)
     if found is None or found.letters.sum() != ink.sum() or np.mean(part.crop(gray) > 225) < .75:
         return None
+    if empty:
+        # A very large margin can collapse a whole label to an ellipsis.
+        # Establish a new baseline from the complete ink before splitting it.
+        if u*v > .25*w*h or not 2 <= len(baberu_retry._line_bands(found.letters)) <= 3:
+            return None
+        tight = Image.fromarray(region.crop(gray)[b:b+v, a:a+u]).convert("RGB")
+        original = baberu_retry._agree(ImageOps.expand(tight, border=6, fill="white"), assets, 3)
+        if not original or len(re.findall(r"\d+", original)) < 2:
+            return None
     if text := baberu_retry.numeric_rows(part.crop(gray), found.letters, original, assets):
-        return part.box, text
+        if empty and _ocr_key(text) != _ocr_key(original):
+            return None
+        return dict(original=text, box=list(part.box), region_slice=list(region.box), glyph_mask="rows",
+                    reader="baberu", text_confirmed=True, status="offen", baberu_recheck_status="bestätigt",
+                    reason="Zahlen einzeln und zeilenweise bestätigt")
 
 
 def _retry_plain_rows(gray, region, original, assets):
@@ -537,6 +552,11 @@ def _joined_captions(pixels, gray, samples, assets):
             continue
         candidate = dark_lettering.caption_candidate(pixels, box)
         if candidate is None:
+            continue
+        accounted = np.zeros_like(candidate.screen_ink)
+        for _, (a, b, w, h), _ in group:
+            accounted[b-top:b-top+h, a-left:a-left+w] = True
+        if np.any(candidate.screen_ink & ~accounted):
             continue
         # A failed group read must not leave just one of its words open.
         ordered = sorted(group, key=lambda item: (
@@ -948,6 +968,9 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             record.update(original=letter, reader="baberu", text_confirmed=True, status="offen",
                           glyph_mask="single", baberu_first_pass=original,
                           reason="Einzelnes Zeichen in drei Ausschnitten bestätigt")
+        elif (extended and language == "en" and not _ocr_key(original)
+              and (caption := _numeric_caption(gray, region, original, assets))):
+            record.update(caption, baberu_first_pass=original)
         elif (extended and language == "en" and (not original or baberu_retry.punctuation_loop(original))
               and (confirmed := _retry_plain_rows(gray, region, "", assets))):
             if original:
@@ -1086,10 +1109,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             if (extended and language == "en" and not vertical
                     and (_broken_numeric_bracket(original) or record.get("baberu_recheck_status") == "kein_konsens")
                     and (caption := _numeric_caption(gray, region, original, assets))):
-                box, text = caption
-                record.update(original=text, box=list(box), region_slice=list(region.box), glyph_mask="rows",
-                              baberu_first_pass=original, text_confirmed=True, status="offen",
-                              baberu_recheck_status="bestätigt", reason="Zahlen einzeln und zeilenweise bestätigt")
+                record.update(caption, baberu_first_pass=original)
                 records.append(record)
                 continue
             if (extended and language == "en" and not vertical and not malformed
