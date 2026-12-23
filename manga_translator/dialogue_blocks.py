@@ -21,6 +21,50 @@ def joined_interiors(gray, region):
     return np.count_nonzero((areas >= .05 * inside.sum()) & (ink >= .05 * areas)) >= 2
 
 
+def lobe_pair(gray, region):
+    """Separate a short reply beside a paragraph using the balloon's waist."""
+    x, y, w, h = region.box
+    if region.detected_text or not (48 <= h < w <= 320):
+        return None
+    valid = region.mask > 0
+    ink = (region.crop(gray) < 155) & valid
+    cols = np.flatnonzero(ink.any(axis=0))
+    if len(cols) < 18 or np.max(np.diff(cols)) < 6:
+        return None
+    split = int(np.argmax(np.diff(cols)))
+    left, right = cols[split:split+2]
+    distance = cv2.distanceTransform(np.pad(valid.astype(np.uint8), 1), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    radius = distance.max(axis=0)
+    seam = int(left+1+np.argmin(radius[left+1:right]))
+    narrow = min(radius[:seam].max(), radius[seam:].max())
+    if narrow < 12 or not 0 < radius[seam] <= .8*narrow:
+        return None
+    parts = []
+    counts = []
+    for start, end in ((0, seam), (seam, w)):
+        side = ink[:, start:end]
+        l, t, u, v = cv2.boundingRect(side.astype(np.uint8))
+        rows = np.flatnonzero(side.any(axis=1))
+        bands = np.split(rows, np.flatnonzero(np.diff(rows) > 2)+1)
+        size = int(np.median([len(b) for b in bands]))
+        if (not 6 <= size <= 30 or not 1 <= len(bands) <= 4 or u < 2*size
+                or any(not .65*size <= len(b) <= 1.4*size for b in bands)
+                or right-left-1 < .8*size):
+            return None
+        # Both texts must be centered on distinct maxima of the interior,
+        # rather than two words spaced apart within a single balloon.
+        center = l + u/2
+        if abs(center-np.argmax(radius[start:end])) > size:
+            return None
+        pad = max(9, size) if len(bands) == 1 else max(5, size//2)
+        a, b = max(0, l-pad), max(0, t-pad)
+        r, s = min(end-start, l+u+pad), min(h, t+v+pad)
+        parts.append(((x+start+a, y+b, r-a, s-b), side[b:s, a:r]))
+        counts.append(len(bands))
+    if min(counts) == 1 and max(counts) >= 2:
+        return parts
+
+
 def _seams(mask, size):
     # Prefer paragraphs above one another. A column gap can be narrower
     # than a space if two adjacent balloons have different baselines.

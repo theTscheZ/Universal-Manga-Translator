@@ -14,6 +14,26 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ContactDialogueTests(TestCase):
+    def test_inward_wall_step_blocks_stale_partial_readings_on_either_side(self):
+        for edge in (slice(0, 2), slice(-2, None)):
+            gray = np.full((80, 90), 255, np.uint8)
+            mask = np.full_like(gray, 255)
+            words = [(20, 20, 50, 12), (6, 40, 78, 12)]
+            reading = ocr.Reading("en", "BRING IT", 0., words, False)
+            region = ocr.Region((0, 0, 90, 80), mask)
+            gray[40:42, edge] = 0
+            self.assertFalse(contact_dialogue.clipped_row(gray, region, reading))
+            mask[40:42, edge] = 0
+            self.assertTrue(contact_dialogue.clipped_row(gray, region, reading))
+            proposal = dict(status="offen", box=list(region.box), original=reading.text,
+                            text_confirmed=True, reading=vars(reading))
+            image = Image.fromarray(gray).convert("RGB")
+            with patch.object(ocr, "detect", return_value=[region]):
+                out, [record], _ = page.typeset(image, {"regions": [proposal]}, ["Bring es"],
+                                                True, ASSETS / "fonts", force_text_at_edge=True)
+            self.assertEqual(record["status"], "tinte_am_rand")
+            self.assertEqual(out.tobytes(), image.tobytes())
+
     def fixture(self):
         gray = np.full((130, 65), 255, np.uint8)
         mask = np.ones_like(gray, np.uint8) * 255

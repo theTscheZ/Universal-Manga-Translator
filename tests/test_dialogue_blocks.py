@@ -17,6 +17,25 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_overlapping_baselines_need_two_balloon_interiors(self):
+        gray = np.full((100, 160), 255, np.uint8)
+        mask = np.zeros_like(gray)
+        cv2.ellipse(mask, (48, 54), (47, 43), 0, 0, 360, 255, -1)
+        cv2.circle(mask, (118, 42), 36, 255, -1)
+        paragraph(gray, 24, 40, 2)
+        paragraph(gray, 95, 37, 1)
+        region = ocr.Region((0, 0, 160, 100), mask)
+        pair = dialogue_blocks.lobe_pair(gray, region)
+        self.assertIsNotNone(pair)
+        self.assertEqual(sum(m.sum() for _, m in pair), (gray < 155).sum())
+        with patch.object(baberu, "read", side_effect=["COME BACK", "COME BACK", "YES!", "YES!", "YES!"]):
+            result = page._separate_dialogue(gray, region, Path("."), True)
+            self.assertEqual([text for _, text in result], ["YES!", "COME BACK"])
+        with patch.object(baberu, "read", side_effect=["COME BACK", "COME BACK", "YES!", "NO!"]):
+            self.assertIsNone(page._separate_dialogue(gray, region, Path("."), True))
+        mask[:] = 255
+        self.assertIsNone(dialogue_blocks.lobe_pair(gray, region))
+
     def setUp(self):
         self.gray = np.full((180, 190), 255, np.uint8)
         self.region = ocr.Region((0, 0, 190, 180), np.full_like(self.gray, 255))

@@ -303,7 +303,12 @@ def _column_rows(gray, region, ink, run):
 def _separate_dialogue(gray, region, assets, right_to_left):
     """Return two confirmed readings, [] for no split, or None for an unsafe diagonal pair."""
     unresolved = []
-    for columns, parts in dialogue_blocks.candidates(gray, region):
+    proposals = list(dialogue_blocks.candidates(gray, region))
+    lobes = None if proposals else dialogue_blocks.lobe_pair(gray, region)
+    if lobes:
+        proposals.append((True, lobes))
+        unresolved = None
+    for columns, parts in proposals:
         if not columns and parts[0][0][1] + parts[0][0][3] > parts[1][0][1]:
             unresolved = None
         if columns:
@@ -326,8 +331,8 @@ def _separate_dialogue(gray, region, assets, right_to_left):
             checked.append((part, found))
         if len(checked) != 2:
             continue
-        # A short reply needs a separate horizontal AND vertical footprint.
-        # The same diagonal pair can be proposed by either seam direction.
+        # Without two distinct balloon interiors, a short reply needs
+        # separate horizontal and vertical footprints.
         bounds = [cv2.boundingRect(found.letters.astype(np.uint8)) for _, found in checked]
         diagonal = not region.detected_text and all(
             max(part.box[axis]+box[axis] for (part, _), box in zip(checked, bounds)) >
@@ -337,7 +342,7 @@ def _separate_dialogue(gray, region, assets, right_to_left):
             unresolved = None
         result = []
         for (part, found), bounds_part in zip(checked, bounds):
-            short = diagonal and bounds_part[3] <= 1.6*found.height
+            short = (diagonal or lobes is not None) and bounds_part[3] <= 1.6*found.height
             text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True,
                                             short_reply=short)
             if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
@@ -998,6 +1003,10 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     records.append(record)
                     continue
             if language == "en" and boxes and not vertical and not region.detected_text:
+                if contact_dialogue.clipped_row(gray, region, reading):
+                    record.update(status="ocr_unsicher", reason="Buchstaben berühren die Blasenwand")
+                    records.append(record)
+                    continue
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
                 rim = render.tiny_uncovered_rim(region.crop(gray), region, reading, threshold)
                 if rim:
@@ -1513,6 +1522,10 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     region = previous_regions.get(box)
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
+                if contact_dialogue.clipped_row(gray, region, reading):
+                    record.update(status="tinte_am_rand", reason="Buchstaben berühren die Blasenwand")
+                    records.append(record)
+                    continue
                 rim = _colored_rim(region.crop(pixels)) if region.detected_text else None
                 if rim is not None:
                     # The detected rectangle may include colored corners that

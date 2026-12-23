@@ -20,6 +20,44 @@ class Candidate:
     repaired_positions: bool = False
 
 
+def clipped_row(gray, region, reading):
+    """Find strokes cut out of a regular balloon mask at either end of a row."""
+    if region.detected_text or region.extra_outline or reading.vertical:
+        return False
+    rows = render.line_bounds(reading.words)
+    if len(rows) < 2:
+        return False
+    valid = region.mask > 0
+    h, w = valid.shape
+    excluded = (region.crop(gray) < 155) & ~valid
+    for left, top, right, bottom in rows:
+        size = bottom-top
+        if not 7 <= size <= 40 or top < 3 or bottom+3 >= h:
+            continue
+        for side, missing, margin in ((valid, excluded, left), (valid[:, ::-1], excluded[:, ::-1], w-right)):
+            # Estimate the original wall from the blank paper just above
+            # and below the line. A connected stem can push it inward.
+            outside = side[[top-3, top-2, bottom+1, bottom+2]]
+            if not outside.any(axis=1).all():
+                continue
+            walls = outside.argmax(axis=1)
+            if np.ptp(walls) > .6*size or margin > max(walls)+1.2*size:
+                continue
+            prediction = np.linspace(walls[:2].mean(), walls[2:].mean(), size+2)
+            zone = np.arange(w)[None, :] - prediction[:, None]
+            intrusion = missing[top-1:bottom+1] & (zone >= .5) & (zone <= size)
+            if intrusion.sum() >= .5*size and np.any(intrusion & (zone >= .18*size)):
+                return True
+            # A thin terminal stroke may leave only two columns of ink
+            # inside the crop. Look for an abrupt step at the baseline.
+            for edge, reference in ((top, walls[:2]), (bottom-2, walls[2:])):
+                if np.ptp(reference) == 0:
+                    start = reference[0]
+                    if missing[edge:edge+2, start:start+2].sum() == 4:
+                        return True
+    return False
+
+
 def _repair_edge_box(words, width):
     """Align one narrow, trailing-off-canvas glyph to its intact row neighbor."""
     if len(words) < 5:
