@@ -1,5 +1,9 @@
 # Changelog
 
+## 23. Dezember 2026 · Kurze Antworten und gemischter Satz
+
+Kurze Antworten in versetzten Doppelblasen und einzelne Buchstaben mit Querstrichen können mit drei Lesungen bestätigt werden. Der Satz erhält die Neigung eindeutig abgegrenzter kursiver Passagen neben normaler und fetter Schrift. Eng anliegende helle Konturen schützen erkannte Soundeffekte und verhindern das Ersetzen einzelner Fragmente eines größeren Schriftblocks.
+
 ## 22. Dezember 2026 · Ausgelassene Buchstaben und kleine Fettschrift
 
 Wort und Zeile werden bei auffälliger Zeichenzahl erneut gelesen. Lange Satzzeichenschleifen lassen sich anhand isolierter Textzeilen korrigieren. Kleine fette und leicht geneigte Dialogschrift wird beim Einsetzen besser erhalten.

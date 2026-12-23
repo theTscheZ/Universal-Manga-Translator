@@ -1,6 +1,8 @@
 # Bekannte Einschränkungen
 
-Die beiden bekannten Fehlfreigaben auf Seite 21 sind nach neuer OCR korrigiert. Die Nachprüfung fehlender Buchstaben benötigt getrennte Zeichen und eine Mehrwortzeile. Ein einzelner isolierter Buchstabe bleibt dort ungeklärt. Eine einzelne kurze Zeile reicht für die Trennung versetzter Absätze nicht aus. Sehr kleine Doppelblasen, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Längere Zieltexte in sehr kleinen Blasen können weiterhin kleiner ausfallen. Die Neigung wird für den gesamten Dialog geschätzt. Eine einzelne kursive Zeile kann dadurch ihre Hervorhebung verlieren.
+Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Eng umrandete Wörter eines größeren Blocks werden teils nur zurückgestellt. Vorhandene OCR-Daten für solche Konturen erneut erzeugen.
+
+Bei gemischtem Satz benötigt die lokale Neigungsübertragung eine eindeutige Entsprechung der abgegrenzten Passage im Zieltext und ausreichend messbare Buchstaben. Ohne diese Zuordnung bleibt die Neigung des Gesamtblocks maßgeblich. Längere Übersetzungen können zusätzliche Zeilen brauchen oder kleiner ausfallen.
 
 Einzelne vollständige Lesungen am Panelrand bleiben mit `tinte_am_rand` im Original. Bei zusammenhängenden Wortrahmen kann der Größenschutz auch mehrere echte Textzeilen zurückstellen. Alte OCR-Daten können die frühere, zu große Kontur enthalten. Für die engere Zuordnung ist eine neue Erkennung nötig.
 

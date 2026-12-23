@@ -1,5 +1,11 @@
 # Architektur
 
+Bei diagonal getrennten Schriftflächen einer Blasenkontur kann eine einzeilige Antwort mit drei Buchstaben freigegeben werden. Die Masken beider Teile müssen passen. Drei Baberu-Ausschnitte der kurzen Antwort müssen einschließlich Satzzeichen übereinstimmen. Ein einzelner zentrierter Stamm mit zwei Querstrichen in einem sonst leeren Blaseninneren erhält bei einer Erstlesung ohne Buchstaben oder Zahlen eine eigene Prüfung mit drei Ansichten. Der Satz rekonstruiert dafür die Maske `single` am Original.
+
+Bei eng anliegender Zusatzkontur unterscheidet die OCR anhand von Tintendichte und Ausdehnung zwischen Schrift mit hellem Rand und normalem Blaseninneren. Sie berücksichtigt die vorhandene SFX-Erkennung und prüft angrenzende gleichartige Zeilen vor der Freigabe.
+
+Bei horizontalem Normalsatz mit zugeordneten Wortboxen vergleicht der Renderer die Neigung der dunklen Zeichenkerne innerhalb und außerhalb einer einmalig abgegrenzten Passage. Runde oder eckige Klammern sowie zusammengehörige Anführungszeichen im Ziel erlauben die Zuordnung. Zusätzliche Schriftvarianten für Kursiv und Fettkursiv werden bei der Breitenmessung und beim Umbruch berücksichtigt.
+
 Bei stabilen horizontalen englischen Dialogen der erweiterten OCR werden Wortboxen und gelesene Wörter nur bei gleicher Anzahl verglichen. Ein zusätzlicher hoher Bestandteil im dunklen Schriftkern eines Großbuchstabenworts löst eine lokale Baberu-Lesung aus. Genau ein zusätzlich gelesener Buchstabe darf übernommen werden, wenn auch die unabhängig gelesene Mehrwortzeile übereinstimmt. Widerspricht die Zeile der Ergänzung, bleibt die Region als `ocr_unsicher` erhalten. Tesseract liefert weiterhin nur Positionen.
 
 Lange Wiederholungen ausschließlich aus Satzzeichen können wie eine leere Lesung an zwei Ansichten der isolierten Zeilen geprüft werden. Der Soundeffektschutz geht vor. Beim Satz ergänzt die Fläche mehrerer Zeichen im Verhältnis zum Quadrat ihrer Höhe die geschätzte Strichbreite. Eine durchgehend ähnliche Neigung über viele Buchstaben kann eine schwache Kursivschrift bestätigen.
