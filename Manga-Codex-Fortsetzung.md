@@ -1,4 +1,10 @@
-# Fortsetzung vom 18. Dezember 2026 · Serienübergreifende Erkennung
+# Fortsetzung · Serienübergreifende Erkennung
+
+## Aktuelle Übergabe am 23. Dezember 2026
+
+Auf `fix/ocr-artwork-and-lettering` arbeiten und Zwischenstände dort sichern. `main` bleibt bis zu einer funktionierenden, ausreichend geprüften Version unverändert. `feat/ocr-preview` ist bereits enthalten. Der Android-Reader 0.1.1 existiert separat auf `feat/android-reader` (37f67ac). Die älteren Abschnitte unten beschreiben frühere Prüfstände.
+
+Zuerst die neuesten Einträge in RESEARCH.md und ROADMAP.md lesen. Lokale Vergleiche unter `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221`, insbesondere real2/Vergleich.html und screen7/Vergleich.html. Reines Lachen und SFX separat zählen. Bei Randkontakt sowohl sichtbare Reste der Ausgangsschrift als auch Zeichnungsschäden prüfen. Keine Luna-Anfragen in der OCR-Runde. Mit Reserve vor dem genannten Nutzungslimit abschließen und einen aktualisierten Fortsetzungsprompt liefern.
 
 > Lies Manga-Codex-Fortsetzung.md im Projektordner und mach mit den offenen allgemeinen OCR- und Satzproblemen weiter. Bleib bei Luna, verwende das aktuelle Serienprofil und lass Auftrag 10 unverändert.
 
