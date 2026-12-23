@@ -155,6 +155,27 @@ def outlined_candidate(rgb, box):
     return Candidate(box, image, erase, safe, size, outlined=True)
 
 
+def caption_candidate(rgb, box):
+    """Reconstruct a complete outlined caption on plain midtone paper."""
+    x, y, w, h = box
+    if min(x, y, rgb.shape[1]-x-w, rgb.shape[0]-y-h) < 1:
+        return None
+    candidate = outlined_candidate(rgb, box)
+    if candidate is None or candidate.display_ink is not None:
+        return None
+    source = rgb[y:y+h, x:x+w]
+    paper = source[~candidate.erase]
+    if len(paper) < .25*w*h or np.max(np.ptp(paper, axis=0)) > 12:
+        return None
+    if not 120 <= np.median(paper) <= 200:
+        return None
+    ink = np.asarray(candidate.ocr_image.convert("L")) < 128
+    if ink.shape != (h, w) or np.any((source.max(axis=2) < 110) & ~ink):
+        return None
+    candidate.screen_ink = ink
+    return candidate
+
+
 def candidate_from_box(rgb, box):
     if candidate := _plain_candidate(rgb, box):
         return candidate

@@ -480,6 +480,63 @@ def _tight_lettering(region, gray):
         return x+a, y+b, width, height
 
 
+def _joined_captions(pixels, gray, samples, assets):
+    """Reconcile small light contours with a complete, independently read caption."""
+    pending = {}
+    for panel, region, _, _, _, text in samples:
+        if not region.known_sound_effect and (core := _tight_lettering(region, gray)):
+            pending[region.box] = (panel, core, unicodedata.normalize("NFKC", text))
+    joined = {}
+    while pending:
+        seed, (panel, core, text) = pending.popitem()
+        group = [(seed, core, text)]
+        for _, (x, y, w, h), _ in group:
+            for box, (number, other, word) in list(pending.items()):
+                a, b, u, v = other
+                if number != panel or not .8*h <= v <= 1.25*h:
+                    continue
+                gap = max(a-x-w, x-a-u)
+                same_line = abs(y+h-b-v) <= .3*h and 0 <= gap <= 1.2*h
+                next_line = .95*h <= abs(y-b) <= 2.1*h and gap <= -.4*min(w, u)
+                if same_line or next_line:
+                    group.append((box, other, word))
+                    del pending[box]
+        if not 2 <= len(group) <= 12:
+            continue
+        rows = render.line_bounds([core for _, core, _ in group])
+        if not 2 <= len(rows) <= 4 or any(ocr.is_sound_effect(t) or ocr.vocalization(t)
+                                         for _, _, t in group):
+            continue
+        size = int(np.median([core[3] for _, core, _ in group]))
+        if np.ptp([(l+r)/2 for l, _, r, _ in rows]) > size:
+            continue
+        pad = max(6, size//2)
+        left, right = min(r[0] for r in rows)-pad, max(r[2] for r in rows)+pad
+        top, bottom = rows[0][1]-pad, rows[-1][3]+pad
+        box = left, top, right-left, bottom-top
+        members = {part for part, _, _ in group}
+        if any(r.box not in members and ocr.covered(box, [r], .05) for _, r, *_ in samples):
+            continue
+        candidate = dark_lettering.caption_candidate(pixels, box)
+        if candidate is None:
+            continue
+        # A failed group read must not leave just one of its words open.
+        ordered = sorted(group, key=lambda item: (
+            min(range(len(rows)), key=lambda i: abs(rows[i][1]-item[1][1])), item[1][0]))
+        pieces = " ".join(t for _, _, t in ordered)
+        full = dark_lettering.read(candidate, assets)
+        valid = (all(_ocr_key(t) for _, _, t in ordered) and full.casefold() == pieces.casefold()
+                 and not baberu_retry.suspicious_english(full))
+        record = dict(box=list(box), detector="caption", reader="baberu", original=full or pieces,
+                      status="ocr_unsicher", reason="Konturwörter und Gesamtlesung nicht bestätigt")
+        if valid:
+            record.update(status="offen", text_confirmed=True, glyph_mask="caption",
+                          reason="Konturwörter und vollständige Beschriftung stimmen überein")
+        joined.update(dict.fromkeys(members))
+        joined[next(r.box for _, r, *_ in samples if r.box in members)] = record
+    return joined
+
+
 def _secondary_outline(region, gray):
     """Keep weak panel interiors and single dark fragments behind model boxes."""
     if not region.extra_outline:
@@ -723,9 +780,16 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         raw = masked
         samples.append((panel_number, region, ink, crop, raw, " ".join(raw.split())))
     language = ocr.preferred_language([sample[-1] for sample in samples]) if source == "auto" else source
+    joined = _joined_captions(pixels, gray, samples, assets) if extended and language == "en" else {}
 
     records = []
     for panel_number, region, ink, crop, raw, original in samples:
+        if region.box in joined:
+            if caption := joined[region.box]:
+                if panel_number is not None:
+                    caption["panel"] = panel_number
+                records.append(caption)
+            continue
         record = {"box": list(region.box), "status": "ocr_unsicher"}
         if region.box in retries:
             record["baberu_retry"] = "Kontrast und Entzerrung"
@@ -1292,10 +1356,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             if any(r.get("glyph_mask") == "floating" and r["status"] == "offen"
                    for r in analysis["regions"]) else {})
     for proposal in analysis["regions"]:
-        if proposal.get("glyph_mask") in {"dark", "halo"} and proposal["status"] == "offen":
+        if proposal.get("glyph_mask") in {"dark", "halo", "caption"} and proposal["status"] == "offen":
             box = tuple(proposal["box"])
-            dark[box] = (dark_lettering.outlined_candidate(pixels, box) if proposal["glyph_mask"] == "halo"
-                         else dark_lettering.candidate_from_box(pixels, box))
+            build = {"halo": dark_lettering.outlined_candidate, "caption": dark_lettering.caption_candidate,
+                     "dark": dark_lettering.candidate_from_box}
+            dark[box] = build[proposal["glyph_mask"]](pixels, box)
     records = []
     results = iter(translations)
     review = iter(transcript)
@@ -1348,7 +1413,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     found = footer_lettering.candidate_from_box(pixels, box)
                     status, style, method = (footer_lettering.replace(pixels, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
-                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo", "floating"}:
+                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo", "floating", "caption"}:
                     colored = proposal.get("detector") == "outlined"
                     candidate = (outlined if colored else dark).get(box)
                     replacement = outlined_text.replace if colored else dark_lettering.replace
