@@ -1,5 +1,7 @@
 # Roadmap
 
+Auf zwei weiteren Manga-Seiten stieg der sichtbare Satz von 17 auf 20 bei 23 markierten Texten. Für die nächste Runde einen festen, noch ungenutzten Kontrollbestand mit vollständigen Seiten anlegen. Richtige Lesung, Zuordnung, sichtbare Ersetzung, bewusst unveränderte Texte, Fehlfreigaben und Schäden an Zeichnungen getrennt zählen. Die vorhandenen Einzelstellen allein erlauben keine Aussage über ein vollständiges Kapitel.
+
 Nächste Prüfung mit winzigen Antworten ohne freie Textspalte, getrennten Schrift- und Wandmasken bei Randkontakt und Infoboxen mit gemischten Schriftgrößen. Gepunktete und gestreifte Raster mit JPEG-Artefakten gegen echte Zeichnungen prüfen. Beim Satz schwache Neigung, Strichstärke und Zeilenbild bei geänderter Wortwahl getrennt bewerten.
 
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.

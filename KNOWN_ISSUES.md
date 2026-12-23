@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Auf den neu markierten Seiten 6 und 8 von Tokyo Ghoul:re bleiben eine handschriftliche Randnotiz, ein langer Dialog mit fehlerhaften Buchstaben und ein als Soundeffekt eingestuftes Lachen im Original. Die angrenzenden Absätze auf Seite 6 wirken im Satz unterschiedlich kräftig. Bei der kurzen Antwort auf Seite 8 bleibt die auffällige Originalschrift im Deutschen zu schlicht. Die lokale Kursivzuordnung deckt keine freie Umformulierung ab. Seite 23 enthält weiterhin einen korrekt gelesenen Dialog mit unsicherer Randmaske. Auf Seite 16 ist ein unveränderter Eigenname kein Satzfehler.
+
 Die Trennung verbundener Antworten benötigt noch eine freie Spalte zwischen den Texten. Der Randschutz kann eine richtige Lesung zurückhalten, wenn sich die Schrift nicht sauber entfernen lässt. Bei den zwölf verschobenen Randproben waren nur zwei sicher setzbar. Die Rasterrekonstruktion setzt ein regelmäßiges, farbstabiles Muster voraus. Für Zeichnungen, unregelmäßige Strukturen und starke Kompression ist kein sicherer Ersatz belegt. Bei geänderter Wortwahl fehlt weiterhin oft die eindeutige Zuordnung lokaler Hervorhebungen.
 
 Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Für alte Aufträge die OCR erneut ausführen.

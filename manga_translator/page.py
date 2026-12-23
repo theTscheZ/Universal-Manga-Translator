@@ -238,6 +238,16 @@ def _recover_clipped_dialogue(image, gray, region, boxes, assets):
     return None
 
 
+def _unplaced_strokes(letters, stray, boxes):
+    """Multiple OCR boxes on rejected ink alone cannot anchor a replacement."""
+    rejected = 0
+    for x, y, w, h in boxes:
+        area = np.s_[max(0, y):max(0, y+h), max(0, x):max(0, x+w)]
+        if not letters[area].any() and stray[area].sum() >= max(5, h):
+            rejected += 1
+    return rejected >= 2
+
+
 def _leading_row(gray, region, reading, regions, assets):
     """Recover a centered single glyph just above a tight detector crop."""
     x, y, w, h = region.box
@@ -1237,12 +1247,16 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         and not malformed and (rows := bubble_lettering.row_candidate(gray, region))):
                     local = region.crop(gray)
                     stray = (local < 155) & ~rows.letters & (render._word_areas(region, reading) > 0)
-                    if (stray.sum() > .1 * rows.letters.sum()
-                            and bubble_lettering.confirm(rows, original, assets, grayscale=local)):
-                        record.update(status="offen", text_confirmed=True, glyph_mask="rows",
-                                      reason="Vollständige Zeilen getrennt vom Blasenrand bestätigt")
-                        records.append(record)
-                        continue
+                    if stray.sum() > .1 * rows.letters.sum():
+                        if bubble_lettering.confirm(rows, original, assets, grayscale=local):
+                            record.update(status="offen", text_confirmed=True, glyph_mask="rows",
+                                          reason="Vollständige Zeilen getrennt vom Blasenrand bestätigt")
+                            records.append(record)
+                            continue
+                        if _unplaced_strokes(rows.letters, stray, boxes):
+                            record.update(status="ocr_unsicher", reason="Wortpositionen außerhalb der bestätigten Zeilen")
+                            records.append(record)
+                            continue
                 record.update(status="offen", reading=asdict(reading), vertical=vertical)
                 if not diagnostics:
                     threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
@@ -1371,6 +1385,33 @@ def _colored_rim(source):
     art = edge[(edge > 0) & (colors[edge] >= 5) & (colors[edge] >= .5*sizes[edge])]
     if len(art):
         return np.isin(labels, art)
+
+
+def _dialogue_interior(gray, region, reading):
+    """Keep the text side of a contour with a hairline break in it."""
+    if region.detected_text or not region.extra_outline or reading.vertical or len(reading.words) < 3:
+        return region
+    kernel = np.ones((3, 3), np.uint8)
+    inner = cv2.erode(region.mask, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(inner)
+    if count < 3 or np.count_nonzero(stats[1:, 4] > .1*inner.size) < 2:
+        return region
+    h, w = inner.shape
+    centers = [(x+u//2, y+v//2) for x, y, u, v in reading.words]
+    if any(not (0 <= x < w and 0 <= y < h) for x, y in centers):
+        return region
+    owner = labels[centers[0][1], centers[0][0]]
+    if not owner or any(labels[y, x] != owner for x, y in centers):
+        return region
+    keep = cv2.dilate((labels == owner).astype(np.uint8), kernel) > 0
+    ink = (region.crop(gray) < 155) & (region.mask > 0)
+    # A second dense block could be another part of the same dialogue.
+    retained = ink & keep
+    if (np.count_nonzero(ink & ~keep) > .12*np.count_nonzero(ink)
+            or any(not retained[max(y, 0):y+v, max(x, 0):x+u].any()
+                   for x, y, u, v in reading.words)):
+        return region
+    return ocr.Region(region.box, np.where(keep, region.mask, 0).astype(np.uint8), extra_outline=True)
 
 
 def _enclosing_balloon(gray, region, reading):
@@ -1572,6 +1613,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     region = previous_regions.get(box)
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
+                if not proposal.get("region_slice") and not proposal.get("contact_dialogue"):
+                    interior = _dialogue_interior(gray, region, reading)
+                    if interior is not region:
+                        region = interior
+                        try_force = False
                 if contact_dialogue.clipped_row(gray, region, reading):
                     record.update(status="tinte_am_rand", reason="Schrift am Blasenrand nicht sicher trennbar")
                     records.append(record)

@@ -1,5 +1,22 @@
 # Recherche und CPU-Benchmark
 
+## Zwei weitere Manga-Seiten am 23. Dezember 2026
+
+Ausgangspunkt 41689fc. Vor der ersten OCR 23 Textstellen und eine SFX-Kontrolle auf Tokyo Ghoul:re 6 und 8 markiert. Im vergrößerten Original zwei Abschreibfehler erkannt (abgebrochene Silbe und Länge des Lachens). Erste Referenzen in real0 erhalten, beide Stände mit denselben korrigierten Texten ausgewertet. Alte OCR mit dem Satz aus 41689fc in realBase erneut gesetzt. Die Seiten dienten nach der ersten Messung zur Entwicklung. Gezählt sind normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung der Referenzfläche. Feste deutsche Texte mit Randoption, keine Luna-Inferenz. Der erste GPU-Versuch wurde vor einem Seitenergebnis abgebrochen. Alle folgenden Zeiten dieser Tabelle betreffen Koharu HighRes, Baberu-Encoder und Decoder auf CPU. Tesseract lieferte Positionen. Teilweise liefen CPU-Tests gleichzeitig.
+
+| Seite | Lesung und Lage | Sichtbar gesetzt | OCR vorher | OCR danach | Baberu vorher / danach |
+|---|---|---|---|---|---|
+| 6 | 9 → 11 von 11 | 8 → 10 | 54,44 s | 49,49 s | 39 / 42 |
+| 8 | 9 → 10 von 12 | 9 → 10 | 65,43 s | 74,56 s | 55 / 56 |
+
+Auf 6 verhinderten schmale Konturstücke weit unterhalb der Schrift die Trennung zweier versetzter Dialoge. Beide sind jetzt einzeln gesetzt. Auf 8 wurde ein fehlendes Einzelzeichen über einem zweizeiligen Block bestätigt. Bei einem anderen Dialog erfassten zwei Wortboxen ausschließlich Tinte außerhalb der Zeilenmaske. Der falsche Vorschlag wird jetzt bereits vor der Übersetzung zurückgehalten. Ein als Effekt behandeltes Lachen und die separat markierte SFX-Fläche blieben erhalten.
+
+Die Sichtprüfung entdeckte auf 8 zwei gelöschte Zeichenstriche außerhalb einer Blase trotz korrekter Textlesung. Nach Begrenzung auf die zusammenhängende Textfläche sank die Zahl geänderter Pixel außerhalb der Markierungen mit 18 Pixeln Zugabe von 72 auf 0. Die 11 Pixel auf 6 gehören zum neuen deutschen Satz auf weißem Papier außerhalb der Löschmaske. Die letzte Schutzänderung wurde mit gespeicherter OCR erneut gesetzt. Lokaler Vergleich in real2/Vergleich.html. Eine eigene Satzprobe mit vorgegebenen Wortpositionen zeigte zwei kursive Stellen, eine davon mit vorgegebenem Fettdruck und geändertem Wort.
+
+Kontrollsatz in realControls mit gespeicherter OCR aus screen7 für 13 Seiten. Satzbilder, Löschmasken und Freigabeproben pixelgleich, darunter die früheren Paarseiten, die Rasterseiten und Seiten 14, 18, 19, 21 und 23. Das prüft den Neusatz. Eine erneute OCR des gesamten Altbestands steht aus.
+
+Der vollständige Lauf vor der letzten Maskenänderung ergab 392 bestandene und vier übersprungene Tests in 300,63 s. Nach der Maskenänderung bestanden alle 104 gezielten Tests.
+
 ## Raster, verbundene Antworten und Blasenränder am 23. Dezember 2026
 
 Ausgangspunkt bafb76b. Lokale Reihe screen0 bis screen7, vorab markierte eigene Seiten und bestehende Kontrollen. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU, Tesseract für Positionen. Jeweils ein GPU-Lauf, teilweise mit parallelen CPU-Tests. Zahlen in Klammern geben OCR-Sekunden und Baberu-Lesungen an. Treffer erfordern passende Buchstaben und Zahlen sowie räumliche Zuordnung. Feste deutsche Texte mit aktiver Randoption, keine Luna-Inferenz. Zusätzlich prüft eine Freigabeprobe auch falsch gelesene offene Bereiche mit Ersatztext. Die Messungen betreffen ausschließlich die Markierungen.

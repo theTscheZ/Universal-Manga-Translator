@@ -1,5 +1,11 @@
 # Changelog
 
+## 23. Dezember 2026 · Dialoge auf weiteren Manga-Seiten
+
+- Getrennte Absätze trotz entfernter Konturreste und einzelne Anfangszeichen über zu knapp erkannten Blöcken erneut prüfen.
+- Unbestätigte Wortpositionen auf Zeichnungen zurückhalten. Beim Satz die benachbarte Zeichnung auch bei einer kleinen Lücke in der Blasenwand schützen.
+- Mehrere lokale Kursivstellen und Kombinationen mit bereits markiertem Fettdruck im selben Dialog erhalten.
+
 ## 23. Dezember 2026 · Verbundene Antworten und Raster
 
 - Einzeilige Antworten neben mehrzeiligem Dialog können auch bei überlappenden Zeilenhöhen getrennt gelesen und gesetzt werden.

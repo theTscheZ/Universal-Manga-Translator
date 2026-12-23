@@ -14,6 +14,34 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_broken_outline_keeps_sparse_art_across_the_wall(self):
+        gray = np.full((120, 150), 255, np.uint8)
+        mask = np.full_like(gray, 255)
+        mask[:, 53:55] = 0
+        mask[35, 53:55] = 255
+        region = ocr.Region((0, 0, 150, 120), mask, extra_outline=True)
+        words = [(38, 20, 84, 13), (78, 42, 44, 13), (78, 64, 44, 13)]
+        for _, y, _, h in words:
+            gray[y:y+h, 78:122:3] = 0
+        gray[20:32, 40:42] = 0
+        reading = ocr.Reading("en", "SEE YOU SOON", 0., words, False)
+        inside = page._dialogue_interior(gray, region, reading)
+        self.assertFalse(inside.mask[:, :53].any())
+        self.assertTrue(inside.mask[30, 80])
+        self.assertTrue(region.mask[30, 40])
+        gray[40:80, 10:50:3] = 0
+        self.assertIs(page._dialogue_interior(gray, region, reading), region)
+
+    def test_multiple_boxes_on_art_only_are_not_valid_word_positions(self):
+        ink = np.zeros((60, 100), bool)
+        ink[10:20, 10:50] = True
+        stray = np.zeros_like(ink)
+        stray[:, 90:] = True
+        boxes = [(10, 10, 40, 10), (90, 15, 10, 20)]
+        self.assertFalse(page._unplaced_strokes(ink, stray, boxes))
+        self.assertFalse(page._unplaced_strokes(ink, stray, boxes + [(40, 10, 60, 10)]))
+        self.assertTrue(page._unplaced_strokes(ink, stray, boxes + [(92, 40, 8, 15)]))
+
     def test_local_italics_keep_multiple_spans_and_existing_bold(self):
         source = "MARTHA VISITS LONDON AND MEETS ROBERT".split()
         reading = ocr.Reading("en", " ".join(source), 0., [(10*i, 0, 9, 12) for i in range(6)],
