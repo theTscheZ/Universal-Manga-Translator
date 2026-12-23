@@ -12,6 +12,26 @@ FONTS = Path(__file__).resolve().parents[1] / ".assets" / "fonts"
 
 
 class OpenInkTests(TestCase):
+    def test_light_dots_allow_layout_but_only_anchored_punctuation_is_removed(self):
+        gray = np.full((50, 90), 255, np.uint8)
+        gray[6:16:3, 10:70:5] = 204
+        gray[20:30, 14:75:3] = 0
+        gray[20:30, 74:76] = 0
+        gray[32:34, 74:76] = 0
+        gray[:, 85:87] = 50
+        ink = (gray < 155) & (np.indices(gray.shape)[0] < 30)
+        ink[:, 80:] = False
+        isolated = (ink, ink.copy(), gray >= 218)
+        reading = ocr.Reading("en", "WHO?", 0, [(14, 20, 65, 16)], False)
+        _, erase, safe = open_ink.light_screen(gray, isolated, reading)
+        self.assertTrue(safe[6, 10])
+        self.assertFalse(erase[6, 10])
+        self.assertTrue(erase[32, 74])
+        self.assertFalse(erase[:, 85:].any())
+        self.assertFalse(safe[:, 85:87].any())
+        reading.text = "WHO"
+        self.assertFalse(open_ink.light_screen(gray, isolated, reading)[1][32, 74])
+
     def setUp(self):
         if not (FONTS / "ComicNeue-Regular.ttf").is_file():
             self.skipTest("Project fonts are not installed.")

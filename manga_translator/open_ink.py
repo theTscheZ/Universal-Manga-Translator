@@ -68,6 +68,39 @@ def framed_rows(gray, reading):
     return ink, erase, safe > 0
 
 
+def light_screen(gray, isolated, reading):
+    """Allow type over isolated light dots, keeping nearby outlines protected."""
+    ink, erase, safe = isolated
+    if max(gray.shape) > 240 or not .03 <= ink.mean() <= .28 or np.mean(gray >= 218) < .6:
+        return None
+    dots = (gray < 218) & ~erase
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(dots.astype(np.uint8), connectivity=4)
+    small = np.flatnonzero(stats[:, 4] <= 3)
+    small = small[small != 0]
+    if len(small) < 10:
+        return None
+    # A detached punctuation dot can fall just outside the original
+    # dilation. Require a matching stem, a word box and a clear paper rim.
+    if reading.text.rstrip().endswith(("?", "!")) and reading.words:
+        x, y, w, h = reading.words[-1]
+        for i, (a, b, u, v, area) in enumerate(stats[1:], 1):
+            if not (1 <= u <= 3 and 1 <= v <= 3 and area >= 2 and a >= 2 and b >= 4
+                    and x+.65*w <= a < a+u <= x+w and y+.55*h <= b < b+v <= y+h
+                    and a+u+2 <= gray.shape[1] and b+v+2 <= gray.shape[0]):
+                continue
+            dot = labels == i
+            if gray[dot].min() >= 110 or not ink[b-4:b, a:a+u].any():
+                continue
+            margin = cv2.dilate(dot.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            if not np.any(margin & dots & ~dot):
+                erase = erase | (cv2.dilate(dot.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0)
+                ink = ink | dot
+                dots &= ~erase
+    protected = (dots & ~np.isin(labels, small)) | ((gray < 185) & ~erase)
+    blocked = cv2.dilate(protected.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    return ink, erase, safe | erase | (dots & ~blocked)
+
+
 def separate(gray, allowed, reading, threshold):
     """Return all glyphs and an edit mask, or None without changing pixels.
 

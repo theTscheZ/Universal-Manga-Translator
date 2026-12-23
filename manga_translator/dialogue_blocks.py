@@ -148,6 +148,22 @@ def staggered_pair(gray, region):
     return None
 
 
+def _outside_contour(crop, tags, ids, core, size):
+    """Prove that omitted flecks belong to a long stroke outside the text."""
+    _, raw, stats, _ = cv2.connectedComponentsWithStats((crop < 155).astype(np.uint8))
+    components = np.unique(raw[np.isin(tags, ids)])
+    if not len(components) or 0 in components:
+        return False
+    for label in components:
+        x, y, w, h, area = stats[label]
+        if min(x, y, crop.shape[1]-x-w, crop.shape[0]-y-h) > 0 or max(w, h) < 4*size:
+            return False
+        stroke = raw == label
+        if np.any(stroke & core) or np.count_nonzero(stroke & (tags > 0)) > .1*area:
+            return False
+    return True
+
+
 def candidates(gray, region):
     """Propose two boxes with disjoint ink for mask validation."""
     x, y, w, h = region.box
@@ -205,15 +221,21 @@ def candidates(gray, region):
                 # Broken diagonal contours can leave a few one-pixel
                 # traces far beyond a paragraph. Never include these in
                 # the child masks, or discard a nearby or solid stroke.
-                if columns or region.detected_text or bh < 3*size or len(significant) > 3:
+                if region.detected_text or bh < 3*size or len(significant) > 3:
                     break
                 top_y = stats[significant, 1]
                 gap = np.maximum(top_y-v-bh, v-top_y-height[significant])
-                if np.any(gap < 2*size) or np.any(width[significant] < 2):
+                left_x = stats[significant, 0]
+                distance = np.maximum(gap, np.maximum(left_x-u-bw, u-left_x-width[significant]))
+                if np.any(distance < size) or np.any(width[significant] < 2):
                     break
-                traces = np.isin(tags, significant).astype(np.uint8)
-                if cv2.erode(traces, np.ones((2, 2), np.uint8)).any():
-                    break
+                if columns or np.any(gap < 2*size):
+                    if not _outside_contour(region.crop(gray), tags, significant, core, size):
+                        break
+                else:
+                    traces = np.isin(tags, significant).astype(np.uint8)
+                    if cv2.erode(traces, np.ones((2, 2), np.uint8)).any():
+                        break
             pad = max(size, bh) if bh < size*1.6 else max(4, round(.4*size))
             left, top = max(0, u-pad), max(0, v-pad)
             end, base = min(w, u+bw+pad), min(h, v+bh+pad)

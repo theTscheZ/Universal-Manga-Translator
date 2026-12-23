@@ -17,6 +17,24 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_partial_outline_needs_a_continuous_path_outside_the_paragraph(self):
+        gray = np.full((120, 120), 255, np.uint8)
+        mask = np.full_like(gray, 255)
+        paragraph(gray, 20, 32, 3)
+        gray[:100, 4:6] = 0
+        mask[:, 4:6] = 0
+        mask[35:44, 4:6] = 255
+        _, tags = cv2.connectedComponents(((gray < 155) & (mask > 0)).astype(np.uint8))
+        ids = [tags[36, 4]]
+        core = tags > 0
+        core[:, :10] = False
+        self.assertTrue(dialogue_blocks._outside_contour(gray, tags, ids, core, 10))
+        crossed = gray.copy()
+        crossed[33, 5:22] = 0
+        self.assertFalse(dialogue_blocks._outside_contour(crossed, tags, ids, core, 10))
+        gray[:30, 4:6] = 255
+        self.assertFalse(dialogue_blocks._outside_contour(gray, tags, ids, core, 10))
+
     def test_leading_dash_needs_first_row_and_adjacent_letters(self):
         for y, accepted in ((24, True), (10, False), (41, False)):
             gray = np.full((90, 110), 255, np.uint8)

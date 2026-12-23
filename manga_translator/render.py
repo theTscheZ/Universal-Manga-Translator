@@ -959,14 +959,19 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     if not np.any(ink):
         return "keine_tintenmaske", None, None
     isolated = None
+    screened = False
     if allow_rim_clip and region.detected_text:
         # Only run this after a normal crop runs into its margin. For open
         # text the rectangular crop is not a real contour of the lettering.
         h, w = grayscale.shape
         guard = max(3, round(min(h, w) * .065))
         if (ink[:guard].any() or ink[-guard:].any() or ink[:, :guard].any() or ink[:, -guard:].any()):
-            isolated = open_ink.framed_rows(grayscale, reading) or open_ink.separate(
-                grayscale, allowed, reading, threshold)
+            isolated = open_ink.framed_rows(grayscale, reading)
+            if isolated is None:
+                isolated = open_ink.separate(grayscale, allowed, reading, threshold)
+                if compact and isolated and (screen := open_ink.light_screen(grayscale, isolated, reading)) is not None:
+                    isolated = screen
+                    screened = True
             if isolated is not None:
                 ink = isolated[0]
     if tiny_uncovered_rim(grayscale, region, reading, threshold):
@@ -1117,9 +1122,10 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         return "kein_sicherer_hintergrund", style, None
 
     lo, hi = np.quantile(background, [0.1, 0.9], axis=0)
-    if region.detected_text and np.max(hi - lo) > 10:
+    if region.detected_text and np.max(hi - lo) > 10 and not (
+            screened and np.min(lo) >= 205 and np.max(hi-lo) <= 45 and np.max(np.ptp(background, axis=1)) <= 10):
         return "kein_sicherer_hintergrund", style, None
-    flat = np.max(hi - lo) <= 8 or region.detected_text
+    flat = np.max(hi - lo) <= 8 or (region.detected_text and np.max(hi - lo) <= 10)
     method = (("flach" if flat else "telea") + ("+schrift_getrennt" if isolated is not None else "")
               + ("+rand_geclippt" if clipped else "")
               + ("+enger_satz" if tighter else ""))
