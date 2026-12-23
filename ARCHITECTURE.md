@@ -1,5 +1,9 @@
 # Architektur
 
+Bei verbundenen Blasen sucht `dialogue_blocks.lobe_pair` in der Distanztransformation der Innenfläche zwei Zentren und eine Einschnürung innerhalb einer freien Textspalte. Nur eine einzeilige Antwort neben einem mehrzeiligen Block mit jeweils passender Lage und Zeilenhöhe kommt infrage. `contact_dialogue.clipped_row` prüft die Blasenwand anhand benachbarter Papierzeilen und erkennt auch Querstriche, die aus einem Wort bis in den geschützten Rand laufen. Die Prüfung greift bei OCR und erneutem Satz.
+
+Für Konturschrift gibt es zusätzlich zu einfarbigem Papier einen zweiten Hintergrundtest. `dark_lettering._repeating_tile` bestimmt die Periode in beiden Achsen und prüft die sichtbaren Farbmuster jeder Rasterzelle. Nur ein bestätigtes Raster wird phasengleich unter der Schrift rekonstruiert. Die Prüfung gilt auch beim Neusatz. Bei schwacher lokaler Kursivschrift vergleicht `render._slanted_stems` die Konzentration der senkrechten Striche unter verschiedenen Scherungen. Die Zuordnung zum Zielwort bleibt an eindeutige Wortübereinstimmung gebunden.
+
 Eng anliegende helle Konturen desselben Panels können einen gemeinsamen Block bilden. Voraussetzung sind zwei bis vier ähnlich zentrierte Zeilen in vergleichbarer Schriftgröße, passende dunkle Zeichenkerne und ein gleichmäßiger Hintergrund. Die OCR vergleicht den vollständigen Block mit den in Leserichtung sortierten Fragmenten. Bei Widerspruch bleibt der Block unsicher. Der Satz rekonstruiert die Maske `caption` am Original und prüft den Hintergrund erneut.
 
 Bei unbestätigten Zahlenboxen in hellen geschlossenen Flächen prüft die OCR vollständige Zeilen und die über Wortabstände getrennten Ausschnitte. Sie vergleicht Ziffern, Klammern und Anzahl der zusammenhängenden Zeichen. Bei einer Erstlesung ohne Buchstaben oder Zahlen ist zusätzlich eine übereinstimmende Doppellesung des engeren Gesamtblocks nötig. Die Ausgabe verwendet die vorhandene Zeilenmaske.

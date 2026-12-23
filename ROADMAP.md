@@ -1,6 +1,6 @@
 # Roadmap
 
-Nächste Prüfung mit verschmolzenen Zeichen an der Blasenwand, sehr kleinen verbundenen Antworten ohne klare Lücke und Infoboxen mit gemischten Schriftgrößen. Für Konturschrift auf strukturiertem Hintergrund zuerst die Masken gegen Linien und Raster prüfen. Schwache Neigung einzelner Wörter und Hervorhebungen bei geänderter Wortwahl separat bewerten.
+Nächste Prüfung mit winzigen Antworten ohne freie Textspalte, getrennten Schrift- und Wandmasken bei Randkontakt und Infoboxen mit gemischten Schriftgrößen. Gepunktete und gestreifte Raster mit JPEG-Artefakten gegen echte Zeichnungen prüfen. Beim Satz schwache Neigung, Strichstärke und Zeilenbild bei geänderter Wortwahl getrennt bewerten.
 
 Der horizontale Dialogsatz orientiert sich an der sichtbaren Buchstabenhöhe, der Zeilenzahl und der Position im Original. Nächste Sichtprüfung mit schmalen Schriftarten, gemischten Hervorhebungen und stark verlängerten Übersetzungen. Eng gerasterte Flächen und verbundene Blasen ohne durchgehenden Zwischenraum bleiben offen.
 

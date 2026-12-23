@@ -1,6 +1,8 @@
 # Bekannte Einschränkungen
 
-Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Das Zusammenführen von Konturwörtern benötigt einen gleichmäßigen Hintergrund. Für alte Aufträge die OCR erneut ausführen.
+Die Trennung verbundener Antworten benötigt noch eine freie Spalte zwischen den Texten. Der Randschutz kann eine richtige Lesung zurückhalten, wenn sich die Schrift nicht sauber entfernen lässt. Bei den zwölf verschobenen Randproben waren nur zwei sicher setzbar. Die Rasterrekonstruktion setzt ein regelmäßiges, farbstabiles Muster voraus. Für Zeichnungen, unregelmäßige Strukturen und starke Kompression ist kein sicherer Ersatz belegt. Bei geänderter Wortwahl fehlt weiterhin oft die eindeutige Zuordnung lokaler Hervorhebungen.
+
+Auf Seite 21 wurden nach neuer OCR alle neun markierten Stellen einzeln gelesen. Die Prüfung einzelner Buchstaben erfasst nur isolierte Formen mit zwei Querstrichen. Verschmolzene Zeichen an der Blasenwand, sehr kleine Doppelblasen ohne klare Lücke, Konturschrift am Seitenrand und Infoboxen mit widersprüchlichen Zahlen bleiben teilweise als `ocr_unsicher` im Original. Für alte Aufträge die OCR erneut ausführen.
 
 Bei gemischtem Satz benötigt die lokale Neigungsübertragung eine eindeutige Entsprechung der Passage oder eines einzelnen Wortes im Zieltext und ausreichend messbare Buchstaben. Schwache Neigung kann auch bei unverändertem Namen verloren gehen. Längere Übersetzungen können zusätzliche Zeilen brauchen oder kleiner ausfallen.
 

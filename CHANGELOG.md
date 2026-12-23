@@ -1,5 +1,11 @@
 # Changelog
 
+## 23. Dezember 2026 · Verbundene Antworten und Raster
+
+- Einzeilige Antworten neben mehrzeiligem Dialog können auch bei überlappenden Zeilenhöhen getrennt gelesen und gesetzt werden.
+- Bei abgeschnittenen Randbuchstaben oder Querstrichen im geschützten Blasenrand bleibt der betroffene Dialog im Original. Das gilt auch beim erneuten Setzen gespeicherter Lesungen.
+- Konturschrift kann auf bestätigten periodischen Rastern ersetzt werden. Die Neigung schwach kursiver Einzelwörter wird zusätzlich an den Buchstabenstrichen geprüft.
+
 ## 23. Dezember 2026 · Konturschrift und Zahlenboxen
 
 Die erweiterte englische OCR führt passende Konturfragmente auf einfarbigem Grund zusammen und prüft unsichere Zahlen zusätzlich zeilenweise und einzeln. Der Satz erhält den Farbton heller Blasen und kann die Neigung eines eindeutig wiedererkannten Wortes auch nach einem Wechsel der Wortstellung übernehmen.

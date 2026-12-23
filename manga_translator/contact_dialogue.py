@@ -29,12 +29,15 @@ def clipped_row(gray, region, reading):
         return False
     valid = region.mask > 0
     h, w = valid.shape
-    excluded = (region.crop(gray) < 155) & ~valid
+    dark = region.crop(gray) < 155
+    excluded = dark & ~valid
     for left, top, right, bottom in rows:
         size = bottom-top
         if not 7 <= size <= 40 or top < 3 or bottom+3 >= h:
             continue
-        for side, missing, margin in ((valid, excluded, left), (valid[:, ::-1], excluded[:, ::-1], w-right)):
+        for side, missing, strokes, margin in (
+                (valid, excluded, dark, left),
+                (valid[:, ::-1], excluded[:, ::-1], dark[:, ::-1], w-right)):
             # Estimate the original wall from the blank paper just above
             # and below the line. A connected stem can push it inward.
             outside = side[[top-3, top-2, bottom+1, bottom+2]]
@@ -43,6 +46,13 @@ def clipped_row(gray, region, reading):
             walls = outside.argmax(axis=1)
             if np.ptp(walls) > .6*size or margin > max(walls)+1.2*size:
                 continue
+            # A crossbar can extend past the word box into the two-pixel
+            # erase guard even with white paper between it and the wall.
+            if 2 <= margin < w:
+                for row in (top, top+1, bottom-2, bottom-1):
+                    start = int(side[row].argmax()) + 1
+                    if start < margin and side[row, start:margin+1].all() and strokes[row, start:margin+1].all():
+                        return True
             prediction = np.linspace(walls[:2].mean(), walls[2:].mean(), size+2)
             zone = np.arange(w)[None, :] - prediction[:, None]
             intrusion = missing[top-1:bottom+1] & (zone >= .5) & (zone <= size)

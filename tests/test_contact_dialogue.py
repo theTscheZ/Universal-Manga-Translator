@@ -14,6 +14,16 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ContactDialogueTests(TestCase):
+    def test_crossbar_runs_from_erase_guard_into_word_box(self):
+        reading = ocr.Reading("en", "BRING IT", 0., [(20, 20, 50, 12), (5, 40, 80, 12)], False)
+        region = ocr.Region((0, 0, 90, 80), np.full((80, 90), 255, np.uint8))
+        gray = np.full_like(region.mask, 255)
+        gray[40, 1:10] = 60
+        for view in (gray, gray[:, ::-1]):
+            self.assertTrue(contact_dialogue.clipped_row(view, region, reading))
+        gray[40, 3] = 255
+        self.assertFalse(contact_dialogue.clipped_row(gray, region, reading))
+
     def test_inward_wall_step_blocks_stale_partial_readings_on_either_side(self):
         for edge in (slice(0, 2), slice(-2, None)):
             gray = np.full((80, 90), 255, np.uint8)

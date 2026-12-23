@@ -1004,7 +1004,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     continue
             if language == "en" and boxes and not vertical and not region.detected_text:
                 if contact_dialogue.clipped_row(gray, region, reading):
-                    record.update(status="ocr_unsicher", reason="Buchstaben berühren die Blasenwand")
+                    record.update(status="ocr_unsicher", reason="Schrift am Blasenrand nicht sicher trennbar")
                     records.append(record)
                     continue
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)
@@ -1523,7 +1523,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 if region is None:
                     raise ValueError("Textregion passt nicht zum gespeicherten OCR-Ergebnis.")
                 if contact_dialogue.clipped_row(gray, region, reading):
-                    record.update(status="tinte_am_rand", reason="Buchstaben berühren die Blasenwand")
+                    record.update(status="tinte_am_rand", reason="Schrift am Blasenrand nicht sicher trennbar")
                     records.append(record)
                     continue
                 rim = _colored_rim(region.crop(pixels)) if region.detected_text else None

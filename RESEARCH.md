@@ -1,5 +1,17 @@
 # Recherche und CPU-Benchmark
 
+## Raster, verbundene Antworten und Blasenränder am 23. Dezember 2026
+
+Ausgangspunkt bafb76b. Lokale Reihe screen0 bis screen7, vorab markierte eigene Seiten und bestehende Kontrollen. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU, Tesseract für Positionen. Jeweils ein GPU-Lauf, teilweise mit parallelen CPU-Tests. Zahlen in Klammern geben OCR-Sekunden und Baberu-Lesungen an. Treffer erfordern passende Buchstaben und Zahlen sowie räumliche Zuordnung. Feste deutsche Texte mit aktiver Randoption, keine Luna-Inferenz. Zusätzlich prüft eine Freigabeprobe auch falsch gelesene offene Bereiche mit Ersatztext. Die Messungen betreffen ausschließlich die Markierungen.
+
+- Zwei eigene Seiten mit Punktraster und diagonalen Streifen stiegen von je 4/7 (8,40 s, 24 und 7,13 s, 25) auf je 7/7 gelesen und sichtbar gesetzt (7,75 s, 27 und 6,81 s, 29). Bei allen sechs Konturblöcken entsprach die rekonstruierte Fläche vor dem Textauftrag pixelgenau dem separat erzeugten leeren Raster. Die sechs Kontrollen für durchgehende Linien, SFX und angeschnittene Konturen blieben auch in der Freigabeprobe unverändert.
+- Sechs verbundene Paare mit kurzen Antworten stiegen von 6/12 (9,33 s, 24) auf 12/12 einzeln gelesen und gesetzt (7,68 s, 38). Zwei zusätzliche Randkontrollen mit Querstrichen im Schutzbereich blieben unverändert. Die älteren Paarseiten erreichten je 10/10 (5,50 s und 5,85 s bei je 32).
+- Eine Verschiebungsreihe desselben Textes an beiden Blasenwänden zeigte zunächst neun Fehlfreigaben und drei Treffer (7,71 s, 15). Bei einem Treffer blieb ein Teil des Anfangsbuchstabens zurück. Jetzt zwei sichere Treffer und zehn unveränderte Originale (7,08 s, 12). Die Prüfung verbessert die Freigabe, die verschmolzenen Buchstaben selbst sind weiterhin unsicher.
+- Die frühere Mischseite blieb bei 8/8 (6,70 s, 47). Im Bildvergleich steht der schwach geneigte Name nun kursiv. Isolierte Schriftprobe mit 32 Wörtern in fünf Größen von Comic Neue, mindestens fünf auswertbare Striche und aufrechte Vergleichsbasis. Der Neigungstest erkannte 125/127 statt 111/127 kursive und 126/153 statt 109/153 fettkursive Proben. Keine zusätzlichen Kursivtreffer in 125 normalen und 158 fetten Proben. Das misst nur die Strichanalyse. In der Satzprobe war Fettdruck im deutschen Text vorgegeben.
+- Tokyo Ghoul:re 21 blieb bei 9/9 (11,08 s, 43). Auf 18 blieb die Doppelblase offen (1/3, 14,57 s, 69), auf 19 die Kontur (2/3, 9,83 s, 45) und auf 14 die Infobox (1/2, 15,54 s, 62). Auf 16 und 23 wurden 15/15 und 9/9 gelesen, davon 14 und 8 sichtbar gesetzt (16,46 s, 69 und 12,92 s, 35). Pepper & Carrot Folge 8 erreichte 2/2 und 2/4 (4,15 s, 8 und 3,83 s, 6). Der schräge Buchtitel und der Soundeffekt blieben erhalten. Weitere eigene Kontrollen erreichten 11/11 und 4/5 (6,58 s, 26 und 5,44 s, 29).
+
+In allen 17 Schlussproben blieben die markierten Fehlstellen auch unter der Freigabeprobe unverändert. Vollständiger Testlauf in 229,42 s mit 388 bestandenen und vier übersprungenen Tests. Nach Präzisierung des Berichtstextes nochmals 56 gezielte Tests bestanden.
+
 ## Konturschrift, Zahlen und Kursivsatz am 23. Dezember 2026
 
 Ausgangspunkt 721f70c. Lokale OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decodern auf CPU, Tesseract für Positionen. OCR-Zeiten in Sekunden und Anzahl der Baberu-Lesungen. CPU-Tests liefen teils gleichzeitig. Feste deutsche Vorgaben und aktive Randoption ohne Luna. Gezählt sind markierte, räumlich zugeordnete Texte mit passenden Buchstaben und Ziffern. Schutzflächen werden separat kontrolliert.
