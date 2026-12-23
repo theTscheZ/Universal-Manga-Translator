@@ -64,11 +64,18 @@ def _strokes(ink):
     return weights, slants, densities
 
 
-def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False):
+def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False, *, sibling_ink=None):
     weights, slants, densities = ([], [], []) if vertical else _strokes(ink)
     # Pixel rounding can give small regular and bold stems the same radius.
     # Only use ink area as a tie-breaker across several independent glyphs.
     weight = np.median(weights) if weights else 0
+    if sibling_ink is not None and .15 <= weight < .19 and len(weights) >= 5:
+        other, _, areas = _strokes(sibling_ink)
+        # Two short paragraphs in the same balloon can fall either side
+        # of the density cutoff despite identical measured stem widths.
+        if (len(other) >= 5 and abs(np.median(other)-weight) < .001
+                and abs(np.median(densities)-np.median(areas)) < .05):
+            densities = densities + areas
     bold = weight >= 0.19 or (weight >= 0.15 and len(weights) >= 5 and np.median(densities) >= 1/3)
     slope = np.median(slants) if slants else 0
     italic = len(slants) >= 5 and slope > 0.14

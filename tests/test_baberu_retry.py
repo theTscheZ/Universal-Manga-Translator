@@ -11,6 +11,29 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_heading_needs_two_line_and_two_word_reads(self):
+        boxes = [(4, 4, 75, 12), (85, 4, 40, 12), (40, 24, 58, 12),
+                 (105, 24, 32, 12), (50, 44, 49, 12), (105, 44, 32, 12)]
+        gray = np.full((65, 145), 255, np.uint8)
+        original = "Departnent List North Hall South Hall"
+        line = "Department List"
+        for word, expected in (("Department", original.replace("Departnent", "Department")),
+                               ("Deployment", "")):
+            with patch.object(baberu_retry.baberu, "read", side_effect=[line, line, word, word]):
+                self.assertEqual(baberu_retry.list_heading(gray, boxes, original, Path(".")), expected)
+        boxes[-1] = (85, 44, 32, 12)
+        self.assertIsNone(baberu_retry.list_heading(gray, boxes, original, Path(".")))
+
+    def test_mirrored_brackets_require_both_opposed_stems(self):
+        gray = np.full((40, 90), 255, np.uint8)
+        for x in (10, 70):
+            gray[10:12, x:x+6] = gray[24:26, x:x+6] = 0
+        gray[10:26, 10:12] = gray[10:26, 74:76] = 0
+        self.assertTrue(baberu_retry.missing_brackets(gray, "* I ~ value"))
+        self.assertFalse(baberu_retry.missing_brackets(gray, "* [ ~ value ]"))
+        gray[:, 70:] = 255
+        self.assertFalse(baberu_retry.missing_brackets(gray, "* I ~ value"))
+
     def test_numeric_rows_require_consensus_and_separate_digits(self):
         gray = np.full((48, 80), 255, np.uint8)
         for top in (5, 28):

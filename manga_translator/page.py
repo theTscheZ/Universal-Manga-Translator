@@ -1214,15 +1214,24 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     continue
                 if (extended and stable and language == "en" and not vertical and not malformed
                         and record.get("baberu_recheck_status") != "kein_konsens"):
-                    revised = baberu_retry.missing_letter(region.crop(gray), boxes, original, assets)
+                    local = region.crop(gray)
+                    if region.detected_text and baberu_retry.missing_brackets(local, original):
+                        record.update(status="ocr_unsicher", reason="Klammerpaar im Bild fehlt in der Lesung")
+                        records.append(record)
+                        continue
+                    check = "Zeichenanzahl, Wort und Zeile"
+                    revised = baberu_retry.missing_letter(local, boxes, original, assets)
+                    if revised is None and region.detected_text:
+                        check = "Überschrift und Einzelwort"
+                        revised = baberu_retry.list_heading(local, boxes, original, assets)
                     if revised == "":
                         record.update(status="ocr_unsicher", baberu_recheck_status="kein_konsens",
-                                      reason="Zeichenanzahl, Wort und Zeile widersprechen sich")
+                                      reason=check + " widersprechen sich")
                         records.append(record)
                         continue
                     if revised:
                         record.setdefault("baberu_first_pass", original)
-                        record.update(original=revised, baberu_retry="Zeichenanzahl, Wort und Zeile",
+                        record.update(original=revised, baberu_retry=check,
                                       baberu_recheck_status="bestätigt")
                         original = revised
                 reading.text = original
@@ -1585,7 +1594,21 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                             if rim is not None:
                                 found.safe[rim] = 0
                                 found.erase[rim] = False
-                    status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts, **options)
+                    sibling_ink = None
+                    if (found and getattr(found, "leading_dash", False)
+                            and not re.match(r"^[-‐‑–—―]", proposal.get("original", "").strip())):
+                        found = None
+                    if found and proposal["glyph_mask"] == "rows" and proposal.get("region_slice"):
+                        others = [p for p in analysis["regions"] if p is not proposal
+                                  and p.get("glyph_mask") == "rows" and p["status"] == "offen"
+                                  and p.get("region_slice") == proposal["region_slice"]]
+                        if len(others) == 1:
+                            sibling = _slice_region(container, tuple(others[0]["box"]))
+                            other = bubble_lettering.row_candidate(gray, sibling, split=True)
+                            if other and abs(found.height-other.height) <= 1:
+                                sibling_ink = other.letters
+                    status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts,
+                                                                     sibling_ink=sibling_ink, **options)
                                              if found else ("keine_tintenmaske", None, None))
                 else:
                     status = None

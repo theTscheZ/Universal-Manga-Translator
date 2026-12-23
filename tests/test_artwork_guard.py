@@ -14,6 +14,16 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ArtworkGuardTests(TestCase):
+    def test_matching_stem_widths_share_density_but_keep_local_slant(self):
+        first = ([.16]*9, [0.]*9, [.32]*9)
+        second = ([.16]*6, [.2]*6, [.35]*6)
+        heavy = ([.22]*6, [0.]*6, [.37]*6)
+        for a, b, expected in ((first, second, "Regular"), (second, first, "Italic"),
+                               (second, heavy, "BoldItalic")):
+            with patch.object(render, "_strokes", side_effect=[a, b]):
+                style, _ = render.dialogue_fonts(None, [], ASSETS / "fonts", None, sibling_ink=True)
+                self.assertEqual(style, expected)
+
     def test_broken_outline_keeps_sparse_art_across_the_wall(self):
         gray = np.full((120, 150), 255, np.uint8)
         mask = np.full_like(gray, 255)

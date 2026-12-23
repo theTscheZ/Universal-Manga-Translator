@@ -17,6 +17,18 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_leading_dash_needs_first_row_and_adjacent_letters(self):
+        for y, accepted in ((24, True), (10, False), (41, False)):
+            gray = np.full((90, 110), 255, np.uint8)
+            paragraph(gray, 35, 20)
+            gray[y:y+2, 17:33] = 0
+            region = ocr.Region((0, 0, 110, 90), np.full_like(gray, 255))
+            found = bubble_lettering.row_candidate(gray, region, split=True)
+            self.assertEqual(bool(found.erase[y, 21]), accepted)
+            if accepted:
+                with patch.object(baberu, "read", side_effect=["—COME HERE", "COME HERE"]):
+                    self.assertIsNone(bubble_lettering.confirm(found, None, Path(".")))
+
     def test_isolated_leading_row_requires_complete_read_and_no_other_owner(self):
         gray = np.full((130, 120), 255, np.uint8)
         paragraph(gray, 36, 57, 2)

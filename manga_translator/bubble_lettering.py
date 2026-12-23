@@ -17,6 +17,7 @@ class Candidate:
     safe: np.ndarray
     height: int
     textured: bool = False
+    leading_dash: bool = False
 
 
 def row_candidate(gray, region, *, split=False):
@@ -68,9 +69,20 @@ def row_candidate(gray, region, *, split=False):
                 else:
                     right -= 1
         letters[top:bottom, left:right+1] = raw[top:bottom, left:right+1]
+    leading_dash = False
     # Keep dots, apostrophes and punctuation; require a clean margin around
     # each non-text component instead of erasing an entire row rectangle.
     for i, (x, y, width, height, area) in enumerate(stats[1:], 1):
+        # A leading em dash can be wider than a capital. Only accept it
+        # inside a split paragraph, at mid-height beside the first glyph.
+        if (split and len(bands) >= 2 and size < width <= 2*size and height <= .3*size
+                and area >= width and 1 < x and x+width < w-1
+                and abs(y+height/2 - np.mean(bands[0])) <= .2*size
+                and valid[y-1:y+height+1, x-1:x+width+1].all()):
+            cols = np.flatnonzero(letters[bands[0]].any(axis=0))
+            if len(cols) and 0 <= cols[0]-x-width <= .45*size:
+                letters[tags == i] = True
+                leading_dash = True
         if (1 <= area <= 2*size and height <= .75*size and width <= size and
                 any(band[0]-size*.6 <= y <= band[-1]+size*1.65 for band in bands)
                 and np.all(valid[y:y+height, x:x+width])):
@@ -91,7 +103,7 @@ def row_candidate(gray, region, *, split=False):
     window = np.zeros_like(safe)
     window[max(1, y.min()-size*2):min(h-1, y.max()+size*2+1),
            max(1, x.min()-size*2):min(w-1, x.max()+size*2+1)] = True
-    return Candidate(letters, erase, (safe & window).astype(np.uint8), size)
+    return Candidate(letters, erase, (safe & window).astype(np.uint8), size, leading_dash=leading_dash)
 
 
 def candidate(gray, region, *, open_rim=False):
@@ -259,6 +271,8 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
                 and len(key) <= 2 * len(prefix) and not re.search(r"[.!?]$", original)):
             return None
     second = baberu.read(ImageOps.expand(crop, border=6, fill="white"), assets)
+    if found.leading_dash and not all(re.match(r"^[-‐‑–—―]", s.strip()) for s in (first, second)):
+        return None
     if short_reply and len(key) == 3:
         if not re.fullmatch(r"[A-Za-z]{3}[!?,.]*", first) or first != second.strip():
             return None
@@ -276,11 +290,12 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
     return original or first
 
 
-def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
+def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False,
+            sibling_ink=None):
     x, y, w, h = region.box
     target = rgb[y:y+h, x:x+w]
     words = render._words(text)
-    style, paths = render.dialogue_fonts(found.letters, words, fonts, custom_fonts)
+    style, paths = render.dialogue_fonts(found.letters, words, fonts, custom_fonts, sibling_ink=sibling_ink)
     printed = render.source_lines(found.letters, words)
     layout = None
     if printed:

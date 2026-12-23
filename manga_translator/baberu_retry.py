@@ -22,6 +22,74 @@ def punctuation_loop(text):
             and all(unicodedata.category(c).startswith("P") for c in symbols))
 
 
+def missing_brackets(gray, text):
+    """Detect opposed square brackets lost in a mixed-symbol transcription."""
+    if ("[" in text and "]" in text) or not re.search(r"[^\w\s.,!?']", text):
+        return False
+    _, tags, stats, _ = cv2.connectedComponentsWithStats((gray < 155).astype(np.uint8))
+    left, right = [], []
+    for i, (x, y, w, h, _) in enumerate(stats[1:], 1):
+        if not (10 <= h <= 44 and 4 <= w <= .45*h and x > 0 and y > 0):
+            continue
+        glyph = tags[y:y+h, x:x+w] == i
+        if not (glyph[:h//4].any(axis=0).all() and glyph[-(h//4):].any(axis=0).all()):
+            continue
+        middle = glyph[h//4:3*h//4]
+        for side, dest in ((middle, left), (middle[:, ::-1], right)):
+            if side[:, :2].any(axis=1).all() and not side[:, (w+1)//2:].any():
+                dest.append((x, y, h))
+    return any(b-x >= 2*h and abs(t-y) <= 1 and abs(k-h) <= 1
+               for x, y, h in left for b, t, k in right)
+
+
+def list_heading(gray, boxes, original, assets):
+    """Cross-check a long heading above a short, right-aligned list."""
+    tokens = original.split()
+    if not 6 <= len(boxes) <= 30 or len(tokens) != len(boxes):
+        return None
+    size = int(np.median([h for x, y, w, h in boxes]))
+    if size < 9 or any(min(x, y) < 0 or x+w > gray.shape[1] or y+h > gray.shape[0]
+                       or not .65*size <= h <= 1.4*size for x, y, w, h in boxes):
+        return None
+    rows = []
+    for i, (x, y, w, h) in enumerate(boxes):
+        if not rows or y > boxes[rows[-1][0]][1] + .6*size:
+            rows.append([])
+        rows[-1].append(i)
+    if len(rows) < 3 or len(rows[0]) < 2 or any(len(row) < 2 for row in rows[1:]):
+        return None
+    ends = [boxes[row[-1]][0] + boxes[row[-1]][2] for row in rows[1:]]
+    if np.ptp(ends) > .5*size or min(boxes[row[0]][0] for row in rows[1:]) < boxes[0][0]+size:
+        return None
+    first = rows[0]
+    if not any(len(tokens[i]) >= 8 for i in first):
+        return None
+
+    def read(indices, pad):
+        rects = [boxes[i] for i in indices]
+        left, top = min(x for x,y,w,h in rects), min(y for x,y,w,h in rects)
+        right, bottom = max(x+w for x,y,w,h in rects), max(y+h for x,y,w,h in rects)
+        crop = Image.fromarray(gray[top:bottom, left:right]).convert("RGB")
+        return _agree(ImageOps.expand(crop, border=pad, fill="white"), assets, 3)
+
+    line = read(first, 6)
+    if not line or len(line.split()) != len(first):
+        return None
+    changes = [(i, word) for i, word in enumerate(line.split()) if _normalized(word) != _normalized(tokens[i])]
+    if len(changes) != 1:
+        return None
+    index, word = changes[0]
+    old = tokens[index]
+    if not (word.isascii() and word.isalpha() and old.isalpha() and min(len(word), len(old)) >= 8
+            and abs(len(word)-len(old)) <= 2 and word[:3].lower() == old[:3].lower()
+            and word[-3:].lower() == old[-3:].lower()):
+        return None
+    if _normalized(read([index], 3) or "") != _normalized(word):
+        return ""
+    tokens[index] = word
+    return " ".join(tokens)
+
+
 def missing_letter(gray, boxes, original, assets):
     """Require an extra tall component, a word read and a matching full line."""
     tokens = original.split()
