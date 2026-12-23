@@ -1,5 +1,19 @@
 # Recherche und CPU-Benchmark
 
+## Getrennte Konturen und Randnotizen am 23. Dezember 2026
+
+Ausgangscode 0c24dcf, lokale Läufe reserve0 und reserve1. Auf der RTX 2080 SUPER waren beim Start nur 874 MiB frei. Koharu HighRes, Baberu-Encoder und Decoder liefen auf CPU. Die festen deutschen Texte mit aktiver Randoption dienen der Satzprüfung ohne Luna. Die zuvor markierte Seite 13 diente zur Entwicklung. Die neuen Seiten 15 und 3 wurden vor der OCR in reserve-3-15.json markiert. Gezählt sind normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung, separat dazu sichtbarer Satz. Auf Seite 3 sind die fünf Wörter der Titelkette erfasst, Satzzeichen und Kapitelnummer als Schutzflächen. Kleinstschrift auf gezeichneten Gegenständen ist nicht Teil dieser Quote.
+
+| Seite | Lesung und Lage | Sichtbarer Satz | OCR vorher / danach | Baberu vorher / danach |
+|---|---|---|---|---|
+| 13 | 5 → 9 von 9 | 4 → 9 | 43,95 / 44,98 s | 21 / 28 |
+| 15 | 12 von 15 | 12 → 12 | 62,99 / 62,87 s | 75 / 75 |
+| 3 | 3 von 5 | 2 → 2 | 41,16 / 41,22 s | 26 / 26 |
+
+Auf 13 blieben bei beiden Blasenpaaren kleine Stücke einer äußeren Kontur in der Innenmaske. Die Prüfung am unbeschnittenen Strich ermöglichte vier getrennte Lesungen und Masken. Auf der Randnotiz blieb beim ersten Satzversuch ein Punkt des alten Fragezeichens stehen. In der Schlussprobe ist der Punkt entfernt. Die deutsche Schrift fällt kleiner aus. Sichtvergleich in reserve1/Vergleich.html. Auf keiner der drei Seiten änderten sich Pixel außerhalb der markierten Texte mit 18 Pixeln Zugabe. Die sieben Schutzflächen blieben unverändert.
+
+Kein Zuwachs auf den beiden unabhängigen Seiten. Auf 3 blieb ein identisches Wort absichtlich erhalten. Eine fehlerhafte Lesung schmaler Versalien wurde im Freigabetest ersetzt. Auf 15 war eine falsche Namensendung freigegeben, deren Satz scheiterte. Ein verbundenes Blasenpaar blieb ungetrennt. Acht ältere Kontrollseiten aus fixed2 ergaben mit gespeicherter OCR pixelgleiche Satzbilder in reserveControls (7, 11, 21, zwei Rasterseiten und drei Paarseiten). 110 gezielte Tests bestanden.
+
 ## Feste Seitenprüfung am 23. Dezember 2026
 
 Ausgangscode 5a3355c. Lokale Referenzen in fixed-7-11-13.json vor der ersten OCR festgelegt. Die Seiten 7 und 11 von Tokyo Ghoul:re dienten zur Entwicklung. Seite 13 wurde nach den ersten Änderungen erstmals geprüft und nicht zur Regelentwicklung verwendet. Vergleich in fixed3/Vergleich.html. Normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung, feste deutsche Texte und aktive Randoption. Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Zeiten einschließlich Erkennung, jeweils ein GPU-Lauf. Keine Luna-Inferenz.

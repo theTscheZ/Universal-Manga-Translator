@@ -1,5 +1,9 @@
 # Architektur
 
+Bei geteilten Absätzen prüft `dialogue_blocks._outside_contour` entfernte Tintenreste auch vor dem Ausschneiden der Blasenmaske. Sie müssen zu einem langen, bis an die Ausschnittkante reichenden Strich gehören, überwiegend außerhalb der Maske liegen und dürfen den Textkern nicht berühren. Die Teilmasken enthalten diese Striche nicht.
+
+Für den engeren Satz bestätigter Detektorausschnitte lässt `open_ink.light_screen` helle Einzelpunkte als Satzfläche zu. Dunkle und zusammenhängende Konturen bleiben geschützt. Bei einem abschließenden Frage- oder Ausrufezeichen kann ein abgesetzter Punkt innerhalb der letzten Wortbox zur Löschmaske kommen, wenn darüber ein Strich und ringsum freies Papier liegen. Für schwache Grauraster kann der Satz die gelöschten Pixel lokal mit Telea rekonstruieren.
+
 Bei geteilten Absätzen kann ein kurzer horizontaler Strich auf halber Höhe direkt vor dem ersten Zeichen zur Maske gehören. Beide Gesamtlesungen müssen den Gedankenstrich bestätigen. Beim Neusatz wird das gespeicherte Präfix geprüft. Absätze aus derselben Blasenmaske können bei nahezu identischer Strichbreite, ähnlicher Dichte und gleicher Größenordnung die Schriftstärke gemeinsam bestimmen. Die Neigung bleibt lokal.
 
 Für rechtsbündige Listen prüft Baberu eine mögliche Änderung eines langen Wortes in der Überschrift zweimal als Zeile und zweimal isoliert. Gespiegelte eckige Klammern im Bild können eine widersprüchliche Symbollesung vor der Übersetzung sperren.

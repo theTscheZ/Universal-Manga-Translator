@@ -1,6 +1,6 @@
 # Bekannte Einschränkungen
 
-In der Kontrollmessung auf Seite 13 wurden zwei verbundene Blasenpaare nicht zuverlässig getrennt. Für die richtig gelesene Randnotiz reichte der Satzplatz nicht aus. Auf Seite 11 bleiben sowohl die kleine Zahlenbox als auch eine Fußnote mit widersprüchlich gelesenem Klammerpaar offen. Die Listenüberschrift auf Seite 7 ist lesbar, der deutsche Satz übernimmt die Rechtsausrichtung noch nicht.
+Auf Seite 13 sind die beiden Paare und die Randnotiz jetzt gesetzt. Der Rasterverlauf unter der kleinen Notiz wird nur angenähert. Auf Seite 15 bleiben ein verbundenes Blasenpaar und eine abweichend gelesene Namensendung offen. Auf Seite 11 bleiben sowohl die kleine Zahlenbox als auch eine Fußnote mit widersprüchlich gelesenem Klammerpaar offen. Die Listenüberschrift auf Seite 7 ist lesbar, der deutsche Satz übernimmt die Rechtsausrichtung noch nicht.
 
 Auf den neu markierten Seiten 6 und 8 von Tokyo Ghoul:re bleiben eine handschriftliche Randnotiz, ein langer Dialog mit fehlerhaften Buchstaben und ein als Soundeffekt eingestuftes Lachen im Original. Die angrenzenden Absätze auf Seite 6 wirken im Satz unterschiedlich kräftig. Bei der kurzen Antwort auf Seite 8 bleibt die auffällige Originalschrift im Deutschen zu schlicht. Die lokale Kursivzuordnung deckt keine freie Umformulierung ab. Seite 23 enthält weiterhin einen korrekt gelesenen Dialog mit unsicherer Randmaske. Auf Seite 16 ist ein unveränderter Eigenname kein Satzfehler.
 

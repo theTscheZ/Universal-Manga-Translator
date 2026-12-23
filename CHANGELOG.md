@@ -1,5 +1,10 @@
 # Changelog
 
+## 23. Dezember 2026 · Blasenpaare und Randnotizen
+
+- Entfernte Reste der äußeren Kontur bei der Trennung verbundener Dialoge anhand des Originalbilds prüfen.
+- Beim engeren Satz kleiner Randnotizen helle Rasterpunkte von dunklen Linien unterscheiden. Abgesetzte Satzzeichenpunkte mit Wortbox und benachbartem Strich abgleichen.
+
 ## 23. Dezember 2026 · Geteilte Absätze und Listen
 
 - Führende Gedankenstriche bei geteilten Blasen und lange Wörter in Listenüberschriften zusätzlich überprüfen.

@@ -1,5 +1,7 @@
 # Roadmap
 
+Seite 13 ist jetzt Entwicklungsseite. Zwei verbundene Blasenpaare und die Randnotiz wurden einzeln gesetzt. Die nächste Runde sollte den langen kombinierten Dialog auf Seite 15, schmale Versalien in kleinen Blasen und Fehlfreigaben bei einzelnen Buchstaben untersuchen. Für unabhängige Messungen weitere ungenutzte Seiten reservieren.
+
 Fester Prüfbestand begonnen. Seiten 7 und 11 dienen der Entwicklung, Seite 13 lieferte eine separate Kontrollmessung. Nächster Schwerpunkt sind zwei verbundene Blasenpaare und eine enge Randnotiz. Vor Änderungen einen weiteren unabhängigen Vergleich reservieren. Den separaten Android-Reader 0.1.1 auf `feat/android-reader` bei der Planung berücksichtigen.
 
 Auf zwei weiteren Manga-Seiten stieg der sichtbare Satz von 17 auf 20 bei 23 markierten Texten. Für die nächste Runde einen festen, noch ungenutzten Kontrollbestand mit vollständigen Seiten anlegen. Richtige Lesung, Zuordnung, sichtbare Ersetzung, bewusst unveränderte Texte, Fehlfreigaben und Schäden an Zeichnungen getrennt zählen. Die vorhandenen Einzelstellen allein erlauben keine Aussage über ein vollständiges Kapitel.
