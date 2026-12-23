@@ -1,5 +1,10 @@
 # Changelog
 
+## 23. Dezember 2026 · Geteilte Absätze und Listen
+
+- Führende Gedankenstriche bei geteilten Blasen und lange Wörter in Listenüberschriften zusätzlich überprüfen.
+- Widersprüchliche Lesungen von Klammerpaaren zurückhalten. Bei passender Strichbreite und Dichte die Schriftstärke benachbarter Absätze angleichen.
+
 ## 23. Dezember 2026 · Dialoge auf weiteren Manga-Seiten
 
 - Getrennte Absätze trotz entfernter Konturreste und einzelne Anfangszeichen über zu knapp erkannten Blöcken erneut prüfen.

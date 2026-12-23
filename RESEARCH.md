@@ -1,5 +1,19 @@
 # Recherche und CPU-Benchmark
 
+## Feste Seitenprüfung am 23. Dezember 2026
+
+Ausgangscode 5a3355c. Lokale Referenzen in fixed-7-11-13.json vor der ersten OCR festgelegt. Die Seiten 7 und 11 von Tokyo Ghoul:re dienten zur Entwicklung. Seite 13 wurde nach den ersten Änderungen erstmals geprüft und nicht zur Regelentwicklung verwendet. Vergleich in fixed3/Vergleich.html. Normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung, feste deutsche Texte und aktive Randoption. Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Zeiten einschließlich Erkennung, jeweils ein GPU-Lauf. Keine Luna-Inferenz.
+
+| Seite | Lesung und Lage | Sichtbarer Satz | OCR vorher / danach | Baberu vorher / danach |
+|---|---|---|---|---|
+| 7 | 6 → 9 von 9 | 6 → 9 | 23,57 / 14,82 s | 45 / 44 |
+| 11 | 8 → 8 von 10 | 8 → 8 | 13,23 / 14,34 s | 42 / 42 |
+| 13 | 5 von 9 | 4 von 9 | Kontrolle 7,83 s | 21 |
+
+Auf 7 wurden beide Absätze samt einleitendem Gedankenstrich und die Listenüberschrift erfasst. Auf 11 blieb vorher bei der Freigabeprobe eine eckige Klammer neben dem Prüftext stehen. Nun bleibt die ganze unsichere Box im Original. Alle 21 sichtbaren Ersetzungen hatten eine Löschmaske. Die fünf Schutzmarkierungen für Effekte und Satzzeichen blieben auch bei Freigabeproben unverändert. Kein verändertes Pixel außerhalb der Textmarkierungen mit 18 Pixeln Zugabe. Diese Stichprobe belegt keine Kapitelquote.
+
+Zusätzlicher CUDA-Lauf vor der letzten Präfixprüfung in fixed2. Seite 6 erreichte 11/11 gelesen, 10 gesetzt (12,30 s, 42 Lesungen), Seite 8 10/12 und 10 gesetzt (16,31 s, 56, einschließlich geschütztem Lachen im Nenner), Seite 21 9/9 (13,94 s, 43). Paarseiten je 10/10 (6,99 und 5,72 s, je 32), Rasterseiten je 7/7 (5,73 und 7,27 s, 27 und 29), kleine Paare 12/12 (9,27 s, 38). 108 gezielte Tests bestanden.
+
 ## Zwei weitere Manga-Seiten am 23. Dezember 2026
 
 Ausgangspunkt 41689fc. Vor der ersten OCR 23 Textstellen und eine SFX-Kontrolle auf Tokyo Ghoul:re 6 und 8 markiert. Im vergrößerten Original zwei Abschreibfehler erkannt (abgebrochene Silbe und Länge des Lachens). Erste Referenzen in real0 erhalten, beide Stände mit denselben korrigierten Texten ausgewertet. Alte OCR mit dem Satz aus 41689fc in realBase erneut gesetzt. Die Seiten dienten nach der ersten Messung zur Entwicklung. Gezählt sind normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung der Referenzfläche. Feste deutsche Texte mit Randoption, keine Luna-Inferenz. Der erste GPU-Versuch wurde vor einem Seitenergebnis abgebrochen. Alle folgenden Zeiten dieser Tabelle betreffen Koharu HighRes, Baberu-Encoder und Decoder auf CPU. Tesseract lieferte Positionen. Teilweise liefen CPU-Tests gleichzeitig.

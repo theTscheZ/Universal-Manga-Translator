@@ -1,5 +1,9 @@
 # Architektur
 
+Bei geteilten Absätzen kann ein kurzer horizontaler Strich auf halber Höhe direkt vor dem ersten Zeichen zur Maske gehören. Beide Gesamtlesungen müssen den Gedankenstrich bestätigen. Beim Neusatz wird das gespeicherte Präfix geprüft. Absätze aus derselben Blasenmaske können bei nahezu identischer Strichbreite, ähnlicher Dichte und gleicher Größenordnung die Schriftstärke gemeinsam bestimmen. Die Neigung bleibt lokal.
+
+Für rechtsbündige Listen prüft Baberu eine mögliche Änderung eines langen Wortes in der Überschrift zweimal als Zeile und zweimal isoliert. Gespiegelte eckige Klammern im Bild können eine widersprüchliche Symbollesung vor der Übersetzung sperren.
+
 Bei mehrzeiligen Blöcken kann `dialogue_blocks.candidates` wenige weit entfernte, nur einen Pixel dünne Konturreste außerhalb der Teilmasken belassen. `page._leading_row` sucht über kurzen zentrierten Detektorausschnitten ein einzelnes Zeichen gleicher Größenordnung. Die Erweiterung braucht freie Zuordnung, eine vollständige Zeilenmaske und zwei übereinstimmende Gesamtlesungen mit unverändertem Resttext. Bei widersprüchlicher Zeilenprüfung und mehreren Wortpositionen ausschließlich auf ausgeschlossener Tinte bleibt der Text unsicher.
 
 Beim Satz prüft `page._dialogue_interior` erweiterte Konturmasken auf große Teilflächen, die nur durch eine sehr schmale Verbindung zusammenhängen. Liegen alle Wortmitten in derselben Teilfläche, jede Wortbox enthält dort Tinte und die andere Seite ist nur spärlich bedruckt, begrenzt diese Fläche Löschen und Satz. Die erzwungene Randersetzung bleibt für solche Ausschnitte aus. `render._local_italics` sammelt mehrere bestätigte Passagen. Ein einzelnes geändertes Wort kann zwischen denselben zwei eindeutigen, unveränderten Wörtern zugeordnet werden.

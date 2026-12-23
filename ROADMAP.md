@@ -1,5 +1,7 @@
 # Roadmap
 
+Fester Prüfbestand begonnen. Seiten 7 und 11 dienen der Entwicklung, Seite 13 lieferte eine separate Kontrollmessung. Nächster Schwerpunkt sind zwei verbundene Blasenpaare und eine enge Randnotiz. Vor Änderungen einen weiteren unabhängigen Vergleich reservieren. Den separaten Android-Reader 0.1.1 auf `feat/android-reader` bei der Planung berücksichtigen.
+
 Auf zwei weiteren Manga-Seiten stieg der sichtbare Satz von 17 auf 20 bei 23 markierten Texten. Für die nächste Runde einen festen, noch ungenutzten Kontrollbestand mit vollständigen Seiten anlegen. Richtige Lesung, Zuordnung, sichtbare Ersetzung, bewusst unveränderte Texte, Fehlfreigaben und Schäden an Zeichnungen getrennt zählen. Die vorhandenen Einzelstellen allein erlauben keine Aussage über ein vollständiges Kapitel.
 
 Nächste Prüfung mit winzigen Antworten ohne freie Textspalte, getrennten Schrift- und Wandmasken bei Randkontakt und Infoboxen mit gemischten Schriftgrößen. Gepunktete und gestreifte Raster mit JPEG-Artefakten gegen echte Zeichnungen prüfen. Beim Satz schwache Neigung, Strichstärke und Zeilenbild bei geänderter Wortwahl getrennt bewerten.
@@ -57,7 +59,7 @@ Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enth�
 
 Der Stand von Meilenstein 2 liegt zur Sichtung bereit. Die Tests decken vollständigen PDF-Export, Wiederaufnahme, Seitenfehler und den Schalter für Soundeffekte ab. Meilenstein 3 umfasst die Windows-Oberfläche und MangaDex.
 
-## Qualitätsrunde vor dem Android-Reader
+## Frühere Planung vor dem Android-Reader
 
 PDF-Namen, Bildaufbewahrung und Prüfung fehlender PDFs sind in der Desktop-Version umgesetzt. Der Manga-Kontext ist aus der Oberfläche erreichbar. Koharu und Baberu ergänzen die Texterkennung für schwierige Seiten. Ein lokaler Sprachcheck für unsichere Lesungen ist von der Wahl des Übersetzungsmodells getrennt. Der nächste Qualitätstest misst erkannte Dialoge, OCR-Fehler und Übersetzungsqualität getrennt auf einem repräsentativen Kapitel. Anschließend folgt der Android-Reader aus Meilenstein 4.
 

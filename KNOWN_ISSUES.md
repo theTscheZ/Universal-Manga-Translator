@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+In der Kontrollmessung auf Seite 13 wurden zwei verbundene Blasenpaare nicht zuverlässig getrennt. Für die richtig gelesene Randnotiz reichte der Satzplatz nicht aus. Auf Seite 11 bleiben sowohl die kleine Zahlenbox als auch eine Fußnote mit widersprüchlich gelesenem Klammerpaar offen. Die Listenüberschrift auf Seite 7 ist lesbar, der deutsche Satz übernimmt die Rechtsausrichtung noch nicht.
+
 Auf den neu markierten Seiten 6 und 8 von Tokyo Ghoul:re bleiben eine handschriftliche Randnotiz, ein langer Dialog mit fehlerhaften Buchstaben und ein als Soundeffekt eingestuftes Lachen im Original. Die angrenzenden Absätze auf Seite 6 wirken im Satz unterschiedlich kräftig. Bei der kurzen Antwort auf Seite 8 bleibt die auffällige Originalschrift im Deutschen zu schlicht. Die lokale Kursivzuordnung deckt keine freie Umformulierung ab. Seite 23 enthält weiterhin einen korrekt gelesenen Dialog mit unsicherer Randmaske. Auf Seite 16 ist ein unveränderter Eigenname kein Satzfehler.
 
 Die Trennung verbundener Antworten benötigt noch eine freie Spalte zwischen den Texten. Der Randschutz kann eine richtige Lesung zurückhalten, wenn sich die Schrift nicht sauber entfernen lässt. Bei den zwölf verschobenen Randproben waren nur zwei sicher setzbar. Die Rasterrekonstruktion setzt ein regelmäßiges, farbstabiles Muster voraus. Für Zeichnungen, unregelmäßige Strukturen und starke Kompression ist kein sicherer Ersatz belegt. Bei geänderter Wortwahl fehlt weiterhin oft die eindeutige Zuordnung lokaler Hervorhebungen.
