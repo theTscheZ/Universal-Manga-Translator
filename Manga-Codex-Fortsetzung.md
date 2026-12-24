@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Aktuelle Übergabe am 24. Dezember 2026
+
+Nur auf `fix/ocr-artwork-and-lettering` sichern. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\compact5\Vergleich.html` und die aktuelle Messreihe in RESEARCH.md ansehen. compact2 und compact4 enthalten die OCR, compact5 den erneuten Satz. Neue Referenzen für 12 und 20 in compact-12-20.json. Die letzten Codeänderungen sind bis ceab4ad gesichert. Prüfdaten lokal lassen.
+
+Mit der offenen Konturschrift, den beiden vereinten Titelwörtern und der kleinen Erklärung mit Zahlen fortfahren. Weitere Seiten unabhängig vorab markieren. Masken, Reste und Bildschäden auch bei erfolgreichem Satz prüfen. Keine Luna-Anfragen oder kostenpflichtigen Läufe. Nur einen GPU-Lauf gleichzeitig. Die bisherige Arbeitsweise und die Branch-Hinweise unten gelten weiter.
+
 ## Aktuelle Übergabe am 23. Dezember 2026
 
 Auf `fix/ocr-artwork-and-lettering` arbeiten und Zwischenstände dort sichern. `main` bleibt bis zu einer funktionierenden, ausreichend geprüften Version unverändert. `feat/ocr-preview` ist bereits enthalten. Der Android-Reader 0.1.1 existiert separat auf `feat/android-reader` (37f67ac). Die älteren Abschnitte unten beschreiben frühere Prüfstände.

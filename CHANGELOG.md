@@ -1,5 +1,11 @@
 # Changelog
 
+## 24. Dezember 2026 · Kurze Antworten und Blasenwände
+
+- Kurze Schlusswörter gegen die vollständige Blase prüfen und stark verdichtete Titel in engen Detektorausschnitten lesen und schmaler setzen.
+- Nebeneinanderstehende Absätze innerhalb durchgehender Seitenwände trennen und Rasterpunkte hinter Konturen vom deutschen Satz ausschließen.
+- Bei überlappenden Wortpositionen getrennte Tintenreihen samt Auslassungspunkten entfernen und die Blasenkontur erhalten.
+
 ## 24. Dezember 2026 · Kompakte Versalien und lange Dialoge
 
 - Dichte Einzelwörter erneut lesen und mit vollständiger Zeilenmaske setzen. Lange Absätze in verbundenen Blasen nach zusätzlicher Bestätigung zulassen.

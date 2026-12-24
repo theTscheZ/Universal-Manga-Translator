@@ -1,5 +1,9 @@
 # Architektur
 
+Bei kurzen zweizeiligen Antworten kann Baberu einen einzelnen abweichenden Buchstaben im letzten Wort durch je zwei Lesungen des engen Blocks und der verbreiterten Schlusszeile bestätigen. Widerspruch bei der Zeilenprüfung sperrt die Freigabe. Für dichte Einzelwörter in Detektorrechtecken trennt ein dunkler Kern die Zeichen von grauen Rasterbrücken. Die Maske wird beim Satz neu bestimmt. Einzeilige fette Titel können bei gleicher Höhe horizontal schmaler gesetzt werden, sofern die gesamte Zielfläche frei ist.
+
+Für Spalten zwischen zwei durchgehenden Außenwänden prüft die Trennung die nach innen gerichteten Kanten. Beide Absätze müssen weiterhin jeweils vollständig bestätigt werden. In mehrzeiligen Detektorregionen können geschlossene Wände Rasterpunkte von Satzzeichen trennen. Bei erzwungener Randersetzung und überlappenden Wortpositionen prüft der Satz vollständige, vom Außenrand getrennte Tintenreihen. Tatsächlich verschmolzene Striche verwenden weiterhin die bisherige Randlogik.
+
 Für kompakte Versalien in einer einzelnen Innenzeile prüft Baberu engere und bei Bedarf horizontal verbreiterte Ansichten. Der Satz verwendet die vollständige Zeilenmaske. Bei sehr hoher Tintendichte kann der Satz die Strichstärke auch bei verschmolzenen Zeichen wählen. Bei getrennten mehrzeiligen Absätzen über 80 bis 140 Buchstaben und Ziffern müssen drei Gesamtlesungen übereinstimmen. Bei auffällig hohen letzten Wortboxen kann eine einzelne Buchstabenabweichung im letzten Wort durch übereinstimmende Absatz- und Zeilenproben korrigiert werden.
 
 Bei geteilten Absätzen prüft `dialogue_blocks._outside_contour` entfernte Tintenreste auch vor dem Ausschneiden der Blasenmaske. Sie müssen zu einem langen, bis an die Ausschnittkante reichenden Strich gehören, überwiegend außerhalb der Maske liegen und dürfen den Textkern nicht berühren. Die Teilmasken enthalten diese Striche nicht.

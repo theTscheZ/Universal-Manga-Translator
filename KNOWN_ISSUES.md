@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+Nach compact5 bleiben auf 2 sieben Lesungen ohne sichere Zuordnung oder Freigabe und eine korrekt gelesene Konturschrift ohne Satz. Dazu gehören die ersten beiden zusammengezogenen Titelwörter, die kleine Anmerkung und mehrere Dialoge auf Raster. Auf 4 fehlen der stark stilisierte Absatz und zwei Teile der kleinen Erklärung einschließlich Zahlen. Die zwei Fälle auf 11 sind weiter offen. Die kurze Fehlfreigabe auf 2 und das Spaltenpaar auf 4 aus dem vorherigen Stand sind behoben.
+
+Die Randoption kann bei echter Verschmelzung weiterhin Zeichnung übermalen. Auch ein erfolgreicher Status erfordert Bildkontrolle. Die schmale deutsche Schrift kann bei langen Wörtern gedrängt wirken. Rechtsausrichtung, gemischte Hervorhebungen, Neigung und Handschrift bleiben offen. Die Kapitelquote ist auf markierte Stellen beschränkt.
+
 Die Fehler auf 3 und 15 aus der Runde vom 23. Dezember wurden auf den markierten Stellen behoben. Auf 2 scheitert die wiederholte Titelschrift teilweise an engen Detektorausschnitten mit Rasterkontakt. Eine kurze Fehlablesung im Dialog bleibt freigegeben. Auf 4 sind verschachtelte Absätze und die kleingedruckte Erklärung weiter unvollständig. Die deutsche Titelschrift ist breiter als die stark verdichtete Vorlage.
 
 Auf Seite 13 sind die beiden Paare und die Randnotiz jetzt gesetzt. Der Rasterverlauf unter der kleinen Notiz wird nur angenähert. Auf Seite 15 bleiben ein verbundenes Blasenpaar und eine abweichend gelesene Namensendung offen. Auf Seite 11 bleiben sowohl die kleine Zahlenbox als auch eine Fußnote mit widersprüchlich gelesenem Klammerpaar offen. Die Listenüberschrift auf Seite 7 ist lesbar, der deutsche Satz übernimmt die Rechtsausrichtung noch nicht.

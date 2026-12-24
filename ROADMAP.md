@@ -1,5 +1,9 @@
 # Roadmap
 
+## Stand am 24. Dezember 2026 nach der Konturprüfung
+
+Die markierten Kapitelstellen erreichen 82/94 passende Lesungen und 79 sichtbare Ersetzungen. Als Nächstes Konturschrift auf Raster mit vollständiger Hintergrundrekonstruktion, vereinte Titelwörter, kleingedruckte Zahlen und fehlende Teilabsätze prüfen. Die Seiten 2, 4 und 12 sind Entwicklungsseiten. Neue Referenzen vor der Inferenz sichern und Kapitelabdeckung, echte Fehlfreigaben, Masken und sichtbare Ergebnisse getrennt zählen. Die Erstprüfung von 20 als Kontrolle bewahren.
+
 Auf den Entwicklungsseiten 3 und 15 sind alle markierten Wörter räumlich richtig gelesen. Als Nächstes kurze falsche Lesungen in normalen Blasen, dieselbe Titelschrift in knappen Detektorausschnitten und eng verschachtelte Blasen auf den bisherigen Kontrollen 2 und 4 untersuchen. Für unabhängige Messungen weitere Seiten vor der OCR kennzeichnen.
 
 Seite 13 ist jetzt Entwicklungsseite. Zwei verbundene Blasenpaare und die Randnotiz wurden einzeln gesetzt. Die nächste Runde sollte den langen kombinierten Dialog auf Seite 15, schmale Versalien in kleinen Blasen und Fehlfreigaben bei einzelnen Buchstaben untersuchen. Für unabhängige Messungen weitere ungenutzte Seiten reservieren.

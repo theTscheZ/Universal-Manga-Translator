@@ -1,5 +1,28 @@
 # Recherche und CPU-Benchmark
 
+## Kurze Antworten, Raster und Rahmen am 24. Dezember 2026
+
+Ausgangscode a35093c. Lokaler Vergleich in compact5/Vergleich.html unter dem bisherigen Windows-Prüfpfad. Referenzen thin-2-4.json, reserve-3-15.json, fixed-7-11-13.json, marks.json und neu compact-12-20.json. Auf 12 und 20 vor dem ersten Lauf zwölf Dialoge und vier Schutzbereiche markiert. Satz mit festen deutschen Texten und aktivierter Randoption. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Keine Luna-Anfrage. Messzeiten inklusive OCR-Aufruf, ohne Satz. compact5 verwendet die gespeicherte OCR für den letzten Maskenvergleich.
+
+| Seite | OCR-Lauf | Sekunden | Baberu | Text und Lage | Sichtbar |
+|---|---|---:|---:|---:|---:|
+| 2 | compact4 | 15,288 | 50 | 7/14 | 6 |
+| 3 | compact4 | 5,174 | 29 | 5/5 | 4 |
+| 4 | compact4 | 22,972 | 83 | 8/11 | 8 |
+| 7 | compact2 | 12,495 | 44 | 9/9 | 9 |
+| 11 | compact2 | 11,479 | 42 | 8/10 | 8 |
+| 12 | compact4 | 12,956 | 42 | 8/8 | 7 |
+| 13 | compact4 | 7,749 | 28 | 9/9 | 9 |
+| 15 | compact4 | 18,586 | 77 | 15/15 | 15 |
+| 20 | compact4 | 5,510 | 18 | 4/4 | 4 |
+| 21 | compact2 | 11,771 | 43 | 9/9 | 9 |
+
+Die Zählung verlangt normalisierte Buchstaben und Zahlen, mindestens 60 Prozent Abdeckung und eine offene Lesung. Auf 2 stieg die Quote gegenüber thin2 von 4 auf 7 richtige Lesungen und von 2 auf 6 Ersetzungen. Der falsche Kurztext wurde korrigiert. Auf 4 vorher 6/11, jetzt beide Spalten rechts unten getrennt. Auf 12 waren in compact0 bereits 8/8 richtig (13,658 s, 40 Lesungen), nur 6 sichtbar. Der Absatz neben der Wand ist jetzt gesetzt. Auf 20 unverändert 4/4 (vorher 5,459 s, 18 Lesungen). Die Namen bzw. Bezeichnungen auf 12 und 3 mit identischem Ziel bleiben stehen. Eine korrekte Konturlesung auf 2 scheitert am Satz. Keine falsche sichtbare Ersetzung in der lokalen Freigabeprobe an den Markierungen. 17 Schutzbereiche im Kapitel unverändert. Keine Änderung außerhalb der ausgewählten Markierungen mit 18 Pixeln Toleranz. Das schließt Schäden innerhalb dieser Flächen nicht aus.
+
+Bei der Bildkontrolle von 2 unten links zeigten sich trotz erfolgreichem Status ein Punkt und eine unterbrochene Blasenwand. Gegenüber compact4 änderte compact5 mit derselben OCR dort 0 statt 198 Pixel außerhalb der Innenmaske. Alle dunklen Innenpixel unter 155 lagen in der Löschmaske. Die übrigen 14 Satzbilder der Vergleichsreihe waren pixelgleich mit den jeweiligen OCR-Läufen. Sichtkontrolle der neuen Ausschnitte und Masken, keine vollständige Einzelpixelprüfung des Kapitels.
+
+Eigene Kontrollen in compact2 mit erneutem Satz in compact5. Jeweils Sekunden und Baberu-Aufrufe in Klammern. pairA 10/10 (7,656 und 32), pairB 10/10 (5,761 und 32), tight 12/12 (7,798 und 38), screenA 7/7 (5,641 und 27), screenB 7/7 (6,777 und 29). Alle 14 Schutzflächen unverändert. Zusätzlich zwei neue Rahmenpaare in compactWalls mit vorgegebenen Detektorrechtecken und vorab gespeicherten Referenzen. Ohne Wandtrennung keine Teilung, mit Trennung vier vollständige Lesungen in richtiger Reihenfolge (CPU, 2,63 und 1,33 s, je vier Aufrufe). Nur die Teilfunktion geprüft. 119 gezielte Tests bestanden.
+
 ## Schmale Versalien und lange Absätze am 24. Dezember 2026
 
 Ausgangscode 59e2637. Lokale Läufe thin0 und thin2, Vergleich in thin2/Vergleich.html. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Die festen deutschen Texte dienten dem Satz mit aktivierter Randoption. Keine Luna-Inferenz. Referenzen für 2 und 4 vor der OCR in thin-2-4.json gespeichert. Die Zählung verlangt normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung. Auf 2 sind die Titelwörter wiederholt, auf 4 ist die mehrzeilige Erklärung in drei Textteile aufgeteilt. Die Quote gilt für die Markierungen, nicht für sämtlichen Bildinhalt.
