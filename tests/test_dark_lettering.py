@@ -13,6 +13,54 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class DarkLetteringTests(TestCase):
+    def test_fragment_order_and_whole_crop_must_support_same_reading(self):
+        image = np.full((110, 220, 3), 165, np.uint8)
+        for reread, natural, accepted in (
+                ("A quiet street", "A quiet street", True),
+                ("Street quiet", "Street quiet", False),
+                ("A quiet street", "A quiet stream", False)):
+            records = [dict(box=[64, 15, 70, 25], status="offen", glyph_mask="floating",
+                            original="quiet", text_confirmed=True),
+                       dict(box=[60, 43, 82, 26], status="ocr_unsicher", original="street")]
+            with patch.object(dark_lettering, "screened_caption", return_value=object()), \
+                    patch.object(dark_lettering, "read", return_value=reread), \
+                    patch.object(page.baberu, "read", return_value=natural):
+                page._screen_fragments(image, records, ASSETS)
+            if accepted:
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["glyph_mask"], "screen")
+                self.assertEqual(records[0]["original"], natural)
+            else:
+                self.assertEqual(len(records), 2)
+                self.assertTrue(all(r["status"] == "ocr_unsicher" for r in records))
+                self.assertNotIn("text_confirmed", records[0])
+
+    def test_screened_caption_preserves_gradient_and_rejects_crossing_rule(self):
+        y, x = np.indices((78, 140))
+        background = np.where((2*x+y) % 7 < 3, 92, 178)+y//2
+        image = Image.fromarray(background.astype(np.uint8)).convert("RGB")
+        font = ImageFont.load_default(size=20)
+        draw = ImageDraw.Draw(image)
+        draw.multiline_text((70, 39), "Close the\ncurtains.", font=font, anchor="mm",
+                            align="center", spacing=7, fill="black", stroke_width=3, stroke_fill="white")
+        box = (0, 0, *image.size)
+        rgb = np.array(image)
+        found = dark_lettering.screened_caption(rgb, box)
+        self.assertIsNotNone(found)
+        self.assertTrue(found.erase[rgb[:, :, 0] != background].all())
+        dark_lettering._phase_fill(rgb, found.erase, found.screen_periods)
+        self.assertLess(np.abs(rgb[:, :, 0].astype(float)-background)[found.erase].mean(), 8)
+        np.testing.assert_array_equal(rgb[:, :, 0][~found.erase], background[~found.erase])
+        draw.line((2, 39, 137, 39), fill="black", width=3)
+        self.assertIsNone(dark_lettering.screened_caption(np.asarray(image), box))
+
+    def test_normal_paper_and_random_texture_are_not_repeating_screens(self):
+        rng = np.random.default_rng(128)
+        noise = rng.normal(size=(80, 140))
+        self.assertIsNone(dark_lettering._screen_period(noise, np.ones_like(noise, bool)))
+        paper = np.full((80, 140, 3), 255, np.uint8)
+        self.assertIsNone(dark_lettering.screened_caption(paper, (0, 0, 140, 80)))
+
     def fixture(self):
         font_file = ASSETS / "fonts" / "ComicNeue-BoldItalic.ttf"
         if not font_file.is_file():

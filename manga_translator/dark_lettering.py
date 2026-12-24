@@ -24,6 +24,7 @@ class Candidate:
     expected_letters: int | None = None
     screen_ink: np.ndarray | None = None
     screen_tile: np.ndarray | None = None
+    screen_periods: tuple[int, int] | None = None
 
 
 def read(candidate, assets):
@@ -325,6 +326,109 @@ def _plain_candidate(rgb, box):
     return Candidate((x, y, w, h), ocr, erase, safe.astype(np.uint8) * 255, size)
 
 
+def _screen_period(values, known):
+    """Look for repeated high frequencies, ignoring the underlying gradient."""
+    best, period = .72, None
+    for step in range(2, min(len(values)//3, 13)+1):
+        pairs = known[step:] & known[:-step]
+        if pairs.sum() < 100:
+            continue
+        a, b = values[step:][pairs], values[:-step][pairs]
+        score = 2*np.sum(a*b)/max(1., np.sum(a*a+b*b))
+        if score > best:
+            best, period = score, step
+    return period
+
+
+def screened_caption(rgb, box):
+    """Locate mixed-case text with a white stroke over a regular halftone."""
+    x, y, w, h = box
+    if not (45 <= w <= 350 and 36 <= h <= 180):
+        return None
+    source = rgb[y:y+h, x:x+w]
+    if source.shape[:2] != (h, w) or np.any(np.ptp(source, axis=2) > 24):
+        return None
+    gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    if not .12 < np.mean(gray > 235) < .68 or np.mean(gray < 50) > .21:
+        return None
+    _, tags, stats, _ = cv2.connectedComponentsWithStats((gray < 125).astype(np.uint8))
+    ids = []
+    for i, (a, b, cw, ch, area) in enumerate(stats[1:], 1):
+        if (min(a, b, w-a-cw, h-b-ch) < 2 or area < 2 or ch > 32 or cw > 3*ch):
+            continue
+        part = np.s_[b-2:b+ch+2, a-2:a+cw+2]
+        core = tags[part] == i
+        ring = (cv2.dilate(core.astype(np.uint8), _kernel(2)) > 0) & ~core
+        if np.mean(gray[part][ring] > 215) >= .60:
+            ids.append(i)
+    bodies = [i for i in ids if stats[i, 3] >= 7]
+    if not 9 <= len(bodies) <= 100:
+        return None
+    size = int(np.median(stats[bodies, 3]))
+    body = np.isin(tags, bodies)
+    rows = np.flatnonzero(body.any(axis=1))
+    bands = np.split(rows, np.flatnonzero(np.diff(rows) > 2)+1)
+    if not 2 <= len(bands) <= 5 or any(
+            not .8*size <= len(band) <= 1.8*size
+            or len(np.unique(tags[band][body[band]])) < 3 for band in bands):
+        return None
+    reach = cv2.dilate(body.astype(np.uint8), _kernel(max(3, size//2))) > 0
+    ink = np.isin(tags, np.intersect1d(ids, np.unique(tags[reach])))
+    if not .055 <= ink.mean() <= .27:
+        return None
+    erase = cv2.dilate(ink.astype(np.uint8), _kernel(max(5, round(.32*size)))) > 0
+    known = ~erase
+    if known.mean() < .20 or np.std(gray[known]) < 22:
+        return None
+    residual = gray.astype(np.float32) - cv2.GaussianBlur(gray, (5, 5), 0)
+    dy, dx = _screen_period(residual, known), _screen_period(residual.T, known.T)
+    if not dy or not dx:
+        return None
+    # A crossing rule or a neighboring drawing cannot be regenerated as dots.
+    near = cv2.dilate(ink.astype(np.uint8), _kernel(1)) > 0
+    _, marks, shapes, _ = cv2.connectedComponentsWithStats(((gray < 80) & ~near).astype(np.uint8))
+    safe = np.zeros_like(gray)
+    cv2.fillConvexPoly(safe, cv2.convexHull(cv2.findNonZero(ink.astype(np.uint8))), 255)
+    safe = cv2.dilate(safe, _kernel(2))
+    safe[:3] = safe[-3:] = safe[:, :3] = safe[:, -3:] = 0
+    if np.any((marks > 0) & (shapes[marks, 4] >= size) & (erase | (safe > 0))):
+        return None
+    image = Image.fromarray(np.where(near, gray, 255).astype(np.uint8)).convert("RGB")
+    return Candidate(box, image, erase, safe, size, outlined=True, floating=True,
+                     screen_ink=ink, screen_periods=(dy, dx))
+
+
+def _phase_fill(source, erase, periods):
+    """Interpolate matching screen phases along both axes, including gradients."""
+    dy, dx = periods
+    gray = cv2.cvtColor(source, cv2.COLOR_RGB2GRAY)
+    known = ~erase
+    paper = cv2.GaussianBlur(gray, (7, 7), 0)
+    texture = gray.astype(np.float32) - paper
+    _restore_screen(source, erase, min(dx, dy))
+    # Use the restored low frequencies for tone, but sample fine detail
+    # from the original screen only. Avoid copying the knockout fringe.
+    tone = cv2.GaussianBlur(cv2.cvtColor(source, cv2.COLOR_RGB2GRAY), (7, 7), 0)
+    known &= cv2.dilate(erase.astype(np.uint8), _kernel(1)) == 0
+    for _ in range(1+max(len(gray)//dy, gray.shape[1]//dx)):
+        if known[erase].all():
+            break
+        values = np.zeros_like(texture)
+        weights = np.zeros_like(texture)
+        for offset, axis in ((dy, 0), (-dy, 0), (dx, 1), (-dx, 1)):
+            valid = np.roll(known, offset, axis=axis)
+            valid.swapaxes(0, axis)[slice(0, offset) if offset > 0 else slice(offset, None)] = False
+            values += valid * np.roll(texture, offset, axis=axis)
+            weights += valid
+        fill = ~known & (weights > 0)
+        if not fill.any():
+            break
+        texture[fill] = values[fill]/weights[fill]
+        known |= fill
+    use = erase & known
+    source[use] = np.clip(tone[use]+texture[use], 0, 255).astype(np.uint8)[:, None]
+
+
 def positioned_candidate(rgb, region, reading):
     """Match a compact caption mask to stored word positions after edge rejection."""
     x, y, w, h = region.box
@@ -521,6 +625,8 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
             tile = candidate.screen_tile
             y, x = np.where(candidate.erase)
             source[candidate.erase] = tile[y % tile.shape[0], x % tile.shape[1]]
+        elif candidate.screen_periods:
+            _phase_fill(source, candidate.erase, candidate.screen_periods)
         elif candidate.floating:
             _restore_screen(source, candidate.erase, candidate.glyph_height)
         elif candidate.outlined:
@@ -540,7 +646,10 @@ def replace(rgb, candidate, text, fonts, *, custom_fonts=None, dry_run=False, co
         render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs).astype(np.float32) / 255
         if candidate.outlined:
-            stroke = cv2.dilate(alpha, _kernel(max(1, round(min(32, candidate.glyph_height)*.12))))
+            radius = max(1, round(min(32, candidate.glyph_height)*.12))
+            if candidate.screen_periods:
+                radius = max(2, round(.21*candidate.glyph_height))
+            stroke = cv2.dilate(alpha, _kernel(radius))
             if candidate.floating:
                 stroke[(candidate.safe == 0) & ~candidate.erase & (alpha == 0)] = 0
             source[:] = np.round(source*(1-stroke[..., None]) + 255*stroke[..., None]).astype(np.uint8)

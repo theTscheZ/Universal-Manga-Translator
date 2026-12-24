@@ -729,6 +729,71 @@ def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
     return regions, found
 
 
+def _screen_fragments(pixels, records, assets):
+    """Reunite staggered single-line fragments only on verified screen texture."""
+    pending = [r for r in records if (r.get("status") == "ocr_unsicher" or r.get("glyph_mask") == "floating")
+               and r.get("status") != "soundeffekt" and not r.get("sound_effect")
+               and 15 <= r["box"][3] <= 45 and len(_ocr_key(r.get("original", ""))) >= 3
+               and not r.get("region_slice") and not r.get("ocr_review_required")]
+    while pending:
+        group = [pending.pop(0)]
+        for row in group:
+            x, y, w, h = row["box"]
+            for other in pending.copy():
+                a, b, u, v = other["box"]
+                if (min(a+u, x+w)-max(a, x) >= .55*min(w, u)
+                        and .60*h <= v <= 1.7*h and -.27*min(h, v) <= max(y-b-v, b-y-h) <= .65*min(h, v)):
+                    group.append(other)
+                    pending.remove(other)
+        if not 2 <= len(group) <= 5:
+            continue
+        rows = sorted(group, key=lambda r: r["box"][1])
+        bounds = np.array([r["box"] for r in rows])
+        pad = round(np.median(bounds[:, 3]))
+        left, top = bounds[:, :2].min(axis=0)
+        right, bottom = (bounds[:, :2]+bounds[:, 2:]).max(axis=0)
+        margin = 2*pad if right-left < 3*pad else pad
+        x, y = max(0, int(left-margin)), max(0, int(top-pad//4))
+        w = min(pixels.shape[1], int(right+margin))-x
+        h = min(pixels.shape[0], int(bottom+pad//4))-y
+        box = (x, y, w, h)
+        if any(r not in group and x < a+u and a < x+w and y < b+v and b < y+h
+               for r in records for a, b, u, v in [r["box"]]):
+            continue
+        candidate = dark_lettering.screened_caption(pixels, box)
+        if candidate is None:
+            if (all(r.get("glyph_mask") == "floating" for r in group)
+                    and any(r.get("status") == "ocr_unsicher" for r in group)):
+                for row in group:
+                    if row.get("status") == "offen":
+                        row.update(status="ocr_unsicher", reason="Angrenzende Schriftzeile nicht sicher trennbar")
+                        row.pop("text_confirmed", None)
+            continue
+        text = dark_lettering.read(candidate, assets)
+        key = _ocr_key(text)
+        offset = 0
+        for row in rows:
+            fragment = _ocr_key(row["original"])
+            start = key.find(fragment, offset)
+            if start < 0:
+                break
+            offset = start + len(fragment)
+        else:
+            natural = Image.fromarray(pixels[y:y+h, x:x+w])
+            if (not ocr.is_sound_effect(text) and not ocr.vocalization(text)
+                    and key == _ocr_key(baberu.read(natural, assets))):
+                first = records.index(group[0])
+                records[:] = [r for r in records if r not in group]
+                records.insert(first, dict(box=list(box), original=text, status="offen", detector="free_rows",
+                                           reader="baberu", glyph_mask="screen", text_confirmed=True,
+                                           reason="Konturzeilen auf Raster im Gesamtbild bestätigt"))
+                continue
+        for row in group:
+            if row.get("status") == "offen":
+                row.update(status="ocr_unsicher", reason="Konturzeilen nicht gemeinsam bestätigt")
+                row.pop("text_confirmed", None)
+
+
 def recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
               extended=False, comic_detector=False, *, diagnostics=False, koharu_detector=False,
               baberu_plausibility=None, exhaustive=False, use_gpu=True):
@@ -1188,6 +1253,15 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 records.append(record)
                 continue
             key = _ocr_key(original)
+            if (extended and language == "en" and region.detected_text and not vertical
+                    and not sound_effect and stable and not malformed and len(key) >= 9
+                    and record.get("baberu_recheck_status") != "kein_konsens"
+                    and (screen := dark_lettering.screened_caption(pixels, region.box))
+                    and _ocr_key(dark_lettering.read(screen, assets)) == key):
+                record.update(status="offen", text_confirmed=True, glyph_mask="screen",
+                              reason="Konturschrift auf wiederkehrendem Raster bestätigt")
+                records.append(record)
+                continue
             if (extended and language == "en" and not vertical
                     and (not safe or record.get("baberu_recheck_status") == "kein_konsens")
                     and (pair := _paired_rows(gray, region, assets, right_to_left, original))):
@@ -1336,6 +1410,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         if diagnostics or not region.extra_outline or record.get("original") or sound_effect:
             records.append(record)
 
+    if extended and language == "en" and koharu_detector:
+        _screen_fragments(pixels, records, assets)
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
     if koharu_backend:
@@ -1542,10 +1618,10 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             if any(r.get("glyph_mask") == "floating" and r["status"] == "offen"
                    for r in analysis["regions"]) else {})
     for proposal in analysis["regions"]:
-        if proposal.get("glyph_mask") in {"dark", "halo", "caption"} and proposal["status"] == "offen":
+        if proposal.get("glyph_mask") in {"dark", "halo", "caption", "screen"} and proposal["status"] == "offen":
             box = tuple(proposal["box"])
             build = {"halo": dark_lettering.outlined_candidate, "caption": dark_lettering.caption_candidate,
-                     "dark": dark_lettering.candidate_from_box}
+                     "screen": dark_lettering.screened_caption, "dark": dark_lettering.candidate_from_box}
             dark[box] = build[proposal["glyph_mask"]](pixels, box)
     records = []
     results = iter(translations)
@@ -1599,7 +1675,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     found = footer_lettering.candidate_from_box(pixels, box)
                     status, style, method = (footer_lettering.replace(pixels, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
-                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo", "floating", "caption"}:
+                elif proposal.get("detector") == "outlined" or proposal.get("glyph_mask") in {"dark", "halo", "floating", "caption", "screen"}:
                     colored = proposal.get("detector") == "outlined"
                     candidate = (outlined if colored else dark).get(box)
                     replacement = outlined_text.replace if colored else dark_lettering.replace
