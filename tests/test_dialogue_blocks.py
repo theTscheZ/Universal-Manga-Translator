@@ -17,6 +17,23 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_paired_columns_between_side_walls_ignore_exterior_hatching(self):
+        gray = np.full((130, 170), 255, np.uint8)
+        gray[:, 9:12] = gray[:, 158:161] = 0
+        gray[::3, :10] = 0
+        paragraph(gray, 26, 48, 4)
+        paragraph(gray, 95, 14, 5)
+        region = detector.rectangle((0, 0, 170, 130))
+        [(columns, parts)] = dialogue_blocks.candidates(gray, region)
+        self.assertTrue(columns)
+        for (x, y, w, h), ink in parts:
+            self.assertGreater(x, 12)
+            self.assertLess(x+w, 158)
+            np.testing.assert_array_equal(ink, gray[y:y+h, x:x+w] < 155)
+        # A protrusion toward the text cannot be discarded as exterior art.
+        gray[60:64, 11:17] = 0
+        self.assertEqual(list(dialogue_blocks.candidates(gray, region)), [])
+
     def test_partial_outline_needs_a_continuous_path_outside_the_paragraph(self):
         gray = np.full((120, 120), 255, np.uint8)
         mask = np.full_like(gray, 255)

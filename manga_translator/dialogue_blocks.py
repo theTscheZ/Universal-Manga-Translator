@@ -164,6 +164,26 @@ def _outside_contour(crop, tags, ids, core, size):
     return True
 
 
+def _between_walls(ink, tags, stats):
+    """Keep only the interior between two thin, full-height lateral contours."""
+    h, w = ink.shape
+    walls = np.flatnonzero(stats[1:, 3] == h)+1
+    if len(walls) != 2:
+        return ink
+    left, right = sorted(walls, key=lambda i: stats[i, 0])
+    if stats[left, 0]+stats[left, 2] > .12*w or stats[right, 0] < .88*w:
+        return ink
+    # Exterior hatching can touch a wall. Check the inward edge for
+    # protruding strokes that could belong to letters instead.
+    for stroke in (tags[:, ::-1] == left, tags == right):
+        edge = stroke.argmax(axis=1)
+        if np.ptp(edge) > .06*w or np.abs(np.diff(edge)).max() > 1:
+            return ink
+    _, parts = cv2.connectedComponents(((tags != left) & (tags != right)).astype(np.uint8),
+                                       connectivity=4)
+    return ink & (parts == parts[h//2, w//2])
+
+
 def candidates(gray, region):
     """Propose two boxes with disjoint ink for mask validation."""
     x, y, w, h = region.box
@@ -175,6 +195,11 @@ def candidates(gray, region):
     if not .008 < ink.mean() < .32:
         return
     _, tags, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    if region.detected_text:
+        interior = _between_walls(ink, tags, stats)
+        if interior is not ink:
+            ink = interior
+            _, tags, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
     _, _, width, height, area = stats.T
     ids = np.flatnonzero((height >= 6) & (height <= 40) & (width <= height*4)
                          & (area >= height*1.35) & (area <= width*height*.95))
