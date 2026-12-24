@@ -825,6 +825,48 @@ def _oversized_word(reading):
     return not reading.vertical and len(heights) >= 5 and max(heights) >= 3 * np.median(heights)
 
 
+def _isolated_rows(raw, inside, boxes, footprint):
+    """Recover full ink rows when overlapping word boxes include a curved rim."""
+    bounds = line_bounds(boxes)
+    if len(bounds) < 3 or not any(a[3] > b[1] for a, b in zip(bounds, bounds[1:])):
+        return None
+    ink = raw & inside
+    outside = raw & ~inside
+    if not (outside & footprint).any() or not ink.any():
+        return None
+    # Never clip a fused letter to the balloon mask. Let the original
+    # forced replacement handle actual contact.
+    kernel = np.ones((3, 3), np.uint8)
+    fringe = cv2.dilate(ink.astype(np.uint8), kernel) > 0
+    if (fringe & outside).any():
+        return None
+    _, tags, stats, _ = cv2.connectedComponentsWithStats(outside.astype(np.uint8))
+    for i in np.unique(tags[outside & footprint]):
+        x, y, w, h, area = stats[i]
+        if area >= 3 and x and y and x+w < raw.shape[1] and y+h < raw.shape[0]:
+            return None
+    rows = np.flatnonzero(ink.any(axis=1))
+    bands = np.split(rows, np.flatnonzero(np.diff(rows) > 2)+1)
+    if len(bands) != len(bounds):
+        return None
+    if any(not ink[y:y+h, x:x+w].any() for x, y, w, h in boxes):
+        return None
+    for band, (left, top, right, bottom) in zip(bands, bounds):
+        height = int(band[-1]-band[0]+1)
+        if height < 6 or band[0] < top-2 or band[-1] >= bottom+2:
+            return None
+        cols = np.flatnonzero(ink[band].any(axis=0))
+        if max(abs(cols[0]-left), abs(cols[-1]+1-right)) > .75*height:
+            return None
+    # Dots beyond the last word box can still belong to an ellipsis.
+    # Only small disconnected marks may extend past the padded stencil.
+    if np.any(ink & ~footprint):
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+        if np.any(stats[np.unique(labels[ink & ~footprint]), 4] > 6):
+            return None
+    return fringe & inside
+
+
 def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
                     custom_fonts=None, dry_run=False):
     """Last resort for confirmed positions: overpaint only near original glyphs."""
@@ -888,6 +930,10 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
     # Include antialiasing and just the adjacent dark ink, never propagate
     # through a connected component that could include an entire drawing.
     erase = dilate(raw & footprint, 1) & footprint
+    if not region.detected_text and not reading.vertical:
+        isolated = _isolated_rows(raw, inside, boxes, footprint)
+        if isolated is not None:
+            erase = isolated
     exterior = erase & ~inside
     exterior_count = np.count_nonzero(exterior)
     if exterior_count > max(32, .35 * np.count_nonzero(erase)):

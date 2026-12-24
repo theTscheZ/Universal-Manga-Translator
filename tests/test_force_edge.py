@@ -18,6 +18,23 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ForceEdgeTests(TestCase):
+    def test_overlapping_positions_keep_wall_and_include_trailing_dots(self):
+        raw = np.zeros((80, 90), bool)
+        inside = np.ones_like(raw)
+        inside[:, :8] = False
+        raw[:, 5:7] = True
+        for top in (10, 30, 50):
+            raw[top:top+10, 12:64:5] = True
+        raw[58:60, 67:69] = True
+        boxes = [(10, 7, 54, 25), (10, 26, 54, 25), (10, 48, 54, 14)]
+        footprint = np.zeros_like(raw)
+        footprint[5:65, 6:66] = True
+        erase = page.render._isolated_rows(raw, inside, boxes, footprint)
+        self.assertFalse(erase[:, :8].any())
+        self.assertTrue(erase[raw & inside].all())
+        raw[13:16, 7:13] = True
+        self.assertIsNone(page.render._isolated_rows(raw, inside, boxes, footprint))
+
     def test_tight_detector_can_use_closed_paper_but_not_another_line(self):
         image = Image.new("L", (180, 160), 180)
         draw = ImageDraw.Draw(image)
