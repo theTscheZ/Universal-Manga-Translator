@@ -42,6 +42,34 @@ def missing_brackets(gray, text):
                for x, y, h in left for b, t, k in right)
 
 
+def short_ending(gray, found, original, assets):
+    """Resolve one ambiguous letter in a short two-line reply."""
+    bands = _line_bands(found.letters)
+    if len(bands) != 2 or not 6 <= len(_letters(original)) <= 18:
+        return None
+    clean = np.where(found.erase, gray, 255).astype(np.uint8)
+
+    def view(top, end, stretch):
+        cols = np.flatnonzero(found.letters[top:end].any(axis=0))
+        line = clean[top:end, cols[0]:cols[-1]+1]
+        if stretch:
+            line = cv2.resize(line, None, fx=1.5, fy=1, interpolation=cv2.INTER_LINEAR)
+        return ImageOps.expand(Image.fromarray(line).convert("RGB"), border=3, fill="white")
+
+    text = _agree(view(bands[0][0], bands[-1][1], False), assets, 3)
+    if not text or _letters(text) == _letters(original):
+        return None
+    old, new = _normalized(original), _normalized(text)
+    if len(old) != len(new) or sum(a != b for a, b in zip(old, new)) != 1:
+        return None
+    tail = new.split()[-1]
+    if (new[:-len(tail)] != old[:-len(tail)] or not 2 <= len(_letters(tail)) <= 4
+            or not _letters(tail).isalpha() or not _letters(old[-len(tail):]).isalpha()):
+        return None
+    last = _agree(view(*bands[-1], True), assets, 3)
+    return text if last and _normalized(last) == tail else ""
+
+
 def final_line(gray, found, original, assets):
     """Resolve a single substitution in a distorted final word box."""
     bands = _line_bands(found.letters)

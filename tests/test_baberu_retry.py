@@ -11,6 +11,20 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_short_reply_requires_independent_final_line(self):
+        from manga_translator.bubble_lettering import Candidate
+        ink = np.zeros((45, 80), bool)
+        ink[4:16, 5:75:3] = True
+        ink[24:36, 20:60:3] = True
+        found = Candidate(ink, ink, ~ink, 12)
+        gray = np.where(ink, 0, 255).astype(np.uint8)
+        old, new = "ARE YOU SON...?", "ARE YOU SUN...?"
+        for line, expected in (("SUN...?", new), ("SON...?", ""), ("UN...?", "")):
+            with patch.object(baberu_retry.baberu, "read", side_effect=[new, new, line, line]):
+                self.assertEqual(baberu_retry.short_ending(gray, found, old, Path(".")), expected)
+        with patch.object(baberu_retry.baberu, "read", return_value="ARE YOU SIN...?"):
+            self.assertIsNone(baberu_retry.short_ending(gray, found, "ARE YOU SIX...!", Path(".")))
+
     def test_last_word_change_needs_line_confirmation(self):
         from manga_translator.bubble_lettering import Candidate
         ink = np.zeros((60, 110), bool)

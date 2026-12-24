@@ -46,6 +46,16 @@ def row_candidate(gray, region, *, split=False):
     if len(bands) == 1 and (region.detected_text or w > 180 or h > 235):
         return None
     letters = np.isin(tags, ids)
+    if region.detected_text and len(bands) >= 3:
+        # A contour spanning the crop separates halftone dots from punctuation.
+        # Only partition when all line-sized glyphs are on the same side.
+        walls = np.flatnonzero(stats[:, 3] > 3*size)
+        if len(walls) > 1:
+            _, parts = cv2.connectedComponents((~np.isin(tags, walls[walls != 0])).astype(np.uint8),
+                                                connectivity=4)
+            paper_ids = np.unique(parts[letters])
+            if len(paper_ids) == 1 and paper_ids[0]:
+                valid &= parts == paper_ids[0]
     # A final letter can be cut out of the balloon mask. Interpolate the
     # side walls from blank rows directly above and below that one word.
     if len(bands) == 1:
@@ -250,12 +260,45 @@ def read_single(found, gray, assets):
         return readings[0]
 
 
+def dense_label(gray, region):
+    """Isolate a single compressed line inside a tight detector rectangle."""
+    crop = region.crop(gray)
+    h, w = crop.shape
+    if not (18 <= h <= 55 and 18 <= w <= 140):
+        return None
+    # Gray antialias pixels can join the ends of the word to the frame.
+    _, tags, stats, _ = cv2.connectedComponentsWithStats((crop < 115).astype(np.uint8))
+    ids = [i for i, (x, y, cw, ch, area) in enumerate(stats[1:], 1)
+           if x and y and x+cw < w and y+ch < h and ch >= 8 and area >= ch]
+    if len(ids) < 3 or np.ptp(stats[ids, 3]) > 2 or np.ptp(stats[ids, 1]) > 2:
+        return None
+    core = np.isin(tags, ids)
+    x, y, width, height = cv2.boundingRect(core.astype(np.uint8))
+    if (min(x, w-x-width, y, h-y-height) < 3 or abs(2*y+height-h) > 3
+            or abs(2*x+width-w) > height//2 or core.sum() < .62*width*height):
+        return None
+    inside = np.zeros_like(core)
+    inside[y:y+height, x:x+width] = True
+    other = (tags > 0) & ~core
+    kernel = np.ones((3, 3), np.uint8)
+    if (other & (cv2.dilate(inside.astype(np.uint8), kernel) > 0)).any():
+        return None
+    letters = inside & (crop < 155)
+    margin = cv2.dilate(other.astype(np.uint8), kernel) > 0
+    fringe = cv2.dilate(letters.astype(np.uint8), kernel) > 0
+    erase = letters | (fringe & ~margin & (crop < 245))
+    safe = ((crop > 225) | erase) & ~margin
+    if not safe[y-2:y+height+2, x+1:x+width-1].all():
+        return None
+    return Candidate(letters, erase, safe.astype(np.uint8), height)
+
+
 def compact_capitals(gray, region, original, assets):
     """Recheck a single dense word with a wider aspect ratio before release."""
-    if (region.detected_text or not re.fullmatch("[A-Z]{3,12}", original)
+    if (not re.fullmatch("[A-Z]{3,12}", original)
             or max(region.mask.shape) > 140):
         return None
-    found = row_candidate(gray, region)
+    found = dense_label(gray, region) if region.detected_text else row_candidate(gray, region)
     if not found:
         return None
     x, y, w, h = cv2.boundingRect(found.letters.astype(np.uint8))
@@ -263,7 +306,7 @@ def compact_capitals(gray, region, original, assets):
             or min(x, region.box[2]-x-w) < 2 or abs(2*x+w-region.box[2]) > h):
         return None
     crop = region.crop(gray)
-    if np.any(crop[y:y+h, [x-1, x+w]] < 155):
+    if not region.detected_text and np.any(crop[y:y+h, [x-1, x+w]] < 155):
         return None
     patch = crop[y:y+h, x:x+w]
     short = len(original) == 3
@@ -276,10 +319,10 @@ def compact_capitals(gray, region, original, assets):
         view = ImageOps.expand(Image.fromarray(pixels).convert("RGB"), border=pad, fill="white")
         return baberu.read(view, assets).strip()
 
-    word = read(wide if short else patch, 3)
+    word = read(wide if short or region.detected_text else patch, 3)
     if not re.fullmatch(r"[A-Z]+", word) or len(word) != len(original):
         return ""
-    if not short and word == original and read(patch, 6) == original:
+    if not region.detected_text and not short and word == original and read(patch, 6) == original:
         return original
     if word != read(wide, 6) or word != read(wide, 9):
         return ""

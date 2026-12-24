@@ -1036,7 +1036,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if verified is not None:
                     if verified and not ocr.is_sound_effect(verified) and not ocr.vocalization(verified):
                         record.update(original=verified, baberu_first_pass=original, text_confirmed=True,
-                                      status="offen", glyph_mask="rows", reason="Schmale Versalien dreifach bestätigt")
+                                      status="offen", glyph_mask="dense" if region.detected_text else "rows",
+                                      reason="Schmale Versalien in mehreren Ausschnitten bestätigt")
                     else:
                         record.update(status="ocr_unsicher", reason="Schmale Versalien nicht eindeutig lesbar")
                     records.append(record)
@@ -1231,6 +1232,11 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         continue
                     check = "Zeichenanzahl, Wort und Zeile"
                     revised = baberu_retry.missing_letter(local, boxes, original, assets)
+                    if (revised is None and not region.detected_text and 2 <= len(boxes) <= 5
+                            and re.search(r"\b[A-Za-z]{2,4}[.?!…]{2,}$", original)
+                            and (reply := bubble_lettering.row_candidate(gray, region))):
+                        check = "Kurzantwort und Schlusszeile"
+                        revised = baberu_retry.short_ending(local, reply, original, assets)
                     if revised is None and region.detected_text:
                         check = "Überschrift und Einzelwort"
                         revised = baberu_retry.list_heading(local, boxes, original, assets)
@@ -1278,7 +1284,9 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                             records.append(record)
                             continue
                     stray = (local < 155) & ~rows.letters & (render._word_areas(region, reading) > 0)
-                    if stray.sum() > .1 * rows.letters.sum():
+                    oversized = (len(boxes) >= 5 and any(h > 3*rows.height for _, _, _, h in boxes)
+                                 and stray.sum() > 2*rows.height)
+                    if oversized or stray.sum() > .1 * rows.letters.sum():
                         if bubble_lettering.confirm(rows, original, assets, grayscale=local):
                             record.update(status="offen", text_confirmed=True, glyph_mask="rows",
                                           reason="Vollständige Zeilen getrennt vom Blasenrand bestätigt")
@@ -1599,7 +1607,7 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         replacement = display_lettering.replace
                     status, style, method = (replacement(pixels, candidate, text, fonts, **options)
                                              if candidate else ("keine_tintenmaske", None, None))
-                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows", "single"}:
+                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows", "single", "dense"}:
                     parent = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
                     if proposal.get("region_slice"):
                         container = regions.get(tuple(proposal["region_slice"]))
@@ -1607,6 +1615,10 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     found = None
                     if parent and proposal["glyph_mask"] == "single":
                         found = bubble_lettering.single_candidate(gray, parent)
+                    elif parent and proposal["glyph_mask"] == "dense":
+                        found = bubble_lettering.dense_label(gray, parent)
+                        if _colored_rim(parent.crop(pixels)) is not None:
+                            found = None
                     elif parent:
                         found = (bubble_lettering.row_candidate(gray, parent, split=bool(proposal.get("region_slice")))
                                  if proposal["glyph_mask"] == "rows"

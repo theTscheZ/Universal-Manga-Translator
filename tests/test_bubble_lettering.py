@@ -8,6 +8,35 @@ from manga_translator import bubble_lettering, ocr
 
 
 class BubbleLetteringTests(TestCase):
+    def test_detector_label_keeps_surrounding_frame(self):
+        gray = np.full((24, 44), 255, np.uint8)
+        region = ocr.Region((0, 0, 44, 24), np.full_like(gray, 255), detected_text=True)
+        gray[:, :3] = 0
+        gray[:, -3:] = 0
+        for x in range(5, 40, 6):
+            gray[6:18, x:x+5] = 0
+        gray[13, 3:5] = 135
+        found = bubble_lettering.dense_label(gray, region)
+        self.assertFalse(found.erase[:, :4].any())
+        self.assertTrue(found.erase[6:18, 5:10].all())
+        with patch.object(bubble_lettering.baberu, "read", return_value="SPRING"):
+            self.assertEqual(bubble_lettering.compact_capitals(gray, region, "SPRIMG", Path(".")), "SPRING")
+        gray[13, 3:5] = 0
+        self.assertIsNone(bubble_lettering.dense_label(gray, region))
+
+    def test_punctuation_and_screen_dots_on_opposite_sides_of_wall(self):
+        gray = np.full((80, 120), 255, np.uint8)
+        region = ocr.Region((0, 0, 120, 80), np.full_like(gray, 255), detected_text=True)
+        gray[10:71:20, 86:88] = 0
+        gray[:, 94:96] = 0
+        gray[::4, 100::4] = 0
+        for y in (10, 30, 50):
+            gray[y:y+12, 16:83:4] = 0
+        found = bubble_lettering.row_candidate(gray, region)
+        self.assertTrue(found.erase[30, 86])
+        self.assertFalse(found.erase[:, 94:].any())
+        self.assertFalse(found.safe[:, 94:].any())
+
     def test_dense_capitals_require_agreement_at_multiple_paddings(self):
         gray = np.full((52, 60), 255, np.uint8)
         region = ocr.Region((0, 0, 60, 52), np.full_like(gray, 255))
