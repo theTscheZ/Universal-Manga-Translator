@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Aktuelle Übergabe nach grain3 am 24. Dezember 2026
+
+Nur auf `fix/ocr-artwork-and-lettering` sichern. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\grain3\Vergleich.html` ansehen. grain0 ist die Baseline der neuen Prüfbilder, grain1 zeigt eine inzwischen behobene Teilfreigabe auf screenB. compact5 bleibt der vorherige Kapitelvergleich. Die Referenzen der neuen eigenen Seiten heißen grainA.json, grainB.json und grainC.json. Stand der Codeänderungen d40136c.
+
+Seite 2 erreicht 9/14 richtige Lesungen und acht sichtbare Ersetzungen. Das zweite Titelwort bleibt als identischer Zieltext stehen. Besonders die Konturabsätze auf wechselndem Hintergrund, kleine Infoboxen, Zahlen und die Größe deutscher Schrift weiter untersuchen. Für unabhängige Messungen weitere Seiten vor der OCR markieren. Keine privaten Daten in Git, keine Luna-Anfragen und nur ein GPU-Lauf gleichzeitig.
+
 ## Aktuelle Übergabe am 24. Dezember 2026
 
 Nur auf `fix/ocr-artwork-and-lettering` sichern. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\compact5\Vergleich.html` und die aktuelle Messreihe in RESEARCH.md ansehen. compact2 und compact4 enthalten die OCR, compact5 den erneuten Satz. Neue Referenzen für 12 und 20 in compact-12-20.json. Die letzten Codeänderungen sind bis ceab4ad gesichert. Prüfdaten lokal lassen.

@@ -1,5 +1,9 @@
 # Roadmap
 
+## Stand nach der Rasterprüfung vom 24. Dezember 2026
+
+Die kurze Konturschrift und beide gemeinsam erkannten Titelwörter auf Seite 2 sind lesbar und zugeordnet. Als Nächstes längere Konturabsätze mit wechselndem Hintergrund prüfen. Für Zeichnungen unter weißer Kontur zuerst den sichtbaren Linienverlauf und verbleibende Buchstabenränder messen. Weitere Prioritäten sind die kleine Erklärung auf 4, Zahlen auf 11, Handschrift und einheitlichere Schriftgrößen im deutschen Satz. Neue unabhängige Seiten vor der OCR kennzeichnen und die vollständige Kapitelprüfung fortsetzen.
+
 ## Stand am 24. Dezember 2026 nach der Konturprüfung
 
 Die markierten Kapitelstellen erreichen 82/94 passende Lesungen und 79 sichtbare Ersetzungen. Als Nächstes Konturschrift auf Raster mit vollständiger Hintergrundrekonstruktion, vereinte Titelwörter, kleingedruckte Zahlen und fehlende Teilabsätze prüfen. Die Seiten 2, 4 und 12 sind Entwicklungsseiten. Neue Referenzen vor der Inferenz sichern und Kapitelabdeckung, echte Fehlfreigaben, Masken und sichtbare Ergebnisse getrennt zählen. Die Erstprüfung von 20 als Kontrolle bewahren.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 24. Dezember 2026 · Konturschrift auf Raster und Titelpaare
+
+- Mehrzeilige Konturschrift auf regelmäßigem Raster anhand der hellen Umrandung bestätigen, fragmentierte Zeilen zusammenführen und das Raster unter den Buchstaben ergänzen.
+- Durchgehende dunkle Striche auch zwischen den ursprünglichen Zeilen schützen.
+- Dichte Versalien in zwei verbundenen Titelflächen einzeln prüfen und mit getrennten Masken setzen.
+
 ## 24. Dezember 2026 · Kurze Antworten und Blasenwände
 
 - Kurze Schlusswörter gegen die vollständige Blase prüfen und stark verdichtete Titel in engen Detektorausschnitten lesen und schmaler setzen.

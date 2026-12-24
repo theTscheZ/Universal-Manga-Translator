@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Nach grain3 fehlen auf 2 fünf von vierzehn Markierungen. Eine kleine Anmerkung, zwei längere Absätze über Zeichnung und zwei Texte in einer großen gemeinsamen Region bleiben offen. Die kurze Beschriftung auf Raster und die beiden Titelwörter aus compact5 sind behoben. Auf 4 und 11 fehlen weiterhin insgesamt fünf Stellen. Die neuen Seiten prüfen regelmäßig gerasterte Verläufe und JPEG-Kompression. Bei unregelmäßiger Textur oder durchscheinender Zeichnung ist die Rekonstruktion weiterhin unsicher. Auf grainC ist der deutsche Satz teilweise kleiner als die Vorlage. Eine korrekte Textmaske belegt weder identische Schriftgestaltung noch eine exakte Wiederherstellung verdeckter Zeichnung.
+
 Nach compact5 bleiben auf 2 sieben Lesungen ohne sichere Zuordnung oder Freigabe und eine korrekt gelesene Konturschrift ohne Satz. Dazu gehören die ersten beiden zusammengezogenen Titelwörter, die kleine Anmerkung und mehrere Dialoge auf Raster. Auf 4 fehlen der stark stilisierte Absatz und zwei Teile der kleinen Erklärung einschließlich Zahlen. Die zwei Fälle auf 11 sind weiter offen. Die kurze Fehlfreigabe auf 2 und das Spaltenpaar auf 4 aus dem vorherigen Stand sind behoben.
 
 Die Randoption kann bei echter Verschmelzung weiterhin Zeichnung übermalen. Auch ein erfolgreicher Status erfordert Bildkontrolle. Die schmale deutsche Schrift kann bei langen Wörtern gedrängt wirken. Rechtsausrichtung, gemischte Hervorhebungen, Neigung und Handschrift bleiben offen. Die Kapitelquote ist auf markierte Stellen beschränkt.

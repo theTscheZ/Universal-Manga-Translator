@@ -1,5 +1,40 @@
 # Recherche und CPU-Benchmark
 
+## Konturschrift und Titelpaare am 24. Dezember 2026
+
+Ausgangscode 846ef5f. Lokale Endkontrolle grain3/Vergleich.html mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Die OCR-Zeiten umfassen den Aufruf ohne deutschen Satz. Feste deutsche Texte mit aktivierter Randoption, keine Luna-Anfragen. Für den Kapitelvergleich gelten dieselben Markierungen und dieselbe Normalisierung wie in compact5. Die Tests messen weder Übersetzungsqualität noch die vollständige Kapitelabdeckung.
+
+Auf 2 stieg die Zahl räumlich passender, freigegebener Lesungen von 7 auf 9 und die der Ersetzungen von 6 auf 8. Das zweite Wort des Titelpaars ist im Deutschen identisch. Bei der kurzen Konturschrift lagen mehrere der zehn Wortkästen außerhalb des Bildausschnitts. Die rekonstruierten Buchstaben bestätigten die Lesung unabhängig von den Kästen. Der Rasterverlauf bleibt angenähert. Beim ersten Titelwort fehlte im Bereich der ursprünglichen Buchstaben kein dunkler Kernpixel unter 125 in der Maske. Auch in der Sichtkontrolle kein erkennbarer englischer Rest. Die frühere Randkorrektur unten links blieb erhalten.
+
+Drei neue eigene Seiten mit vorab gespeicherten Markierungen. grainA enthält einen Rasterverlauf, grainB JPEG-Kompression, grainC diente als zurückgehaltene Kontrolle mit verändertem Muster und stärkerer Kompression. Ausgangslauf grain0 mit 846ef5f. A erreichte 3/4 Lesungen und eine Ersetzung (135,161 s einschließlich ungewöhnlich langem Erststart, 14 Baberu-Aufrufe), B 2/4 und eine Ersetzung (8,690 s, 18 Aufrufe), C 4/4 und eine Ersetzung (8,327 s, 12 Aufrufe). Danach je 4/4 gelesen und gesetzt. Bei B führten zwei Teilfreigaben und eine geschützte Beschriftung zur Änderung in der früheren Freigabeprobe. Der Zwischenlauf grain1 zeigte außerdem eine fehlerhafte Freigabe auf screenB. Die Prüfung umfasst jetzt auch die Fläche zwischen den alten Zeilen.
+
+Für die neun neuen Rasterabsätze lagen außerhalb der Löschmaske keine Abweichungen über 45 Graustufen gegenüber dem unbeschrifteten Hintergrund vor. Vor dem Neusatz betrug der mittlere absolute Fehler innerhalb der Maske je Ausschnitt 1,4 bis 1,7 Graustufen auf A, 4,7 bis 5,1 auf B und 6,3 bis 7,2 auf C. Bei JPEG enthält der Fehler auch die Bildkompression. Die Probe auf C zeigt teilweise kleinere deutsche Schrift. Nur die markierten Flächen und ausgewählte Ausschnitte wurden visuell geprüft.
+
+173 gezielte Tests bestanden mit ausgeblendeter GPU für die Testsuite. Der ONNX-Lauf in der Suite fiel erwartungsgemäß auf CPU zurück. Die separaten Seitenmessungen nutzten CUDA.
+
+| Seite | OCR in s | Baberu | Text und Lage | Sichtbar |
+|---|---:|---:|---:|---:|
+| 2 | 24,611 | 59 | 9/14 | 8 |
+| 3 | 7,302 | 29 | 5/5 | 4 |
+| 4 | 24,937 | 83 | 8/11 | 8 |
+| 7 | 14,534 | 44 | 9/9 | 9 |
+| 11 | 12,800 | 42 | 8/10 | 8 |
+| 12 | 13,076 | 42 | 8/8 | 7 |
+| 13 | 9,898 | 28 | 9/9 | 9 |
+| 15 | 20,393 | 77 | 15/15 | 15 |
+| 20 | 6,977 | 18 | 4/4 | 4 |
+| 21 | 12,352 | 43 | 9/9 | 9 |
+| pairA | 8,351 | 32 | 10/10 | 10 |
+| pairB | 8,235 | 32 | 10/10 | 10 |
+| tight | 8,458 | 38 | 12/12 | 12 |
+| screenA | 8,138 | 27 | 7/7 | 7 |
+| screenB | 12,896 | 29 | 7/7 | 7 |
+| grainA | 8,939 | 21 | 4/4 | 4 |
+| grainB | 11,499 | 26 | 4/4 | 4 |
+| grainC | 8,619 | 18 | 4/4 | 4 |
+
+Insgesamt 84/94 Kapitelstellen gelesen und 81 gesetzt. Drei identische Zieltexte blieben stehen. Gegenüber compact5 waren die übrigen neun Kapitelseiten und fünf bisherigen eigenen Kontrollseiten im Satz pixelgleich. Keine sichtbare Fehlfreigabe an den markierten Stellen im Belastungstest. Alle 37 Schutzflächen der 18 Seiten blieben unverändert. Kein geändertes Pixel außerhalb der ausgewählten Markierungen mit 18 Pixeln Toleranz.
+
 ## Kurze Antworten, Raster und Rahmen am 24. Dezember 2026
 
 Ausgangscode a35093c. Lokaler Vergleich in compact5/Vergleich.html unter dem bisherigen Windows-Prüfpfad. Referenzen thin-2-4.json, reserve-3-15.json, fixed-7-11-13.json, marks.json und neu compact-12-20.json. Auf 12 und 20 vor dem ersten Lauf zwölf Dialoge und vier Schutzbereiche markiert. Satz mit festen deutschen Texten und aktivierter Randoption. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Keine Luna-Anfrage. Messzeiten inklusive OCR-Aufruf, ohne Satz. compact5 verwendet die gespeicherte OCR für den letzten Maskenvergleich.
