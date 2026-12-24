@@ -1,5 +1,10 @@
 # Changelog
 
+## 24. Dezember 2026 · Kompakte Versalien und lange Dialoge
+
+- Dichte Einzelwörter erneut lesen und mit vollständiger Zeilenmaske setzen. Lange Absätze in verbundenen Blasen nach zusätzlicher Bestätigung zulassen.
+- Auffällige Wortpositionen am Absatzende mit der Schlusszeile abgleichen.
+
 ## 23. Dezember 2026 · Blasenpaare und Randnotizen
 
 - Entfernte Reste der äußeren Kontur bei der Trennung verbundener Dialoge anhand des Originalbilds prüfen.

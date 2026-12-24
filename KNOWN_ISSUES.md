@@ -1,5 +1,7 @@
 # Bekannte Einschränkungen
 
+Die Fehler auf 3 und 15 aus der Runde vom 23. Dezember wurden auf den markierten Stellen behoben. Auf 2 scheitert die wiederholte Titelschrift teilweise an engen Detektorausschnitten mit Rasterkontakt. Eine kurze Fehlablesung im Dialog bleibt freigegeben. Auf 4 sind verschachtelte Absätze und die kleingedruckte Erklärung weiter unvollständig. Die deutsche Titelschrift ist breiter als die stark verdichtete Vorlage.
+
 Auf Seite 13 sind die beiden Paare und die Randnotiz jetzt gesetzt. Der Rasterverlauf unter der kleinen Notiz wird nur angenähert. Auf Seite 15 bleiben ein verbundenes Blasenpaar und eine abweichend gelesene Namensendung offen. Auf Seite 11 bleiben sowohl die kleine Zahlenbox als auch eine Fußnote mit widersprüchlich gelesenem Klammerpaar offen. Die Listenüberschrift auf Seite 7 ist lesbar, der deutsche Satz übernimmt die Rechtsausrichtung noch nicht.
 
 Auf den neu markierten Seiten 6 und 8 von Tokyo Ghoul:re bleiben eine handschriftliche Randnotiz, ein langer Dialog mit fehlerhaften Buchstaben und ein als Soundeffekt eingestuftes Lachen im Original. Die angrenzenden Absätze auf Seite 6 wirken im Satz unterschiedlich kräftig. Bei der kurzen Antwort auf Seite 8 bleibt die auffällige Originalschrift im Deutschen zu schlicht. Die lokale Kursivzuordnung deckt keine freie Umformulierung ab. Seite 23 enthält weiterhin einen korrekt gelesenen Dialog mit unsicherer Randmaske. Auf Seite 16 ist ein unveränderter Eigenname kein Satzfehler.

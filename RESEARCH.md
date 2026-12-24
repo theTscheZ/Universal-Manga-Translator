@@ -1,5 +1,20 @@
 # Recherche und CPU-Benchmark
 
+## Schmale Versalien und lange Absätze am 24. Dezember 2026
+
+Ausgangscode 59e2637. Lokale Läufe thin0 und thin2, Vergleich in thin2/Vergleich.html. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Die festen deutschen Texte dienten dem Satz mit aktivierter Randoption. Keine Luna-Inferenz. Referenzen für 2 und 4 vor der OCR in thin-2-4.json gespeichert. Die Zählung verlangt normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung. Auf 2 sind die Titelwörter wiederholt, auf 4 ist die mehrzeilige Erklärung in drei Textteile aufgeteilt. Die Quote gilt für die Markierungen, nicht für sämtlichen Bildinhalt.
+
+| Seite | Lesung und Lage | Sichtbarer Satz | OCR vorher / danach | Baberu vorher / danach |
+|---|---|---|---|---|
+| 3 | 3 → 5 von 5 | 2 → 4 | 20,65 / 7,70 s | 26 / 29 |
+| 15 | 12 → 15 von 15 | 12 → 15 | 18,40 / 18,29 s | 75 / 77 |
+| 2 | 4 von 14 | 2 → 2 | 24,18 / 14,78 s | 40 / 40 |
+| 4 | 6 von 11 | 6 → 6 | 21,91 / 21,70 s | 82 / 82 |
+
+Auf 3 wurde die Fehlfreigabe korrigiert, ein kurzes Wort wiedergewonnen und das identische Wort unverändert gelassen. Beim ersten Titelwort verschwanden Randreste. Die beiden verbliebenen dunklen Pixel im Referenzrechteck gehören zur Blasenwand. Auf 15 scheiterte der getrennte lange Absatz vorher an der Längenprüfung. Die Schlusszeile eines anderen Dialogs korrigierte die Namensendung. Die sichtbaren Texte auf den beiden Entwicklungsseiten stiegen von 14 auf 19. Die neuen Seiten blieben bei 8 von 25. Auf 2 wurde eine falsche kurze Lesung im Freigabetest eingesetzt, eine weitere fehlerhafte Lesung am Rand beim Satz blockiert. Alle fünf neuen Schutzmarkierungen blieben unverändert.
+
+Kontrolle 13 erneut 9/9 (7,50 s, 28). Im Zwischenlauf thin1 erreichten 7, 11 und 21 weiterhin 9/9, 8/10 und 9/9 (12,38 s bei 44, 12,07 s bei 42 und 11,77 s bei 43). Abschließender Neusatz dieser drei Seiten sowie von fünf eigenen Paar- und Rasterseiten mit gespeicherter OCR pixelgleich. 113 gezielte Tests bestanden.
+
 ## Getrennte Konturen und Randnotizen am 23. Dezember 2026
 
 Ausgangscode 0c24dcf, lokale Läufe reserve0 und reserve1. Auf der RTX 2080 SUPER waren beim Start nur 874 MiB frei. Koharu HighRes, Baberu-Encoder und Decoder liefen auf CPU. Die festen deutschen Texte mit aktiver Randoption dienen der Satzprüfung ohne Luna. Die zuvor markierte Seite 13 diente zur Entwicklung. Die neuen Seiten 15 und 3 wurden vor der OCR in reserve-3-15.json markiert. Gezählt sind normalisierte Buchstaben und Ziffern mit mindestens 60 Prozent Abdeckung, separat dazu sichtbarer Satz. Auf Seite 3 sind die fünf Wörter der Titelkette erfasst, Satzzeichen und Kapitelnummer als Schutzflächen. Kleinstschrift auf gezeichneten Gegenständen ist nicht Teil dieser Quote.

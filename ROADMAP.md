@@ -1,5 +1,7 @@
 # Roadmap
 
+Auf den Entwicklungsseiten 3 und 15 sind alle markierten Wörter räumlich richtig gelesen. Als Nächstes kurze falsche Lesungen in normalen Blasen, dieselbe Titelschrift in knappen Detektorausschnitten und eng verschachtelte Blasen auf den bisherigen Kontrollen 2 und 4 untersuchen. Für unabhängige Messungen weitere Seiten vor der OCR kennzeichnen.
+
 Seite 13 ist jetzt Entwicklungsseite. Zwei verbundene Blasenpaare und die Randnotiz wurden einzeln gesetzt. Die nächste Runde sollte den langen kombinierten Dialog auf Seite 15, schmale Versalien in kleinen Blasen und Fehlfreigaben bei einzelnen Buchstaben untersuchen. Für unabhängige Messungen weitere ungenutzte Seiten reservieren.
 
 Fester Prüfbestand begonnen. Seiten 7 und 11 dienen der Entwicklung, Seite 13 lieferte eine separate Kontrollmessung. Nächster Schwerpunkt sind zwei verbundene Blasenpaare und eine enge Randnotiz. Vor Änderungen einen weiteren unabhängigen Vergleich reservieren. Den separaten Android-Reader 0.1.1 auf `feat/android-reader` bei der Planung berücksichtigen.

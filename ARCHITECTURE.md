@@ -1,5 +1,7 @@
 # Architektur
 
+Für kompakte Versalien in einer einzelnen Innenzeile prüft Baberu engere und bei Bedarf horizontal verbreiterte Ansichten. Der Satz verwendet die vollständige Zeilenmaske. Bei sehr hoher Tintendichte kann der Satz die Strichstärke auch bei verschmolzenen Zeichen wählen. Bei getrennten mehrzeiligen Absätzen über 80 bis 140 Buchstaben und Ziffern müssen drei Gesamtlesungen übereinstimmen. Bei auffällig hohen letzten Wortboxen kann eine einzelne Buchstabenabweichung im letzten Wort durch übereinstimmende Absatz- und Zeilenproben korrigiert werden.
+
 Bei geteilten Absätzen prüft `dialogue_blocks._outside_contour` entfernte Tintenreste auch vor dem Ausschneiden der Blasenmaske. Sie müssen zu einem langen, bis an die Ausschnittkante reichenden Strich gehören, überwiegend außerhalb der Maske liegen und dürfen den Textkern nicht berühren. Die Teilmasken enthalten diese Striche nicht.
 
 Für den engeren Satz bestätigter Detektorausschnitte lässt `open_ink.light_screen` helle Einzelpunkte als Satzfläche zu. Dunkle und zusammenhängende Konturen bleiben geschützt. Bei einem abschließenden Frage- oder Ausrufezeichen kann ein abgesetzter Punkt innerhalb der letzten Wortbox zur Löschmaske kommen, wenn darüber ein Strich und ringsum freies Papier liegen. Für schwache Grauraster kann der Satz die gelöschten Pixel lokal mit Telea rekonstruieren.
