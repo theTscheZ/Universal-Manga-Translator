@@ -3,11 +3,24 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import numpy as np
+from PIL import ImageFont
 
 from manga_translator import bubble_lettering, ocr
 
 
 class BubbleLetteringTests(TestCase):
+    def test_condensed_type_retains_height_and_checks_the_full_footprint(self):
+        ink = np.zeros((28, 54), bool)
+        ink[8:20, 7:47] = True
+        found = bubble_lettering.Candidate(ink, ink, np.ones_like(ink), 12)
+        with patch.object(bubble_lettering.render, "_font", return_value=ImageFont.load_default(size=48)):
+            glyphs = bubble_lettering._condensed_word(found, "Winter", Path("."))
+            left, top, right, bottom = glyphs.getbbox()
+            self.assertGreaterEqual(bottom-top, 11)
+            self.assertLessEqual(right-left, 40)
+            found.safe[:, 27] = False
+            self.assertIsNone(bubble_lettering._condensed_word(found, "Winter", Path(".")))
+
     def test_detector_label_keeps_surrounding_frame(self):
         gray = np.full((24, 44), 255, np.uint8)
         region = ocr.Region((0, 0, 44, 24), np.full_like(gray, 255), detected_text=True)

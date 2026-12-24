@@ -375,6 +375,38 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
     return original or first
 
 
+def _condensed_word(found, word, path):
+    """Keep the ink height of a dense headline instead of shrinking both axes."""
+    x, y, width, height = cv2.boundingRect(found.letters.astype(np.uint8))
+    if not (9 <= height <= 24 and width >= 1.3*height
+            and found.letters.sum() >= .62*width*height and 2 <= len(word) <= 16):
+        return None
+    font = render._font(path, 4*height)
+    left, top, right, bottom = font.getbbox(word, stroke_width=1)
+    if right <= left or bottom <= top:
+        return None
+    ink = Image.new("L", (right-left, bottom-top))
+    ImageDraw.Draw(ink).text((-left, -top), word, font=font, fill=255, stroke_width=1)
+    if not ink.getbbox():
+        return None
+    natural = (right-left)/(bottom-top)
+    # Keep counters open on very small lettering. Fall back to the normal
+    # layout if a long word needs more than a twofold compression.
+    for size in range(height, round(.7*height)-1, -1):
+        aspect = natural*size
+        minimum = int(np.ceil(max(.5*aspect, 3.5*len(word))))
+        maximum = min(width+height//2, round(aspect*.8), max(width, minimum))
+        for span in range(maximum, minimum-1, -1):
+            a, b = x+(width-span)//2, y+(height-size)//2
+            if a < 0 or a+span > found.safe.shape[1]:
+                continue
+            if found.safe[b:b+size, a:a+span].all():
+                canvas = Image.new("L", found.letters.shape[::-1])
+                canvas.paste(ink.resize((span, size), Image.Resampling.LANCZOS), (a, b))
+                return canvas
+    return None
+
+
 def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False,
             sibling_ink=None):
     x, y, w, h = region.box
@@ -387,9 +419,13 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
     if (style == "Regular" and 9 <= height <= 24 and width >= 1.3*height
             and found.letters.sum() >= .62*width*height and not any(b for _, b in words)):
         style, paths = "Bold", (paths[1], paths[1])
+    glyphs = (_condensed_word(found, words[0][0], paths[1])
+              if len(words) == 1 and style == "Bold" and not found.textured else None)
     printed = render.source_lines(found.letters, words)
     layout = None
-    if printed:
+    if glyphs is not None:
+        layout = ()
+    elif printed:
         layout = render._layout(words, found.safe, paths, 34, min_size=9,
                                 source=printed, anchor_y=printed.center)
     if layout is None:
@@ -433,8 +469,9 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
                         faint = np.all((target >= tone-16) & (target < tone), axis=2)
                         erase = erase | (edge & faint & (found.safe > 0))
             target[erase] = tone
-        glyphs = Image.new("L", (w, h))
-        render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
+        if glyphs is None:
+            glyphs = Image.new("L", (w, h))
+            render._draw_lines(ImageDraw.Draw(glyphs), layout, 255)
         alpha = np.asarray(glyphs)[..., None].astype(float) / 255
         drawn = alpha[..., 0] > 0
         target[drawn] = np.round(target[drawn] * (1 - alpha[drawn]) + 25 * alpha[drawn])
