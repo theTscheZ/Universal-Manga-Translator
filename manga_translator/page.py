@@ -1097,6 +1097,14 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                           reason="Erstlesung ohne Buchstaben anhand der vollständigen Textzeilen korrigiert")
         elif compatible:
             if extended and language == "en":
+                labels_pair = bubble_lettering.read_label_pair(gray, region, original, assets)
+                if labels_pair and not any(ocr.is_sound_effect(t) or ocr.vocalization(t) for _, t in labels_pair):
+                    for child_box, word in labels_pair:
+                        records.append(dict(record, original=word, box=list(child_box), region_slice=list(region.box),
+                                            status="offen", glyph_mask="paired_labels", text_confirmed=True,
+                                            baberu_first_pass=original, baberu_recheck_status="bestätigt",
+                                            reason="Schmale Titelwörter einzeln und gemeinsam bestätigt"))
+                    continue
                 verified = bubble_lettering.compact_capitals(gray, region, original, assets)
                 if verified is not None:
                     if verified and not ocr.is_sound_effect(verified) and not ocr.vocalization(verified):
@@ -1683,13 +1691,16 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                         replacement = display_lettering.replace
                     status, style, method = (replacement(pixels, candidate, text, fonts, **options)
                                              if candidate else ("keine_tintenmaske", None, None))
-                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows", "single", "dense"}:
+                elif proposal.get("glyph_mask") in {"bubble", "bubble_rim", "rows", "single", "dense", "paired_labels"}:
                     parent = detector.rectangle(box) if proposal.get("detector") else regions.get(box)
+                    container = None
                     if proposal.get("region_slice"):
                         container = regions.get(tuple(proposal["region_slice"]))
                         parent = _slice_region(container, box) if container else None
                     found = None
-                    if parent and proposal["glyph_mask"] == "single":
+                    if container and proposal["glyph_mask"] == "paired_labels":
+                        found = dict(bubble_lettering.paired_labels(gray, container)).get(box)
+                    elif parent and proposal["glyph_mask"] == "single":
                         found = bubble_lettering.single_candidate(gray, parent)
                     elif parent and proposal["glyph_mask"] == "dense":
                         found = bubble_lettering.dense_label(gray, parent)

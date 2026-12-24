@@ -260,6 +260,88 @@ def read_single(found, gray, assets):
         return readings[0]
 
 
+def paired_labels(gray, region):
+    """Two coplanar dense words with a paper constriction above and below."""
+    x, y, w, h = region.box
+    if region.detected_text or not (25 <= h <= 90 and 1.5*h <= w <= 4*h):
+        return []
+    crop = region.crop(gray)
+    _, tags, stats, _ = cv2.connectedComponentsWithStats((crop < 100).astype(np.uint8))
+    ids = [i for i, (a, b, cw, ch, area) in enumerate(stats[1:], 1)
+           if min(a, b, w-a-cw, h-b-ch) >= 2 and 8 <= ch <= h*.5 and area >= 2*ch]
+    if len(ids) < 6 or np.ptp(stats[ids, 3]) > 2 or np.ptp(stats[ids, 1]) > 2:
+        return []
+    core = np.isin(tags, ids)
+    _, b, _, size = cv2.boundingRect(core.astype(np.uint8))
+    if min(b, h-b-size) < size*.65 or abs(2*b+size-h) > size*.5:
+        return []
+    cols = np.flatnonzero(core.any(axis=0))
+    groups = np.split(cols, np.flatnonzero(np.diff(cols)-1 >= .5*size)+1)
+    if len(groups) != 2:
+        return []
+    # A space alone is not evidence that two separate labels share a crop.
+    for row in (b-size//2, b+size+size//2):
+        paper = region.mask[row] > 0
+        centers = [int(g.mean()) for g in groups]
+        if not paper[centers].all() or paper[centers[0]:centers[1]].all():
+            return []
+    parts = []
+    for group in groups:
+        left, right = int(group[0]), int(group[-1])+1
+        body = core[b:b+size, left:right]
+        if (right-left < 1.4*size or body.mean() < .55
+                or np.mean(crop[b:b+size, left:right] < 155) < .62
+                or np.mean(region.mask[b:b+size, left:right] > 0) < .85):
+            return []
+        rect = np.s_[b-1:b+size+1, left-1:right+1]
+        patch = crop[rect]
+        if (np.any(patch[1:-1, [0, -1]] < 100)
+                or np.any((patch[1:-1, 1:-1] < 100) & ~body & (stats[tags[rect][1:-1, 1:-1], 4] > 3))):
+            return []
+        letters = patch < 155
+        letters[[0, -1]] = False
+        letters[:, [0, -1]] = False
+        safe = np.zeros_like(patch)
+        safe[1:-1, 1:-1] = 255
+        erase = (cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (patch < 245)
+        erase[[0, -1]] &= patch[[0, -1]] >= 155
+        box = (x+left-1, y+b-1, patch.shape[1], patch.shape[0])
+        parts.append((box, Candidate(letters, erase, safe, int(size))))
+    return parts
+
+
+def read_label_pair(gray, region, original, assets):
+    if not re.fullmatch(r"[A-Z]{3,14} [A-Z]{3,14}", original):
+        return []
+    parts = paired_labels(gray, region)
+    if not parts:
+        return []
+    result = []
+    for ((x, y, w, h), _), token in zip(parts, original.split()):
+        if not .30 <= (w-2)/((h-2)*len(token)) <= .55:
+            return []
+        patch = gray[y+1:y+h-1, x:x+w]
+        wide = cv2.resize(patch, None, fx=2, fy=1, interpolation=cv2.INTER_CUBIC)
+        reads = [baberu.read(ImageOps.expand(Image.fromarray(a).convert("RGB"), border=k,
+                                            fill="white"), assets).strip()
+                 for a in (patch, wide) for k in (3, 6)]
+        word = reads[0]
+        if (len(set(reads)) != 1 or not re.fullmatch("[A-Z]+", word) or len(word) != len(token)
+                or sum(a != b for a, b in zip(word, token)) > len(token)//2):
+            return []
+        result.append(((x, y, w, h), word))
+    if not any(t == old for (_, t), old in zip(result, original.split())):
+        return []
+    left, top, _, height = result[0][0]
+    right, _, width, _ = result[1][0]
+    line = Image.fromarray(gray[top+1:top+height-1, left:right+width]).convert("RGB")
+    combined = " ".join(t for _, t in result)
+    if all(baberu.read(ImageOps.expand(line, border=k, fill="white"), assets).strip() == combined
+           for k in (3, 6)):
+        return result
+    return []
+
+
 def dense_label(gray, region):
     """Isolate a single compressed line inside a tight detector rectangle."""
     crop = region.crop(gray)

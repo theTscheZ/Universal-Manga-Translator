@@ -9,6 +9,25 @@ from manga_translator import bubble_lettering, ocr
 
 
 class BubbleLetteringTests(TestCase):
+    def test_paired_labels_require_two_lobes_and_a_matching_joint_read(self):
+        gray = np.full((40, 82), 255, np.uint8)
+        mask = np.full_like(gray, 255)
+        region = ocr.Region((0, 0, 82, 40), mask)
+        for start in (6, 48):
+            for x in range(start, start+30, 6):
+                gray[14:26, x:x+5] = 0
+        self.assertFalse(bubble_lettering.paired_labels(gray, region))
+        mask[:11, 38:44] = mask[29:, 38:44] = 0
+        parts = bubble_lettering.paired_labels(gray, region)
+        self.assertEqual(len(parts), 2)
+        for combined, count in (("NORTH SOUTH", 2), ("MOUTH SOUTH", 0)):
+            replies = ["NORTH"]*4 + ["SOUTH"]*4 + [combined]*2
+            with patch.object(bubble_lettering.baberu, "read", side_effect=replies):
+                pair = bubble_lettering.read_label_pair(gray, region, "MORTH SOUTH", Path("."))
+            self.assertEqual(len(pair), count)
+        gray[17:23, 35:49] = 0
+        self.assertFalse(bubble_lettering.paired_labels(gray, region))
+
     def test_condensed_type_retains_height_and_checks_the_full_footprint(self):
         ink = np.zeros((28, 54), bool)
         ink[8:20, 7:47] = True
