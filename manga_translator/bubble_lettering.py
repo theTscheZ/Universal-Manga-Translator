@@ -250,8 +250,46 @@ def read_single(found, gray, assets):
         return readings[0]
 
 
+def compact_capitals(gray, region, original, assets):
+    """Recheck a single dense word with a wider aspect ratio before release."""
+    if (region.detected_text or not re.fullmatch("[A-Z]{3,12}", original)
+            or max(region.mask.shape) > 140):
+        return None
+    found = row_candidate(gray, region)
+    if not found:
+        return None
+    x, y, w, h = cv2.boundingRect(found.letters.astype(np.uint8))
+    if (not 9 <= h <= 24 or w > .58*h*len(original) or found.letters.sum() < .62*w*h
+            or min(x, region.box[2]-x-w) < 2 or abs(2*x+w-region.box[2]) > h):
+        return None
+    crop = region.crop(gray)
+    if np.any(crop[y:y+h, [x-1, x+w]] < 155):
+        return None
+    patch = crop[y:y+h, x:x+w]
+    short = len(original) == 3
+    if short:
+        # Thin white channels may be partly filled with antialiasing.
+        patch = np.where(patch < 115, 0, 255).astype(np.uint8)
+    wide = cv2.resize(patch, (2*w, h), interpolation=cv2.INTER_CUBIC)
+
+    def read(pixels, pad):
+        view = ImageOps.expand(Image.fromarray(pixels).convert("RGB"), border=pad, fill="white")
+        return baberu.read(view, assets).strip()
+
+    word = read(wide if short else patch, 3)
+    if not re.fullmatch(r"[A-Z]+", word) or len(word) != len(original):
+        return ""
+    if not short and word == original and read(patch, 6) == original:
+        return original
+    if word != read(wide, 6) or word != read(wide, 9):
+        return ""
+    if sum(a != b for a, b in zip(original, word)) > (2 if short else 1):
+        return ""
+    return word
+
+
 def confirm(found, original, assets, *, grayscale=None, allow_completion=False, tiebreak=False,
-            short_reply=False):
+            short_reply=False, paragraph=False):
     """Baberu must read the entire selected mask twice, without missing words."""
     y, x = np.where(found.letters)
     bounds = np.s_[y.min():y.max()+1, x.min():x.max()+1]
@@ -263,7 +301,8 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
     first = " ".join(baberu.read(ImageOps.expand(crop, border=3, fill="white"), assets).split())
     key = _key(first)
     minimum = 2 if grayscale is not None and original else (3 if short_reply else 4)
-    if not (minimum <= len(key) <= 80 and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
+    limit = 140 if paragraph and not short_reply and patch.shape[0] >= 5*found.height else 80
+    if not (minimum <= len(key) <= limit and re.fullmatch(r"[a-z0-9]+", key) and re.search(r"[a-z]", key)):
         return None
     if original and key != _key(original):
         prefix = _key(original)
@@ -271,6 +310,9 @@ def confirm(found, original, assets, *, grayscale=None, allow_completion=False, 
                 and len(key) <= 2 * len(prefix) and not re.search(r"[.!?]$", original)):
             return None
     second = baberu.read(ImageOps.expand(crop, border=6, fill="white"), assets)
+    if len(key) > 80:
+        if key != _key(second) or key != _key(baberu.read(ImageOps.expand(crop, border=9, fill="white"), assets)):
+            return None
     if found.leading_dash and not all(re.match(r"^[-‐‑–—―]", s.strip()) for s in (first, second)):
         return None
     if short_reply and len(key) == 3:
@@ -296,6 +338,12 @@ def replace(rgb, region, found, text, fonts, *, custom_fonts=None, dry_run=False
     target = rgb[y:y+h, x:x+w]
     words = render._words(text)
     style, paths = render.dialogue_fonts(found.letters, words, fonts, custom_fonts, sibling_ink=sibling_ink)
+    # Fused capitals can form one component too wide for stroke sampling.
+    # Use the filled area of a single dense line, never the surrounding art.
+    _, _, width, height = cv2.boundingRect(found.letters.astype(np.uint8))
+    if (style == "Regular" and 9 <= height <= 24 and width >= 1.3*height
+            and found.letters.sum() >= .62*width*height and not any(b for _, b in words)):
+        style, paths = "Bold", (paths[1], paths[1])
     printed = render.source_lines(found.letters, words)
     layout = None
     if printed:

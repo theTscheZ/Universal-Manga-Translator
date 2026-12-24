@@ -11,6 +11,21 @@ from manga_translator import baberu_retry
 
 
 class BaberuRetryTests(TestCase):
+    def test_last_word_change_needs_line_confirmation(self):
+        from manga_translator.bubble_lettering import Candidate
+        ink = np.zeros((60, 110), bool)
+        for y in (5, 24, 43):
+            ink[y:y+10, 5:106:3] = True
+        found = Candidate(ink, ink, ~ink, 10)
+        gray = np.where(ink, 0, 255).astype(np.uint8)
+        old = "THE NEXT TRAIN WILL TAKE US TO BERLIM"
+        new = "THE NEXT TRAIN WILL TAKE US TO BERLIN"
+        for line, expected in (("TO BERLIN", new), ("TO BERLIM", "")):
+            with patch.object(baberu_retry.baberu, "read", side_effect=[new, new, line, line]):
+                self.assertEqual(baberu_retry.final_line(gray, found, old, Path(".")), expected)
+        with patch.object(baberu_retry.baberu, "read", return_value=new):
+            self.assertIsNone(baberu_retry.final_line(gray, found, new.replace("NEXT", "NEST"), Path(".")))
+
     def test_heading_needs_two_line_and_two_word_reads(self):
         boxes = [(4, 4, 75, 12), (85, 4, 40, 12), (40, 24, 58, 12),
                  (105, 24, 32, 12), (50, 44, 49, 12), (105, 44, 32, 12)]

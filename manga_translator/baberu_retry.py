@@ -42,6 +42,35 @@ def missing_brackets(gray, text):
                for x, y, h in left for b, t, k in right)
 
 
+def final_line(gray, found, original, assets):
+    """Resolve a single substitution in a distorted final word box."""
+    bands = _line_bands(found.letters)
+    if not 3 <= len(bands) <= 8 or not 25 <= len(_letters(original)) <= 140:
+        return None
+    clean = np.where(found.erase, gray, 255).astype(np.uint8)
+
+    def read(top, end):
+        cols = np.flatnonzero(found.letters[top:end].any(axis=0))
+        line = clean[top:end, cols[0]:cols[-1]+1]
+        crop = ImageOps.expand(Image.fromarray(line).convert("RGB"), border=6, fill="white")
+        return _agree(crop, assets, 3)
+
+    text = read(bands[0][0], bands[-1][1])
+    if not text:
+        return None
+    old, new = _letters(original), _letters(text)
+    if len(old) != len(new) or sum(a != b for a, b in zip(old, new)) != 1:
+        return None
+    tail = _letters(text.split()[-1])
+    if (len(tail) < 4 or old[:-len(tail)] != new[:-len(tail)]
+            or not tail.isalpha() or not old[-len(tail):].isalpha()):
+        return None
+    last = read(*bands[-1])
+    if last and _letters(last).endswith(tail) and new.endswith(_letters(last)):
+        return text
+    return ""
+
+
 def list_heading(gray, boxes, original, assets):
     """Cross-check a long heading above a short, right-aligned list."""
     tokens = original.split()

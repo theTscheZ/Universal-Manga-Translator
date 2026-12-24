@@ -391,7 +391,7 @@ def _separate_dialogue(gray, region, assets, right_to_left):
         for (part, found), bounds_part in zip(checked, bounds):
             short = (diagonal or lobes is not None) and bounds_part[3] <= 1.6*found.height
             text = bubble_lettering.confirm(found, None, assets, grayscale=part.crop(gray), tiebreak=True,
-                                            short_reply=short)
+                                            short_reply=short, paragraph=True)
             if (not text or ocr.vocalization(text) or ocr.is_sound_effect(text)
                     or baberu_retry.suspicious_english(text)):
                 return unresolved
@@ -1031,6 +1031,16 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                           glyph_mask="rows", baberu_recheck_status="bestätigt",
                           reason="Erstlesung ohne Buchstaben anhand der vollständigen Textzeilen korrigiert")
         elif compatible:
+            if extended and language == "en":
+                verified = bubble_lettering.compact_capitals(gray, region, original, assets)
+                if verified is not None:
+                    if verified and not ocr.is_sound_effect(verified) and not ocr.vocalization(verified):
+                        record.update(original=verified, baberu_first_pass=original, text_confirmed=True,
+                                      status="offen", glyph_mask="rows", reason="Schmale Versalien dreifach bestätigt")
+                    else:
+                        record.update(status="ocr_unsicher", reason="Schmale Versalien nicht eindeutig lesbar")
+                    records.append(record)
+                    continue
             boxes, vertical = ocr.positions(ink, tesseract, assets / "tessdata", language)
             coverage = 0.0
             if boxes:
@@ -1255,6 +1265,18 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 if (extended and language == "en" and stable and region.detected_text and not vertical
                         and not malformed and (rows := bubble_lettering.row_candidate(gray, region))):
                     local = region.crop(gray)
+                    if (record.get("baberu_recheck_status") != "kein_konsens" and len(boxes) >= 5
+                            and any(h >= 2*rows.height for _, _, _, h in boxes[-2:])):
+                        revised = baberu_retry.final_line(local, rows, original, assets)
+                        if revised is not None:
+                            if revised:
+                                record.update(original=revised, baberu_first_pass=original, status="offen",
+                                              text_confirmed=True, glyph_mask="rows",
+                                              reason="Letztes Wort in Absatz und Schlusszeile bestätigt")
+                            else:
+                                record.update(status="ocr_unsicher", reason="Schlusszeile widerspricht dem Absatz")
+                            records.append(record)
+                            continue
                     stray = (local < 155) & ~rows.letters & (render._word_areas(region, reading) > 0)
                     if stray.sum() > .1 * rows.letters.sum():
                         if bubble_lettering.confirm(rows, original, assets, grayscale=local):

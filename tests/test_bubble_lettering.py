@@ -8,6 +8,34 @@ from manga_translator import bubble_lettering, ocr
 
 
 class BubbleLetteringTests(TestCase):
+    def test_dense_capitals_require_agreement_at_multiple_paddings(self):
+        gray = np.full((52, 60), 255, np.uint8)
+        region = ocr.Region((0, 0, 60, 52), np.full_like(gray, 255))
+        for x in range(13, 49, 6):
+            gray[20:32, x:x+5] = 0
+        with patch.object(bubble_lettering.baberu, "read", return_value="SPRING"):
+            self.assertEqual(bubble_lettering.compact_capitals(gray, region, "SPRIMG", Path(".")), "SPRING")
+        with patch.object(bubble_lettering.baberu, "read", side_effect=["SPRING", "SPRING", "SPRINT"]):
+            self.assertEqual(bubble_lettering.compact_capitals(gray, region, "SPRIMG", Path(".")), "")
+        gray[:, 14:17] = 255
+        gray[:, 20:23] = 255
+        gray[:, 26:29] = 255
+        self.assertIsNone(bubble_lettering.compact_capitals(gray, region, "SPRIMG", Path(".")))
+
+    def test_long_split_paragraph_requires_three_complete_reads(self):
+        ink = np.zeros((104, 120), bool)
+        for y in range(5, 96, 15):
+            ink[y:y+10, 5:115:3] = True
+        found = bubble_lettering.Candidate(ink, ink, ~ink, 10)
+        text = "The traveler followed a winding path down the hillside and stopped beside the river to rest for a moment."
+        with patch.object(bubble_lettering.baberu, "read", return_value=text) as read:
+            self.assertIsNone(bubble_lettering.confirm(found, None, Path(".")))
+            read.reset_mock()
+            self.assertEqual(bubble_lettering.confirm(found, None, Path("."), paragraph=True), text)
+            self.assertEqual(read.call_count, 3)
+        with patch.object(bubble_lettering.baberu, "read", side_effect=[text, text, text[:-6]]):
+            self.assertIsNone(bubble_lettering.confirm(found, None, Path("."), paragraph=True))
+
     def setUp(self):
         self.gray = np.full((110, 75), 255, dtype=np.uint8)
         self.region = ocr.Region((5, 5, 35, 100), np.full((100, 35), 255, dtype=np.uint8), extra_outline=True)
