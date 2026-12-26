@@ -17,6 +17,7 @@ class Paragraph:
     erase: np.ndarray
     rows: list
     size: int
+    protected: np.ndarray
 
 
 def _islands(crop):
@@ -99,7 +100,11 @@ def detect(gray, box):
         if cv2.erode(other.astype(np.uint8), np.ones((1, length), np.uint8),
                      borderType=cv2.BORDER_CONSTANT, borderValue=0).any():
             return None
-    return Paragraph(box, ink, erase, rows, size)
+    # Protect surviving black strokes in the gaps between the old words.
+    # Detached screen dots should not displace a whole line of lettering.
+    _, line_tags, lines, _ = cv2.connectedComponentsWithStats(((crop < 26) & ~erase).astype(np.uint8))
+    protected = (line_tags > 0) & (lines[line_tags, 4] >= size)
+    return Paragraph(box, ink, erase, rows, size, protected)
 
 
 def reads(gray, found, assets):
@@ -121,12 +126,15 @@ def _position(found, row, runs, left, baseline):
     ink = np.asarray(layer)[b:end, a:r]
     mass = ink.sum()
     best = None
-    for dx in range(-4, 5):
+    shift = found.size if found.protected[row[1]:row[3], row[0]:row[2]].any() else 4
+    for dx in range(-shift, shift+1):
         for dy in range(-2, 3):
             if (a+dx < row[0]-1 or r+dx > row[2]+1
                     or b+dy < row[1]-1 or end+dy > row[3]+1):
                 continue
             outside = ~found.erase[b+dy:end+dy, a+dx:r+dx]
+            if np.any(found.protected[b+dy:end+dy, a+dx:r+dx] & (ink > 0)):
+                continue
             fraction = ink[outside].sum()/mass
             if fraction > .06:
                 continue
@@ -222,8 +230,7 @@ def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False, compac
     if not dry_run:
         _restore(source, erase, found.size)
         stroke = cv2.dilate(alpha, _kernel(max(2, round(found.size*.17))))
-        # Preserve the white edge of the new letters even over a dark gap
-        # between words. The old erase mask would clip their outlines.
+        stroke[found.protected] = 0
         paper = np.maximum(source, 255*stroke[..., None])
         source[:] = np.rint(paper*(1-alpha[..., None])+27*alpha[..., None]).astype(np.uint8)
     return "übersetzt", style, "konturabsatz"

@@ -49,3 +49,15 @@ class ArtCaptionTests(TestCase):
         page._art_paragraphs(gray, self.rgb, rows, Path("."))
         self.assertTrue(all(r["status"] == "ocr_unsicher" for r in rows))
         self.assertTrue(all("text_confirmed" not in r for r in rows))
+
+    def test_white_outline_must_not_cover_a_protected_line(self):
+        found = art_caption.detect(self.gray, self.box)
+        line = np.zeros_like(found.ink)
+        line[:, 75] = True
+        found.protected = line
+        found.erase[line] = False
+        self.rgb[line] = 0
+        with patch.object(art_caption.render, "_font", side_effect=lambda path, size: ImageFont.load_default(size=size)):
+            status, _, _ = art_caption.replace(self.rgb, found, "An der Tür", Path("."))
+        self.assertEqual(status, "übersetzt")
+        self.assertFalse(self.rgb[line].any())
