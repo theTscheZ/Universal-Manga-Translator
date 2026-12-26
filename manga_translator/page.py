@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import (baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
+from . import (art_caption, baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
                dialogue_blocks, footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
 
 
@@ -729,6 +729,62 @@ def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
     return regions, found
 
 
+def _art_paragraphs(gray, pixels, records, assets):
+    """Replace partial line proposals only when the entire print is confirmed."""
+    seen = set()
+    for row in records.copy():
+        if (row not in records or row.get("sound_effect") or row.get("glyph_mask") != "floating"
+                or not 16 <= row["box"][3] <= 44 or tuple(row["box"]) in seen):
+            continue
+        found = art_caption.around(gray, row["box"])
+        if not found:
+            continue
+        x, y, w, h = found.box
+        group = [r for r in records for a, b, u, v in [r["box"]]
+                 if x < a+u and a < x+w and y < b+v and b < y+h]
+        if (len(group) < 2 or any(r.get("sound_effect") or r.get("region_slice")
+                or not (x <= r["box"][0]+r["box"][2]/2 < x+w and y <= r["box"][1]+r["box"][3]/2 < y+h)
+                or (r.get("glyph_mask") != "floating" and r["status"] != "ocr_unsicher")
+                for r in group) or np.any(np.ptp(pixels[y:y+h, x:x+w], axis=2) > 24)):
+            continue
+        seen.update(tuple(r["box"]) for r in group)
+        first, second = art_caption.reads(gray, found, assets)
+        key = _ocr_key(first)
+        if (len(key) >= 15 and _ocr_key(second) == key and re.fullmatch("[a-zA-Z]+", key)
+                and not ocr.is_sound_effect(first) and not ocr.vocalization(first)
+                and any(len(part := _ocr_key(r.get("original", ""))) >= 4 and part in key for r in group)):
+            natural = Image.fromarray(pixels[y:y+h, x:x+w])
+            text = " ".join(baberu.read(natural, assets).split())
+            if _ocr_key(text) == key:
+                pos = records.index(group[0])
+                records[:] = [r for r in records if r not in group]
+                records.insert(pos, dict(box=list(found.box), original=text, status="offen", detector="free_rows",
+                                         reader="baberu", glyph_mask="art_caption", text_confirmed=True,
+                                         reason="Konturabsatz auf Zeichnung als Ganzes bestätigt"))
+                continue
+        for r in group:
+            if r["status"] == "offen":
+                r.update(status="ocr_unsicher", reason="Konturabsatz nicht vollständig bestätigt")
+                r.pop("text_confirmed", None)
+
+    # A horizontal drawing stroke can prevent detection of a middle line.
+    # Do not release just the two surviving fragments around it.
+    floating = [r for r in records if r.get("glyph_mask") == "floating" and not r.get("sound_effect")]
+    for upper in floating:
+        x, y, w, h = upper["box"]
+        for lower in floating:
+            a, b, u, v = lower["box"]
+            l, end = max(x, a), min(x+w, a+u)
+            if not (.45*h < b-y-h < 1.65*h and .65*h <= v <= 1.55*h and end-l >= .65*min(w, u)):
+                continue
+            gap = gray[y+h:b, l:end]
+            if (gap.size and np.any((gap < 55).mean(axis=1) > .95)
+                    and np.mean(gap > 225) >= .15):
+                for part in (upper, lower):
+                    part.update(status="ocr_unsicher", reason="Zeichen und Querstrich zwischen Konturzeilen")
+                    part.pop("text_confirmed", None)
+
+
 def _screen_fragments(pixels, records, assets):
     """Reunite staggered single-line fragments only on verified screen texture."""
     pending = [r for r in records if (r.get("status") == "ocr_unsicher" or r.get("glyph_mask") == "floating")
@@ -1262,6 +1318,15 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 continue
             key = _ocr_key(original)
             if (extended and language == "en" and region.detected_text and not vertical
+                    and not safe and stable and not malformed and not sound_effect and len(key) >= 15
+                    and record.get("baberu_recheck_status") != "kein_konsens"
+                    and (paragraph := art_caption.detect(gray, region.box))
+                    and all(_ocr_key(t) == key for t in art_caption.reads(gray, paragraph, assets))):
+                record.update(status="offen", text_confirmed=True, glyph_mask="art_caption",
+                              reason="Konturabsatz auf Zeichnung in zwei Maskenansichten bestätigt")
+                records.append(record)
+                continue
+            if (extended and language == "en" and region.detected_text and not vertical
                     and not sound_effect and stable and not malformed and len(key) >= 9
                     and record.get("baberu_recheck_status") != "kein_konsens"
                     and (screen := dark_lettering.screened_caption(pixels, region.box))
@@ -1419,6 +1484,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             records.append(record)
 
     if extended and language == "en" and koharu_detector:
+        _art_paragraphs(gray, pixels, records, assets)
         _screen_fragments(pixels, records, assets)
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
@@ -1673,7 +1739,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "stacked":
+                if proposal.get("glyph_mask") == "art_caption":
+                    found = art_caption.detect(gray, box)
+                    status, style, method = (art_caption.replace(pixels, found, text, fonts, **options)
+                                             if found else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "stacked":
                     parent = detector.rectangle(box)
                     column = stacked_text.column(parent.crop(gray))
                     status, style, method = (stacked_text.replace(parent.crop(pixels), column, text, fonts,

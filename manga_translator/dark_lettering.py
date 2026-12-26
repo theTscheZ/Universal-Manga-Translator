@@ -326,9 +326,9 @@ def _plain_candidate(rgb, box):
     return Candidate((x, y, w, h), ocr, erase, safe.astype(np.uint8) * 255, size)
 
 
-def _screen_period(values, known):
+def _screen_period(values, known, *, minimum=.72):
     """Look for repeated high frequencies, ignoring the underlying gradient."""
-    best, period = .72, None
+    best, period = minimum, None
     for step in range(2, min(len(values)//3, 13)+1):
         pairs = known[step:] & known[:-step]
         if pairs.sum() < 100:
