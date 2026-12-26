@@ -1,5 +1,11 @@
 # Changelog
 
+## 26. Dezember 2026 · Konturabsätze auf Zeichnungen
+
+- Mehrzeilige Konturschrift auf wechselndem Hintergrund zusätzlich anhand der isolierten Buchstaben prüfen. Einzelne erkannte Zeilen im Gesamtabsatz bestätigen.
+- Den deutschen Satz entlang der ursprünglichen Zeilen platzieren und die weiße Kontur von erhaltenen schwarzen Linien fernhalten.
+- Teilfreigaben oberhalb und unterhalb einer durchgestrichenen Textzeile unterdrücken.
+
 ## 24. Dezember 2026 · Konturschrift auf Raster und Titelpaare
 
 - Mehrzeilige Konturschrift auf regelmäßigem Raster anhand der hellen Umrandung bestätigen, fragmentierte Zeilen zusammenführen und das Raster unter den Buchstaben ergänzen.

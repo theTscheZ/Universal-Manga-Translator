@@ -1,5 +1,41 @@
 # Recherche und CPU-Benchmark
 
+## Konturschrift auf wechselndem Hintergrund am 26. Dezember 2026
+
+Ausgangscode c007106. Lokaler Vergleich mural4/Vergleich.html. Die 21 Seiten liefen in mural3 einzeln mit Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Die Zeiten umfassen den OCR-Aufruf ohne Satz. Feste deutsche Texte mit aktivierter Randoption. Keine Luna-Inferenz. Für mural4 wurden die vier Seiten mit der neuen Absatzmaske nach dem zusätzlichen Linienschutz mit gespeicherter OCR erneut gesetzt. Die übrigen Ergebnisse stammen aus mural3.
+
+Die zehn Kapitelseiten erreichen 86/94 normalisierte Treffer mit mindestens 60 Prozent räumlicher Abdeckung und 83 sichtbare Ersetzungen. Drei identische Zieltexte blieben stehen. Auf 2 verbesserten sich die beiden Konturabsätze von bestätigter Lesung ohne brauchbare Positionen zu einer räumlichen Freigabe mit Satz. Die neun übrigen Kapitelbilder und die acht bisherigen eigenen Satzbilder mit 58 Textstellen sind pixelgleich mit grain3. Keine sichtbare Fehlfreigabe in der Belastungsprobe an den Markierungen. 43 unveränderte Schutzflächen auf 21 Seiten. Keine Änderungen außerhalb der gesetzten Markierungen mit 18 Pixeln Toleranz.
+
+Drei neue eigene Seiten mit vorab gespeicherten Referenzen, jeweils drei Absätze, ein Dialog, ein Querstrich und ein Soundeffekt. muralC war die zurückgehaltene JPEG-Kontrolle. Ausgangslauf mural0 je 1/4 vollständige Treffer und Ersetzungen. A benötigte 12,427 s und 22 Baberu-Aufrufe, B 5,859 s und 24 Aufrufe, C 7,160 s und 24 Aufrufe. Jetzt jeweils 4/4. Die frühere Belastungsprobe ersetzte auf B und C Teile der durchgestrichenen Absätze.
+
+Messung an den neun eigenen Konturabsätzen mit fünf Pixeln Rand um die Textmarkierungen. An bekannten schwarzen Linien des unbeschrifteten Hintergrunds mit Eingangswert unter 15 außerhalb der Löschmaske änderte der erste Satz 29, 42 und 7 Pixel. Der abschließende Satz änderte dort jeweils null. Keine dunklen Restpixel unter 80 mit mehr als 35 Graustufen Abdunklung und keine hellen Restpixel über 220 mit mehr als 40 Stufen Aufhellung gegenüber dem Hintergrund außerhalb der Maske. Verdeckte Striche innerhalb der Maske bleiben angenähert. Sichtkontrolle der Absätze, Masken und Querstriche. Keine vollständige Prüfung aller Zeichnungen.
+
+Kleindruck auf Seite 4 zusätzlich auf CPU untersucht. Drei kürzere Wortgruppen je Zeile lieferten in der zweiten und dritten Zeile zwei übereinstimmende Ansichten. In der ersten Zeile wurde ein schmales Anfangszeichen verwechselt. Beim Zahlenbereich wechselte das Trennzeichen zwischen Punkt und Bindestrich. Breitere Ausschnitte führten zu weiteren Fehlern. Keine Freigabe dieser Versuche. 177 gezielte Tests bestanden mit ausgeblendeter GPU und CPU-Rückfall von ONNX.
+
+| Seite | OCR in s | Baberu | Text und Lage | Sichtbar |
+|---|---:|---:|---:|---:|
+| 2 | 19,066 | 60 | 11/14 | 10 |
+| 3 | 5,371 | 29 | 5/5 | 4 |
+| 4 | 20,801 | 83 | 8/11 | 8 |
+| 7 | 11,890 | 44 | 9/9 | 9 |
+| 11 | 11,072 | 42 | 8/10 | 8 |
+| 12 | 11,239 | 42 | 8/8 | 7 |
+| 13 | 7,304 | 28 | 9/9 | 9 |
+| 15 | 17,999 | 77 | 15/15 | 15 |
+| 20 | 5,116 | 18 | 4/4 | 4 |
+| 21 | 11,273 | 43 | 9/9 | 9 |
+| pairA | 5,701 | 32 | 10/10 | 10 |
+| pairB | 5,574 | 32 | 10/10 | 10 |
+| tight | 6,258 | 38 | 12/12 | 12 |
+| screenA | 5,925 | 27 | 7/7 | 7 |
+| screenB | 7,562 | 29 | 7/7 | 7 |
+| grainA | 6,888 | 21 | 4/4 | 4 |
+| grainB | 8,397 | 26 | 4/4 | 4 |
+| grainC | 6,191 | 18 | 4/4 | 4 |
+| muralA | 8,701 | 31 | 4/4 | 4 |
+| muralB | 7,546 | 33 | 4/4 | 4 |
+| muralC | 6,888 | 33 | 4/4 | 4 |
+
 ## Konturschrift und Titelpaare am 24. Dezember 2026
 
 Ausgangscode 846ef5f. Lokale Endkontrolle grain3/Vergleich.html mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Die OCR-Zeiten umfassen den Aufruf ohne deutschen Satz. Feste deutsche Texte mit aktivierter Randoption, keine Luna-Anfragen. Für den Kapitelvergleich gelten dieselben Markierungen und dieselbe Normalisierung wie in compact5. Die Tests messen weder Übersetzungsqualität noch die vollständige Kapitelabdeckung.

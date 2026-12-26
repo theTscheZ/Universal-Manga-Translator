@@ -1,5 +1,9 @@
 # Roadmap
 
+## Stand nach der Konturprüfung vom 26. Dezember 2026
+
+Beide langen Absätze auf wechselndem Hintergrund sind auf Seite 2 gesetzt. Die feste Kapitelprobe erreicht 86/94 passende Lesungen und 83 Ersetzungen. Als Nächstes lange Kleindruckzeilen in überlappenden Wortgruppen lesen und kurze Zahlenbereiche einschließlich der Trennzeichen getrennt bestätigen. Die offene Erklärung auf 4 und die Zahlenbox auf 11 dafür untersuchen. Weitere Schwerpunkte bleiben fehlende Dialogteile, die Rekonstruktion verdeckter Linien, Schriftgröße, Handschrift und Hervorhebungen. Weitere Seiten vor dem ersten Lauf markieren.
+
 ## Stand nach der Rasterprüfung vom 24. Dezember 2026
 
 Die kurze Konturschrift und beide gemeinsam erkannten Titelwörter auf Seite 2 sind lesbar und zugeordnet. Als Nächstes längere Konturabsätze mit wechselndem Hintergrund prüfen. Für Zeichnungen unter weißer Kontur zuerst den sichtbaren Linienverlauf und verbleibende Buchstabenränder messen. Weitere Prioritäten sind die kleine Erklärung auf 4, Zahlen auf 11, Handschrift und einheitlichere Schriftgrößen im deutschen Satz. Neue unabhängige Seiten vor der OCR kennzeichnen und die vollständige Kapitelprüfung fortsetzen.

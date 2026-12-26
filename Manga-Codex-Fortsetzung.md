@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Übergabe am 26. Dezember 2026
+
+Auf `fix/ocr-artwork-and-lettering` bleiben. Letzter Codecommit f7dc76f. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\mural4\Vergleich.html` und die neuesten Messwerte in RESEARCH.md lesen. mural0 ist die Ausgangsprobe der drei eigenen Seiten, mural3 der vollständige OCR-Lauf, mural4 der abschließende Satzvergleich. Die zusätzlichen Referenzen heißen muralA.json, muralB.json und muralC.json.
+
+Als Nächstes den Kleindruck auf 4 und 11 sowie die drei offenen Stellen auf 2 prüfen. Bei Zahlen auch Trennzeichen kontrollieren. Die Konturabsätze auf 2 und die 70 eigenen Textkontrollen erhalten. Schriftgröße und Zeichnungsschäden getrennt prüfen. Keine Luna-Anfragen, private Daten lokal lassen und nur einen GPU-Lauf gleichzeitig ausführen.
+
 ## Aktuelle Übergabe nach grain3 am 24. Dezember 2026
 
 Nur auf `fix/ocr-artwork-and-lettering` sichern. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\grain3\Vergleich.html` ansehen. grain0 ist die Baseline der neuen Prüfbilder, grain1 zeigt eine inzwischen behobene Teilfreigabe auf screenB. compact5 bleibt der vorherige Kapitelvergleich. Die Referenzen der neuen eigenen Seiten heißen grainA.json, grainB.json und grainC.json. Stand der Codeänderungen d40136c.
