@@ -67,3 +67,25 @@ class SmallPrintTests(TestCase):
                                        force_text_at_edge=True)
         self.assertEqual(records[0]["status"], "zahlen_abweichend")
         np.testing.assert_array_equal(np.asarray(out), rgb)
+
+    def test_complete_paragraph_or_no_change(self):
+        image = np.vstack([strip(15)] * 3)
+        parent = dict(box=[0, 0, image.shape[1], image.shape[0]], status="ocr_unsicher",
+                      baberu_recheck_status="kein_konsens", original="unclear")
+        for last in (None, "final line"):
+            record = parent.copy()
+            with patch.object(small_print, "read", side_effect=["first line", "next line", last]):
+                small_print.recover(image, [record], None)
+            if last:
+                self.assertEqual(record["original"], "first line next line final line")
+            else:
+                self.assertEqual(record, parent)
+        image[25, :] = 0
+        self.assertIsNone(small_print.paragraph(image, parent["box"]))
+
+    def test_terminal_apostrophe_is_visible_above_baseline(self):
+        rgb = strip()
+        rgb[6:10, 34:36] = 0
+        found = candidate(rgb)
+        self.assertTrue(small_print._terminal_quote(found, 0))
+        self.assertFalse(small_print._terminal_quote(found, 1))

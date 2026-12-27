@@ -1741,8 +1741,9 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "small_print":
-                    found = small_print.detect(pixels, box)
+                if proposal.get("glyph_mask") in {"small_print", "small_paragraph"}:
+                    found = (small_print.paragraph(pixels, box) if proposal["glyph_mask"] == "small_paragraph"
+                             else small_print.detect(pixels, box))
                     if re.findall(r"\d+", plain) != re.findall(r"\d+", proposal["original"]):
                         status, style, method = "zahlen_abweichend", None, None
                         record["reason"] = "Zahlen im Zieltext weichen von der bestätigten Lesung ab"
