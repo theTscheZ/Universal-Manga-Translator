@@ -12,7 +12,8 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from . import (art_caption, baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
-               dialogue_blocks, footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render, stacked_text)
+               dialogue_blocks, footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render,
+               small_print, stacked_text)
 
 
 def _german_text(text):
@@ -1486,6 +1487,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     if extended and language == "en" and koharu_detector:
         _art_paragraphs(gray, pixels, records, assets)
         _screen_fragments(pixels, records, assets)
+        small_print.recover(pixels, records, assets)
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
     if koharu_backend:
@@ -1739,7 +1741,15 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "art_caption":
+                if proposal.get("glyph_mask") == "small_print":
+                    found = small_print.detect(pixels, box)
+                    if re.findall(r"\d+", plain) != re.findall(r"\d+", proposal["original"]):
+                        status, style, method = "zahlen_abweichend", None, None
+                        record["reason"] = "Zahlen im Zieltext weichen von der bestätigten Lesung ab"
+                    else:
+                        status, style, method = (small_print.replace(pixels, found, text, fonts, **options)
+                                                 if found else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "art_caption":
                     found = art_caption.detect(gray, box)
                     status, style, method = (art_caption.replace(pixels, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
