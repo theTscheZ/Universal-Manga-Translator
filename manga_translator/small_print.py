@@ -134,7 +134,8 @@ def recover(rgb, records, assets):
         x, y, w, h = parent["box"]
         if not (parent.get("baberu_recheck_status") == "kein_konsens" and 36 <= h <= 125 and w >= 6*h):
             continue
-        if lines := paragraph(rgb, parent["box"]):
+        if (parent.get("status") == "ocr_unsicher" and not parent.get("sound_effect")
+                and not parent.get("vertical") and (lines := paragraph(rgb, parent["box"]))):
             parts = []
             for line in lines:
                 text = read(line, assets, short_groups=True)

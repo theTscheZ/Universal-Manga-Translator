@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from . import (art_caption, baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
-               dialogue_blocks, footer_lettering, free_rows, koharu, ocr, outlined_text, panels, render,
+               dialogue_blocks, footer_lettering, free_rows, koharu, measurement_label, ocr, outlined_text, panels, render,
                small_print, stacked_text)
 
 
@@ -1488,6 +1488,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         _art_paragraphs(gray, pixels, records, assets)
         _screen_fragments(pixels, records, assets)
         small_print.recover(pixels, records, assets)
+        measurement_label.recover(pixels, records, assets)
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
     if koharu_backend:
@@ -1741,12 +1742,18 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") in {"small_print", "small_paragraph"}:
-                    found = (small_print.paragraph(pixels, box) if proposal["glyph_mask"] == "small_paragraph"
-                             else small_print.detect(pixels, box))
+                if proposal.get("glyph_mask") in {"small_print", "small_paragraph", "measurement_label"}:
+                    build = {"small_print": small_print.detect, "small_paragraph": small_print.paragraph,
+                             "measurement_label": measurement_label.detect}
+                    found = build[proposal["glyph_mask"]](pixels, box)
                     if re.findall(r"\d+", plain) != re.findall(r"\d+", proposal["original"]):
                         status, style, method = "zahlen_abweichend", None, None
                         record["reason"] = "Zahlen im Zieltext weichen von der bestätigten Lesung ab"
+                    elif found and proposal["glyph_mask"] == "measurement_label":
+                        status, style, method = measurement_label.replace(
+                            pixels, found, text, proposal.get("units"), fonts, **options)
+                        if status == "bildbereich_unsicher":
+                            record["reason"] = "Maßeinheiten im Zieltext nicht unverändert übernommen"
                     else:
                         status, style, method = (small_print.replace(pixels, found, text, fonts, **options)
                                                  if found else ("keine_tintenmaske", None, None))
