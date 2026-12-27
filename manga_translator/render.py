@@ -993,6 +993,23 @@ def replace_at_edge(rgb, gray, region, reading, text, fonts, threshold=155, *,
 
 
 
+def _paper_specks(source, erase, safe):
+    """Include isolated neutral compression specks next to ink on white paper."""
+    near = cv2.dilate(erase.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    low = source.min(axis=2)
+    # Label the entire residual, including pixels outside the permitted area.
+    # Otherwise a crossing stroke could look like an isolated dot at the edge.
+    residual = (low < 248) & ~erase
+    candidate = residual & near & (safe > 0) & (low >= 225) & (source.max(axis=2)-low <= 4)
+    if candidate.sum() < 8:
+        return erase
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(residual.astype(np.uint8))
+    small = stats[:, cv2.CC_STAT_AREA] <= 4
+    small[0] = False
+    small[np.unique(labels[~candidate])] = False
+    return erase | small[labels] if small.sum() >= 6 else erase
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
             dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False,
             enclosed_paper=False):
@@ -1179,6 +1196,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
         return "übersetzt", style, method
     cleaned = source.copy()
     if flat:
+        if not (isolated or clipped or screened) and np.min(lo) >= 253:
+            erase = _paper_specks(source, erase, safe)
         cleaned[erase] = np.median(background, axis=0)
     else:
         reconstruction = cv2.inpaint(source.copy(), erase.astype(np.uint8), 3, cv2.INPAINT_TELEA)
