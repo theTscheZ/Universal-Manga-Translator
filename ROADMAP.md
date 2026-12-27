@@ -1,5 +1,9 @@
 # Roadmap
 
+## Kleindruck und Farbseiten am 27. Dezember 2026
+
+Die separate Zahlenzeile ist lesbar und gesetzt. Bei unveränderten bisherigen Lesungen jetzt 87/94 zugeordnet und 84 gesetzt. Zwei neue Farbseiten erreichen 8/8 und sieben sichtbare Ersetzungen. Weiter an mehrzeiligem Kleindruck, Zahlenboxen mit wechselnden Schriftgraden, der Fußnote, verbundenen Dialogen und einheitlicher Schriftstärke arbeiten. Den Unterschied zwischen CPU und CUDA auf 4 prüfen.
+
 ## Stand nach der Konturprüfung vom 26. Dezember 2026
 
 Beide langen Absätze auf wechselndem Hintergrund sind auf Seite 2 gesetzt. Die feste Kapitelprobe erreicht 86/94 passende Lesungen und 83 Ersetzungen. Als Nächstes lange Kleindruckzeilen in überlappenden Wortgruppen lesen und kurze Zahlenbereiche einschließlich der Trennzeichen getrennt bestätigen. Die offene Erklärung auf 4 und die Zahlenbox auf 11 dafür untersuchen. Weitere Schwerpunkte bleiben fehlende Dialogteile, die Rekonstruktion verdeckter Linien, Schriftgröße, Handschrift und Hervorhebungen. Weitere Seiten vor dem ersten Lauf markieren.

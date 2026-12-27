@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Übergabe am 27. Dezember 2026
+
+Arbeitsbranch fix/ocr-artwork-and-lettering, Code 8602d8f. Main bleibt bei 5a3355c. Zuerst %TEMP%\umt-universal-e9ca181\windows-ocr-20261221\remedy3\Vergleich.html lesen. remedyBase und remedy2 sind die CPU-Läufe ohne und mit der neuen Regel, remedy1 ergänzt die bisherigen Lesungen aus mural4. remedy0 und remedy.json enthalten die neuen Farbseiten und Referenzen. remedy3 enthält den abschließenden Satzvergleich. Die dort gespeicherten Zeiten stammen aus der jeweiligen ursprünglichen OCR.
+
+Nächste Schritte sind die Erklärung über der Zahlenzeile auf 4, die gemischten Zeilenhöhen und die Fußnote auf 11 sowie die offenen Stellen auf 2. Den stilisierten Absatz auf 4 mit CUDA nachprüfen. Die Farbseiten zeigen inkonsistente Schriftstärke. Weitere unabhängige Seiten vorher markieren. Nur auf den Arbeitsbranch pushen und weder Luna noch kostenpflichtige Dienste nutzen.
+
 ## Übergabe am 26. Dezember 2026
 
 Auf `fix/ocr-artwork-and-lettering` bleiben. Letzter Codecommit f7dc76f. `main` bleibt auf 5a3355c. Zuerst `%TEMP%\umt-universal-e9ca181\windows-ocr-20261221\mural4\Vergleich.html` und die neuesten Messwerte in RESEARCH.md lesen. mural0 ist die Ausgangsprobe der drei eigenen Seiten, mural3 der vollständige OCR-Lauf, mural4 der abschließende Satzvergleich. Die zusätzlichen Referenzen heißen muralA.json, muralB.json und muralC.json.

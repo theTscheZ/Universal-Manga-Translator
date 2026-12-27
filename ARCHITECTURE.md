@@ -1,5 +1,9 @@
 # Architektur
 
+Bei erweiterter englischer Koharu-OCR sucht small_print unter einem breiten Absatz ohne Lesekonsens eine bislang unbelegte, abgesetzte Zeile auf neutralweißem Papier. Drei bis vier Wörter lange überlappende Ausschnitte müssen mit zwei Randbreiten übereinstimmen. Zifferngruppen samt Trennzeichen werden zusätzlich isoliert bestätigt. Widersprüche bleiben im Bericht. Beim Satz werden Geometrie und Ziffernfolge erneut geprüft. Passt der linksbündige Satz nicht in eine Zeile, bleibt das Original stehen.
+
+Bei flacher weißer Papierfläche kann render die Löschmaske um verstreute helle neutrale Kleinstflächen direkt neben der Schrift erweitern. Zusammenhang wird über die gesamte Restfläche geprüft. Komponenten außerhalb der sicheren Fläche, größere Striche und einzelne Punkte bleiben erhalten. Die Erweiterung greift nicht bei separierter Schrift, Randbeschnitt oder Raster.
+
 `art_caption` sucht auf gemischtem Hintergrund drei bis sechs regelmäßige Zeilen aus dunklen Zeichen mit hellem Saum. Eine sichere Gesamtlesung ohne zuverlässige Wortpositionen kann mit zwei Lesungen der isolierten Zeichen bestätigt werden. Bei einzelnen Zeilenvorschlägen sucht die Anwendung die ganze Gruppe und verlangt zusätzlich eine übereinstimmende Lesung des Originalausschnitts. Bei einem Querstrich zwischen zwei freien Textfragmenten mit weiteren hellen Zeichen bleibt der Text im Original.
 
 Der Satz bestimmt die Zeilen erneut aus dem Original und verteilt die deutschen Wörter mit einer gemeinsamen Schriftgröße auf die ursprünglichen Zeilen. Ungeeignete Positionen werden vor dem Löschen verworfen. Zusammenhängende schwarze Striche außerhalb der Maske werden bei der Platzierung und der weißen Umrandung geschützt. Die Hintergrundfüllung ergänzt den lokalen Grauton um feine Helligkeitsunterschiede aus ähnlich hellen Bereichen mit wiederkehrendem Muster.

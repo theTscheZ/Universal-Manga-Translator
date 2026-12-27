@@ -1,5 +1,11 @@
 # Changelog
 
+## 27. Dezember 2026 · Abgesetzte Kleindruckzeilen
+
+- Unter breiten Absätzen übersehene Zeilen mit überlappenden Wortgruppen lesen, Zahlenbereiche gesondert prüfen und linksbündig setzen.
+- Abweichende Ziffernfolgen bei der Ersetzung dieser Zeilen melden und die Vorlage erhalten.
+- Helle Kompressionspunkte neben Schrift auf weißem Papier unter enger Prüfung der zusammenhängenden Pixel entfernen.
+
 ## 26. Dezember 2026 · Konturabsätze auf Zeichnungen
 
 - Mehrzeilige Konturschrift auf wechselndem Hintergrund zusätzlich anhand der isolierten Buchstaben prüfen. Einzelne erkannte Zeilen im Gesamtabsatz bestätigen.
