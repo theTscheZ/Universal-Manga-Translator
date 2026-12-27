@@ -1,5 +1,10 @@
 # Changelog
 
+## 27. Dezember 2026 · Mehrzeiliger Kleindruck und Maßangaben
+
+- Kleindruckabsätze mit überlappenden Wortgruppen absichern und in den ursprünglichen Zeilenbereichen setzen.
+- Abgeschnittene Maßzeilen vervollständigen und nach Zahlenprüfung im ursprünglichen Schriftgrad stehen lassen.
+
 ## 27. Dezember 2026 · Abgesetzte Kleindruckzeilen
 
 - Unter breiten Absätzen übersehene Zeilen mit überlappenden Wortgruppen lesen, Zahlenbereiche gesondert prüfen und linksbündig setzen.

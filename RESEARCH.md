@@ -1,5 +1,15 @@
 # Recherche und CPU-Benchmark
 
+## print4 · Kleindruck und Maßangaben am 27. Dezember 2026
+
+Ausgangsstand 0e20229. Frische englische OCR mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Ein GPU-Lauf zur Zeit. Feste deutsche Texte mit Randoption ohne Luna. Sekunden jeweils ohne Satz.
+
+- Kapitelbild 4 in print0 mit CUDA 9/11 gelesen und gesetzt bei 25,086 s und 95 Baberu-Lesungen. In print3 10/11 bei 27,337 s und 139 Lesungen. CPU in printCPU 11/11 bei 73,561 s und 134 Lesungen. Der Unterschied betrifft den stilisierten Absatz. Die Erklärung darüber hinaus gelingt auf beiden Geräten. Alle 6922 dunklen Pixel unter Grauwert 155 im dreizeiligen Ausschnitt innerhalb der Löschmaske. Die separate Zahlenzeile ist pixelgleich zur bisherigen Ersetzung.
+- Auf 11 von 8/10 bei 11,131 s und 42 Lesungen auf 9/10 bei 15,038 s und 72 Lesungen. Die erste Zeile der Infobox enthält 2128 dunkle Pixel, alle abgedeckt. Die kleine Maßzeile und die angrenzende Zeichnung blieben pixelgleich. Auf 2 unverändert 11/14 und zehn Ersetzungen in 15,892 s bei 60 Lesungen. Satzbild pixelgleich mit remedy3.
+- Zwei vorab beschriftete eigene Maßproben in print2. Zunächst beide abgelehnt wegen Klammerverlust und einer getrennten Ziffer. Nach Auswertung der Abstände und isolierter Klammern beide korrekt und gesetzt. Direkte Prüfung der Ausschnitte mit je 28 Lesungen in 3,031 und 1,798 s. Entwicklungsproben.
+- [Pepper & Carrot Folge 9](https://www.peppercarrot.com/en/webcomic-sources/ep09_The-Remedy.html), David Revoy und Mitwirkende, CC BY 4.0. Vorab in remedy45.json markiert. Seite 4 vollständig als Symbol- und Zeichnungsschutz markiert, unverändert bei 4,955 s und drei Lesungen. Seite 5 beide Dialoge gesetzt, Tierlaute und Zeichnung erhalten bei 3,434 s und sechs Lesungen. Die Markierungen schließen an den Ecken auch dunkle Hintergrundpixel außerhalb der Löschmasken ein. Kein sichtbarer Textrest. Diese Seiten enthalten keinen vergleichbaren Kleindruck.
+- print4 ist der Satzvergleich mit 25 Seiten. Fünf frische CUDA-Seiten, sonst gespeicherte OCR aus remedy3 mit erneuter Prüfung der ergänzenden Regeln. Kapitel 89/94 mit mindestens 60 Prozent Abdeckung nach Normalisierung und 86 Ersetzungen. Mit CPU-Ergebnis auf 4 insgesamt 90/94 und 87 Ersetzungen. Eigene Kontrollen 70/70, Farbseiten 10/10 mit neun Ersetzungen. Alle 51 markierten Schutzflächen unverändert. Keine Änderung an verfehlten Markierungen in der Freigabeprobe oder außerhalb der Satzmarken mit 18 Pixeln Toleranz. Keine vollständige Kapitelprüfung. 91 gezielte Tests bestanden, keine erneute vollständige Testsuite.
+
 ## Zahlenzeile und Farbseiten am 27. Dezember 2026
 
 Ausgangsstand 3f0edd1. GPU bereits mit rund 40 Prozent Last bei knapp 3 GB freiem Speicher. Neue Läufe auf CPU mit Koharu HighRes, Baberu-Encoder und Decoder. Fester deutscher Satz mit erzwungener Randoption, keine Luna-Inferenz. Vergleich unter remedy3/Vergleich.html. Die Zeiten umfassen die OCR ohne Satz und sind wegen paralleler CPU-Tests kein Geschwindigkeitsvergleich.

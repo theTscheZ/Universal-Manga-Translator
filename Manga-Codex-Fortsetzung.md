@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Übergabe nach print4 am 27. Dezember 2026
+
+Arbeitsbranch fix/ocr-artwork-and-lettering, letzter Code 57c1dee, main weiterhin 5a3355c. Zuerst %TEMP%\umt-universal-e9ca181\windows-ocr-20261221\print4\Vergleich.html ansehen. print0 enthält die CUDA-Baseline, printCPU die CPU-Probe auf 4, print3 die letzten CUDA-Läufe auf 2, 4 und 11. Die neuen Farbseiten stehen in print1 mit Referenzen in remedy45.json. print2 enthält zwei eigene Zeilenpaare.
+
+Die dreizeilige Erklärung auf 4 und die Zahlenbox auf 11 sind gesetzt. Die kleinere Maßzeile bleibt unverändert. Als Nächstes den stilisierten Absatz zwischen CPU und CUDA vergleichen, die Fußnote auf 11 und drei offene Stellen auf 2 prüfen. Bei den Farbseiten Schriftstärke und Neigung untersuchen. Vergleich mit 25 Seiten und 51 Schutzflächen erhalten. Keine Luna-Anfragen und nur auf dem Arbeitsbranch sichern.
+
 ## Übergabe am 27. Dezember 2026
 
 Arbeitsbranch fix/ocr-artwork-and-lettering, Code 8602d8f. Main bleibt bei 5a3355c. Zuerst %TEMP%\umt-universal-e9ca181\windows-ocr-20261221\remedy3\Vergleich.html lesen. remedyBase und remedy2 sind die CPU-Läufe ohne und mit der neuen Regel, remedy1 ergänzt die bisherigen Lesungen aus mural4. remedy0 und remedy.json enthalten die neuen Farbseiten und Referenzen. remedy3 enthält den abschließenden Satzvergleich. Die dort gespeicherten Zeiten stammen aus der jeweiligen ursprünglichen OCR.

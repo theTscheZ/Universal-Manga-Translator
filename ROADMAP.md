@@ -1,5 +1,9 @@
 # Roadmap
 
+## Nach dem Kleindruckvergleich print4
+
+Auf zehn Kapitelseiten 89/94 gelesen und 86 eingesetzt, mit CPU auf 4 jeweils ein Treffer mehr. Weiter an der Klammerfußnote, zusammengefassten Dialogen, Randnotizen und dem geräteabhängigen Absatz arbeiten. Weitere unabhängige Seiten vor der OCR markieren und insbesondere die Schriftstärke und Neigung farbiger Dialoge vergleichen.
+
 ## Kleindruck und Farbseiten am 27. Dezember 2026
 
 Die separate Zahlenzeile ist lesbar und gesetzt. Bei unveränderten bisherigen Lesungen jetzt 87/94 zugeordnet und 84 gesetzt. Zwei neue Farbseiten erreichen 8/8 und sieben sichtbare Ersetzungen. Weiter an mehrzeiligem Kleindruck, Zahlenboxen mit wechselnden Schriftgraden, der Fußnote, verbundenen Dialogen und einheitlicher Schriftstärke arbeiten. Den Unterschied zwischen CPU und CUDA auf 4 prüfen.

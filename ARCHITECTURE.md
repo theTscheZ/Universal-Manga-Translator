@@ -1,5 +1,9 @@
 # Architektur
 
+Bei breitem Kleindruck ohne Lesekonsens prüft small_print zwei bis fünf ähnlich hohe linksbündige Zeilen auf weißer Fläche. Kurze überlappende Gruppen müssen sich mit zwei Randbreiten bestätigen. Die Position eines hohen Schlusszeichens dient zur Kontrolle des Apostrophs. Nur vollständige Absätze werden freigegeben. Der Satz wird zeilenweise in die ursprünglichen Höhenbereiche versetzt und erst nach vollständiger Platzprüfung gezeichnet.
+
+measurement_label kann eine unten abgeschnittene kleinere Maßzeile unter einer Überschrift bis zum freien Rand verfolgen. Nebenregionen verhindern die Erweiterung. Die Prüfung umfasst Wortpaare, Einzelwörter, Ziffernkomponenten und die Form von Eckklammern. Beim Satz wird die Geometrie erneut bestimmt. Der Zieltext muss die unveränderte Folge von Maßangaben enthalten. Nur die obere Zeile erhält eine Löschmaske.
+
 Bei erweiterter englischer Koharu-OCR sucht small_print unter einem breiten Absatz ohne Lesekonsens eine bislang unbelegte, abgesetzte Zeile auf neutralweißem Papier. Drei bis vier Wörter lange überlappende Ausschnitte müssen mit zwei Randbreiten übereinstimmen. Zifferngruppen samt Trennzeichen werden zusätzlich isoliert bestätigt. Widersprüche bleiben im Bericht. Beim Satz werden Geometrie und Ziffernfolge erneut geprüft. Passt der linksbündige Satz nicht in eine Zeile, bleibt das Original stehen.
 
 Bei flacher weißer Papierfläche kann render die Löschmaske um verstreute helle neutrale Kleinstflächen direkt neben der Schrift erweitern. Zusammenhang wird über die gesamte Restfläche geprüft. Komponenten außerhalb der sicheren Fläche, größere Striche und einzelne Punkte bleiben erhalten. Die Erweiterung greift nicht bei separierter Schrift, Randbeschnitt oder Raster.
