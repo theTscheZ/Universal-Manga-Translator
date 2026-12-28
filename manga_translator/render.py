@@ -64,6 +64,39 @@ def _strokes(ink):
     return weights, slants, densities
 
 
+def _leaning_stems(ink):
+    """Measure consistent slight lean without relying on glyph bounding-box symmetry."""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    right = left = total = 0
+    thickness = []
+    for i, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if not (10 <= h <= 55 and w <= 1.3*h and area >= 18):
+            continue
+        glyph = labels[y:y+h, x:x+w] == i
+        yy, xx = np.where(glyph)
+        # A long stem concentrates in a column after undoing its slant.
+        # Fractional bins avoid jumps when a small glyph moves by one pixel.
+        width = w+2*h
+        steps = np.arange(-9, 10)[:, None]
+        position = xx+h + steps*.04*yy + (steps+9)*width
+        column = position.astype(int)
+        fraction = position-column
+        profile = (np.bincount(column.ravel(), (1-fraction).ravel(), minlength=19*width)
+                   + np.bincount(column.ravel()+1, fraction.ravel(), minlength=19*width))
+        scores = (np.maximum(profile.reshape(19, width)/h-.5, 0)**2).sum(axis=1)
+        best = int(scores.argmax())
+        if scores[best] <= .1:
+            continue
+        total += 1
+        right += 2 <= best-9 <= 6
+        left += best-9 <= -2
+        edges = np.flatnonzero(np.diff(np.pad(glyph, ((0, 0), (1, 1))).ravel()))
+        thickness.extend(np.diff(edges)[::2]/h)
+    if total >= 12 and right >= max(5, .19*total, 5*left):
+        return float(np.median(thickness))
+    return None
+
+
 def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False, *, sibling_ink=None):
     weights, slants, densities = ([], [], []) if vertical else _strokes(ink)
     # Pixel rounding can give small regular and bold stems the same radius.
@@ -81,6 +114,11 @@ def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False, *, sibling_i
     italic = len(slants) >= 5 and slope > 0.14
     if len(slants) >= 10 and slope >= 0.12 and np.mean(np.asarray(slants) > .06) >= .8:
         italic = True
+    if not italic and len(slants) >= 12 and slope >= -.03:
+        width = _leaning_stems(ink)
+        if width is not None:
+            italic = True
+            bold = width >= .15
     style = (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
     if any(bold for _, bold in words) and any(not bold for _, bold in words):
         style = style.removeprefix("Bold") or "Regular"

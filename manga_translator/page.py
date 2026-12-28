@@ -628,6 +628,50 @@ def _joined_captions(pixels, gray, samples, assets):
     return joined
 
 
+def _rim_consensus(source, original, assets):
+    """Recheck low-confidence dialog without colored corners in the reader crop."""
+    rim = _colored_rim(source)
+    if rim is None:
+        return None
+    clean = source.copy()
+    clean[np.ptp(clean, axis=2) > 12] = 255
+    ink = clean.max(axis=2) < 155
+    bands = baberu_retry._line_bands(ink)
+    if not 4 <= len(bands) <= 8:
+        return None
+    pad = max(3, round(float(np.median([b-a for a, b in bands]))*.27))
+
+    def check(top, bottom, margin):
+        bounds = baberu_retry._ink_box(ink, top, bottom, 0)
+        patch = Image.fromarray(clean).crop(bounds)
+        return baberu_retry._agree(ImageOps.expand(patch, border=margin, fill="white"), assets, 3)
+
+    full = check(0, len(ink), pad)
+    if not full or not _text_agrees(_ocr_key(full), _ocr_key(original), .85):
+        return ""
+    seam = bands[len(bands)//2][0]
+    parts = [check(a, b, max(2, pad//2)) for a, b in ((0, seam), (seam, len(ink)))]
+    if not all(parts) or not baberu_retry._confirmed_groups(original, full, parts):
+        return ""
+    return full
+
+
+def _nearby_print(label, gray):
+    """A short last line on white can conceal a larger model proposal."""
+    x, y, w, h = label.box
+    size = int(label.glyph_height)
+    if label.paper != 255 or label.angle or size < 8 or h > 4*size:
+        return False
+    for band in (gray[max(0, y-2*size):y, x:x+w], gray[y+h:y+h+2*size, x:x+w]):
+        if len(band) < size or np.mean(band > 230) < .6:
+            continue
+        _, _, stats, _ = cv2.connectedComponentsWithStats((band < 155).astype(np.uint8))
+        if sum(.6*size <= v <= 2*size and 2 <= u <= 2*size and area >= v
+               for _, _, u, v, area in stats[1:]) >= 4:
+            return True
+    return False
+
+
 def _secondary_outline(region, gray):
     """Keep weak panel interiors and single dark fragments behind model boxes."""
     if not region.extra_outline:
@@ -904,9 +948,18 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         # model box over the same word would lose that polarity information.
         deferred.update(box for box, item in outlined.items()
                         if getattr(item, "short_row", False) and not getattr(item, "light_glyphs", None))
+        tails = {box for box in flat_reads if box not in deferred and _nearby_print(outlined[box], gray)}
+        deferred.update(tails)
         anchors = [r for r in regions if r.box not in deferred]
         extra = koharu.proposals(pixels, anchors, assets, diagnostics=detector_trace, translate_sfx=translate_sfx,
                                  use_gpu=use_gpu, backend=koharu_backend)
+        # Only a substantially taller dialog with ink in several rows
+        # can supersede an independently verified free-standing label.
+        extra = [p for p in extra if all(
+            not ocr.covered(box, [p], .55) or
+            (not p.known_sound_effect and p.box[3] >= 2*box[3]
+             and len(baberu_retry._line_bands(p.crop(gray) < 155)) >= 3)
+            for box in tails)]
         labels = [outlined[box] for box in flat_reads if box in deferred and outlined[box].paper == 255]
         if len(labels) >= 2:
             extra = [p for p in extra if not _separate_labels(p, gray, labels)]
@@ -1295,6 +1348,15 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         original = refined
                 elif disagreement:
                     stable = False
+                elif (not refined and stable and region.detected_text and not malformed
+                      and 0 < getattr(raw, "margin", 0) < .5 and len(original.split()) >= 10):
+                    checked = _rim_consensus(region.crop(pixels), original, assets)
+                    if checked:
+                        record.update(original=checked, baberu_first_pass=original,
+                                      baberu_retry="Absatz ohne farbige Ränder", baberu_recheck_status="bestätigt")
+                        original = checked
+                    elif checked == "":
+                        stable = False
             if (extended and safe and not stable and language == "en" and not vertical
                     and not malformed and len(retries) < 5):
                 retries.add(region.box)
@@ -1375,9 +1437,20 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                         and record.get("baberu_recheck_status") != "kein_konsens"):
                     local = region.crop(gray)
                     if region.detected_text and baberu_retry.missing_brackets(local, original):
-                        record.update(status="ocr_unsicher", reason="Klammerpaar im Bild fehlt in der Lesung")
-                        records.append(record)
-                        continue
+                        note = baberu_retry.bracket_note(local, original, assets)
+                        if not note:
+                            record.update(status="ocr_unsicher", reason="Klammerpaar im Bild fehlt in der Lesung")
+                            records.append(record)
+                            continue
+                        note, heading = note
+                        record.setdefault("baberu_first_pass", original)
+                        record.update(original=note, baberu_retry="Klammerzeile und Absatz",
+                                      baberu_recheck_status="bestätigt")
+                        # The word localizer may have skipped the same bracket.
+                        # Cover the verified row, not just its individual words.
+                        boxes = [heading] + [b for b in boxes if b[1] >= heading[1]+heading[3]]
+                        reading.words = boxes
+                        original = note
                     check = "Zeichenanzahl, Wort und Zeile"
                     revised = baberu_retry.missing_letter(local, boxes, original, assets)
                     if (revised is None and not region.detected_text and 2 <= len(boxes) <= 5

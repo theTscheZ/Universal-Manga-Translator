@@ -42,6 +42,51 @@ def missing_brackets(gray, text):
                for x, y, h in left for b, t, k in right)
 
 
+def bracket_note(gray, original, assets):
+    """Recheck a bracketed heading separately from an already legible note."""
+    ink = gray < 155
+    bands = _line_bands(ink)
+    if not 3 <= len(bands) <= 8 or np.mean(gray > 225) < .70:
+        return None
+    top, end = bands[0]
+    if not missing_brackets(gray[:end+1], original):
+        return None
+    header = _ink_box(ink, top, end, 0)
+    body = _ink_box(ink, bands[1][0], bands[-1][1], 0)
+    if min(header[0], body[0], top, len(gray)-body[3]) < 3:
+        return None
+
+    def confirm(box, pad):
+        crop = Image.fromarray(gray).crop(box).convert("RGB")
+        return _agree(ImageOps.expand(crop, border=pad, fill="white"), assets, 3)
+
+    title = confirm(header, max(4, round((end-top)*.45)))
+    if not title or not re.fullmatch(r"[^\w\[\]]*\[[^\[\]]+\]", title):
+        return None
+    # A doubled opening quote can occur in both passes. Only collapse it
+    # when the actual row has exactly two matching raised punctuation marks.
+    if title.count('"') == 3 and re.search(r'"\s+"', title):
+        _, _, stats, _ = cv2.connectedComponentsWithStats(ink[top:end].astype(np.uint8))
+        raised = [(y, w, h) for x, y, w, h, area in stats[1:]
+                  if y+h <= .45*(end-top) and w > h and area >= 4]
+        if len(raised) != 2 or raised[0] != raised[1]:
+            return None
+        title = re.sub(r'"\s+"', '"', title, count=1)
+    if title.count('"') % 2 or not re.search("[A-Za-z]{2,}", title):
+        return None
+    rest = confirm(body, 3)
+    if not rest or len(_letters(rest)) < 20 or suspicious_english(rest):
+        return None
+    # Preserve the whole body including punctuation. Only a single extra
+    # leading letter from the misread opening bracket may disappear.
+    if not _normalized(original).endswith(" "+_normalized(rest)):
+        return None
+    text = title+" "+rest
+    if not re.fullmatch(r"[a-z]?" + re.escape(_letters(text)), _letters(original)):
+        return None
+    return text, (header[0], top, header[2]-header[0], end-top)
+
+
 def short_ending(gray, found, original, assets):
     """Resolve one ambiguous letter in a short two-line reply."""
     bands = _line_bands(found.letters)
