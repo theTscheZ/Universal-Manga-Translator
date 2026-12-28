@@ -114,13 +114,15 @@ def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False, *, sibling_i
     italic = len(slants) >= 5 and slope > 0.14
     if len(slants) >= 10 and slope >= 0.12 and np.mean(np.asarray(slants) > .06) >= .8:
         italic = True
-    if not italic and len(slants) >= 12 and slope >= -.03:
+    mixed = any(flag for _, flag in words) and any(not flag for _, flag in words)
+    # A single emphasized line can otherwise tilt the whole paragraph.
+    if not italic and not mixed and len(slants) >= 12 and slope >= -.03:
         width = _leaning_stems(ink)
         if width is not None:
             italic = True
             bold = width >= .15
     style = (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
-    if any(bold for _, bold in words) and any(not bold for _, bold in words):
+    if mixed:
         style = style.removeprefix("Bold") or "Regular"
     italic = "Italic" if style.endswith("Italic") else ""
     styles = (style, f"Bold{italic}")

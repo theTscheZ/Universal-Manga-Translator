@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 
 from . import (art_caption, baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
                dialogue_blocks, footer_lettering, free_rows, koharu, measurement_label, ocr, outlined_text, panels, render,
-               small_print, stacked_text)
+               screen_dialogue, small_print, stacked_text)
 
 
 def _german_text(text):
@@ -1562,6 +1562,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
         _screen_fragments(pixels, records, assets)
         small_print.recover(pixels, records, assets)
         measurement_label.recover(pixels, records, assets)
+        screen_dialogue.recover(gray, pixels, records, assets)
     result = {"language": language, "reader": "baberu", "regions": records, "extended": extended,
               "seconds": {"detection": detection_time}}
     if koharu_backend:
@@ -1815,7 +1816,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") in {"small_print", "small_paragraph", "measurement_label"}:
+                if proposal.get("glyph_mask") == "screen_dialogue":
+                    found = next((block for block in screen_dialogue.groups(gray, proposal["screen_parent"])
+                                  if block.box == box), None)
+                    status, style, method = (screen_dialogue.replace(pixels, found, text, fonts, **options)
+                                             if found else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") in {"small_print", "small_paragraph", "measurement_label"}:
                     build = {"small_print": small_print.detect, "small_paragraph": small_print.paragraph,
                              "measurement_label": measurement_label.detect}
                     found = build[proposal["glyph_mask"]](pixels, box)
