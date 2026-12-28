@@ -1,5 +1,29 @@
 # Roadmap
 
+## Produktstand am 28. Dezember 2026
+
+Ziel ist ein auf Windows verarbeitetes Kapitel, das man auf einem Android-Gerät bequem und offline lesen kann. Der private Online-Speicher ist optional. Der lokale Weg bis zum PDF muss eigenständig funktionieren.
+
+| Bereich | Bereits vorhanden | Nächster Nachweis oder offene Entscheidung |
+| --- | --- | --- |
+| 1 · Lokale Verarbeitung | OCR, Zeichnungs- und SFX-Schutz, deutscher Satz, PNG und PDF | Ganze Kapitel einschließlich unmarkierter Fehler prüfen. Vertikale Schrift und Handschrift bleiben schwierig. |
+| 2 · Kapitel | Warteschlange, Wiederaufnahme, Glossar, Kapitelkontext, Wiki-Grenzen, optionaler SFX-Schalter | Unterbrechung auf Windows testen, Namen und Dialogzusammenhang mit echter lokaler Übersetzung prüfen. |
+| 3 · Windows | Oberfläche, Bibliothek, lokaler Import, MangaDex, Vorschau, Modellauswahl | Live-Import separat prüfen. Eigene Windows-EXE für stabiles Prozessprofil und G HUB bleibt offen. |
+| 4 · Android | Reader 0.1.1 auf `feat/android-reader`, Katalog, Mehrfachdownload, Offline-Lesen, lokale Leseposition | Am Gerät prüfen. Manuelle Aktualisierung, kein geräteübergreifender Lesestand. Direkte WLAN-/Tailscale-Verbindung bleibt eine Option. |
+| 5 · PC-unabhängiger Speicher | Privater Supabase-Katalog, Backblaze B2 für PDFs, Veröffentlichung von Windows, Lesezugriff vom Reader | Abruf bei ausgeschaltetem PC und erneuten Download nach einer Änderung am Gerät prüfen. |
+| 6 · Automatisierung | Geplant | Weitere Quellen, gemeinsame Suche, neue Kapitel automatisch finden, Benachrichtigungen und Aufträge vom Handy. |
+
+### Vorschlag zur Sichtung
+
+Nach Freigabe zuerst ein vollständiges zulässiges Kapitel vom Import bis zum Offline-Lesen prüfen. Die letzte offene OCR-Markierung ist dafür keine Vorbedingung.
+
+1. Kapitel lokal importieren, Glossar und SFX-Auswahl festlegen, mit lokaler Übersetzung starten. Unterbrechen, App neu öffnen und fortsetzen. Fehlende, doppelte und unbearbeitete Seiten getrennt zählen.
+2. PDF-Seitenfolge, Dialogzusammenhang, Lesbarkeit, Zeichnungen und Bericht gegen die Originale prüfen. Ausgelassene Regionen müssen auffindbar sein.
+3. Nur mit Freigabe für die Veröffentlichung das Testkapitel in den privaten Speicher übertragen. Auf Android bei ausgeschaltetem PC herunterladen, im Flugmodus lesen, App neu starten und Leseposition prüfen.
+4. Abnahmefehler nach Auswirkung priorisieren. Erst danach über zusätzliche Quellen, Reader-Komfort oder Automatisierung entscheiden.
+
+Die folgenden Einträge sind die Historie der Qualitätsrunde. Branches bleiben getrennt. Zwischenstände gehen ausschließlich auf den zugehörigen Arbeitsbranch.
+
 ## Nach anchors6 am 28. Dezember 2026
 
 Neun von zehn Kapitelseiten erreichen alle markierten Lesungen. Es fehlt eine zweizeilige Randnotiz. Danach weitere vollständige Seiten markieren und die Prüfungen auf andere Zeichner und Schriftarten ausweiten. Klein gesetzte Dialoge auf Raster, Kursivschrift und gemischte Hervorhebungen weiter prüfen. Kein abgeschlossener Kapiteltest.
@@ -58,23 +82,14 @@ Zweite Stichprobe mit 20 Seiten abgeschlossen. Erkennung und Satz für leere Erz
 
 Vier englische Problemseiten unter Windows geprüft. Die lokale Erkennung findet getrennte Nachsätze, hohe Dialogblöcke und weitere Schrift auf schwarzem Grund. In einer Stichprobe mit 18 früheren Positionswarnungen ließen sich zehn Texte wieder einsetzen. Offen bleiben schwer trennbare Konturen, die deutsche Wortwahl und die Sichtung der Ergebnisse durch den Nutzer.
 
-| Meilenstein | Umfang | Stand |
-| --- | --- | --- |
-| 1 · Recherche und Prototyp | Referenzprojekte prüfen. Dieselben offenen Testseiten für Kandidaten verwenden. Lokale CLI mit OCR, SFX-Schutz, deutscher Übersetzung, maskierter Bildbearbeitung und PDF-Export prüfen. | Erster lokaler Test vom Nutzer bestätigt. Vertikale OCR und weitere Seitenstile bleiben Qualitätsschwerpunkte. |
-| 2 · Kapitelverarbeitung | Kapitelkontext, Glossar, Wiki-Quellen mit Kapitelgrenzen, Wiederaufnahme, Warteschlange, Bereinigung, bessere Typografie und optionale Soundeffekt-Übersetzung pro Auftrag. | CLI umgesetzt und unter Linux getestet. Windows-Abnahme und echter Ollama-Modelltest stehen aus. |
-| 3 · Windows und Online-Import | Moderne Oberfläche, MangaDex, modulare Anbieter, Bibliothek, Kapitelauswahl, Fortschritt, Schalter für Soundeffekte und lokale Modellauswahl. | Implementiert und unter Linux mit API-Testdaten geprüft. Windows- und Live-Abnahme stehen aus. |
-| 4 · Android | Vorhandenen Reader als Grundlage nutzen, Bibliothek, Offline-Downloads, WLAN/Tailscale und installierbare APK. | Geplant |
-| 5 · Unabhängiger Speicher | Backend evaluieren und integrieren, authentifizierte Synchronisation und Zugriff bei ausgeschaltetem PC. | Geplant |
-| 6 · Automatisierung | Weitere Anbieter, gemeinsame Suche, Updates, Push und Aufträge vom Handy. | Geplant |
-
-## Technischer Plan für Meilenstein 1
+## Historischer technischer Plan für Meilenstein 1
 
 1. Branches, Releases und Lizenzen der Referenzen prüfen. Modellzugriff und Laufzeit auf der vorhandenen Hardware klären.
 2. Kleine, reproduzierbare CPU-Pipeline bauen. Originalbild und bearbeitbare Textregionen getrennt halten. Übersetzung austauschbar anbinden. Berichte für übersetzte und ausgelassene Regionen erzeugen.
 3. Eigene Seiten mit englischen, japanischen, koreanischen und chinesischen Dialogen sowie SFX erzeugen. Vorher und Nachher visuell vergleichen. Pixel außerhalb der freigegebenen Regionen sowie PDF-Seitenzahl prüfen.
 4. OCR-, Übersetzungs-, Bildbearbeitungs- und Exportzeiten messen. Setup und Grenzen dokumentieren. Ergebnis zur Sichtung bereitstellen.
 
-## Übergabestand
+## Früherer Übergabestand
 
 Vier selbst erstellte Seiten verarbeitet und als PDF geprüft. RESEARCH.md enthält den Vergleich der drei Engines, gemessene Zeiten und Fehlerbeispiele. Priorität für die Qualitätsrunde haben vertikale japanische Dialoge, markierte Soundeffekte in schwierigeren Formen und größere Originalseiten.
 
