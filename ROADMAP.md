@@ -1,5 +1,9 @@
 # Roadmap
 
+## Nach anchors6 am 28. Dezember 2026
+
+Neun von zehn Kapitelseiten erreichen alle markierten Lesungen. Es fehlt eine zweizeilige Randnotiz. Danach weitere vollständige Seiten markieren und die Prüfungen auf andere Zeichner und Schriftarten ausweiten. Klein gesetzte Dialoge auf Raster, Kursivschrift und gemischte Hervorhebungen weiter prüfen. Kein abgeschlossener Kapiteltest.
+
 ## Nach dem Kleindruckvergleich print4
 
 Auf zehn Kapitelseiten 89/94 gelesen und 86 eingesetzt, mit CPU auf 4 jeweils ein Treffer mehr. Weiter an der Klammerfußnote, zusammengefassten Dialogen, Randnotizen und dem geräteabhängigen Absatz arbeiten. Weitere unabhängige Seiten vor der OCR markieren und insbesondere die Schriftstärke und Neigung farbiger Dialoge vergleichen.

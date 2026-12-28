@@ -1,5 +1,11 @@
 # Fortsetzung · Serienübergreifende Erkennung
 
+## Übergabe nach anchors6 am 28. Dezember 2026
+
+Arbeitsbranch fix/ocr-artwork-and-lettering, letzter Code 57ea56c. Main bleibt bei 5a3355c. Zuerst %TEMP%\umt-universal-e9ca181\windows-ocr-20261221\anchors6\Vergleich.html ansehen. Vergleichsdaten in anchors4 außer Kapitelbild 2 in anchors6. anchors0 ist der erste CUDA-Durchlauf dieser Runde, anchors1 zeigt die frühen Fehlfreigaben. anchors-new.json enthält die Referenzen für Folge 10 und 11. Die bisherigen Referenzen und print4 behalten.
+
+Offen ist die zweizeilige Randnotiz auf Seite 2. Die Buchstaben berühren die Panelgrenzen, die bisherige Box schneidet links an. Erst die Linien und Schrift getrennt untersuchen. Nicht einfach die Box weiß füllen. Die beiden Dialoge im Raster sind gesetzt, benötigen aber größere Schrift und weitere unabhängige Kontrollen. Auf Farbseiten Neigung und Stärke vergleichen. Neue Seiten vorab markieren. Nur auf den Arbeitsbranch pushen, keine Luna-Anfragen und ein GPU-Test zur Zeit.
+
 ## Übergabe nach print4 am 27. Dezember 2026
 
 Arbeitsbranch fix/ocr-artwork-and-lettering, letzter Code 57c1dee, main weiterhin 5a3355c. Zuerst %TEMP%\umt-universal-e9ca181\windows-ocr-20261221\print4\Vergleich.html ansehen. print0 enthält die CUDA-Baseline, printCPU die CPU-Probe auf 4, print3 die letzten CUDA-Läufe auf 2, 4 und 11. Die neuen Farbseiten stehen in print1 mit Referenzen in remedy45.json. print2 enthält zwei eigene Zeilenpaare.

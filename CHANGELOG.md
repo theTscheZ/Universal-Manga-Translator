@@ -1,5 +1,12 @@
 # Changelog
 
+## 28. Dezember 2026 · Absatzprüfung und Schriftbild
+
+- Übereinstimmende Gesamt- und Teillesungen in großen Blasen prüfen. Klammerzeilen einschließlich der übersehenen Klammer maskieren.
+- Zwei getrennte Dialoge auf hellem Raster erkennen und mit Schutz der darunter sichtbaren Zeichnung setzen.
+- Vollständige Absätze gegenüber einzelnen freistehenden Zeilen berücksichtigen und farbige Ränder bei erneuter Lesung ausblenden.
+- Leichte Neigung aus mehreren Buchstabenstrichen messen und lokale Hervorhebungen schützen.
+
 ## 27. Dezember 2026 · Mehrzeiliger Kleindruck und Maßangaben
 
 - Kleindruckabsätze mit überlappenden Wortgruppen absichern und in den ursprünglichen Zeilenbereichen setzen.
