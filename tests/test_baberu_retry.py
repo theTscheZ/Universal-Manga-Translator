@@ -133,6 +133,16 @@ class BaberuRetryTests(TestCase):
             self.assertEqual(baberu_retry.retry(self.crop, self.ink, self.initial, False, self.assets),
                              (None, None, True))
 
+    def test_group_consensus_needs_ordered_anchors_and_complete_text(self):
+        pieces = ["THE WINTER ROAD IS CLOSED.", "WE MUST WAIT FOR SPRING."]
+        tight = " ".join(pieces)
+        first = "THE WINTER PATH WAS FROZEN. WE MUST STAY FOR SPRING."
+        self.assertTrue(baberu_retry._confirmed_groups(first, tight, pieces))
+        for original, whole in [(first + " 1", tight), (first, tight[:-1]),
+                                ("WINTER ROAD IS CLOSED. WE MAY GO ON BY THEN.", tight),
+                                (first + " THE REST OF THE MESSAGE WAS LOST.", tight)]:
+            self.assertFalse(baberu_retry._confirmed_groups(original, whole, pieces))
+
     def test_small_clear_dialogue_does_not_trigger_extra_inference(self):
         with patch.object(baberu_retry.baberu, "read") as read:
             self.assertEqual(baberu_retry.retry(self.crop, self.ink, "Go away!", True, self.assets),

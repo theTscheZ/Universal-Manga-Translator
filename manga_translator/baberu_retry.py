@@ -316,6 +316,29 @@ def separated_blocks(crop, ink, original, assets):
     return " ".join(pieces)
 
 
+def _confirmed_groups(original, tight, pieces):
+    """Trust a complete reread only when each half also has an independent anchor."""
+    if not tight or _normalized(tight) != _normalized(" ".join(pieces)):
+        return False
+    before, after = _letters(original), _letters(tight)
+    if (len(after) < 32 or not .85*len(before) <= len(after) <= 1.15*len(before)
+            or not re.fullmatch("[a-z]+", after) or re.search(r"\d", original)
+            or suspicious_english(tight) or broken_latin_quote(tight)
+            or SequenceMatcher(None, after, before, autojunk=False).ratio() < .65):
+        return False
+    # Anchor both groups in order. A repeated fragment cannot supply both anchors.
+    remaining = _normalized(original)
+    for piece in pieces:
+        words = re.findall(r"[a-z]{4,}", _normalized(piece))
+        if not words:
+            return False
+        match = re.search(r"\b(?:" + "|".join(words) + r")\b", remaining)
+        if not match:
+            return False
+        remaining = remaining[match.end():]
+    return True
+
+
 def retry(crop, ink, original, stable, assets, *, plausibility=None):
     """Return a confirmed alternative, its source, and whether recheck found disagreement."""
     broken_quote = broken_latin_quote(original)
@@ -376,6 +399,8 @@ def retry(crop, ink, original, stable, assets, *, plausibility=None):
                 combined = " ".join(pieces)
                 if preferable(combined):
                     return combined, "Zeilengruppen", False
+                if not broken_quote and area_ratio < .55 and _confirmed_groups(original, tighter, pieces):
+                    return combined, "Enger Ausschnitt und beide Zeilengruppen", False
     # Stable independent reads may confirm an uncommon but genuine phrase.
     # A grammar heuristic alone must not reject or rewrite it.
     if suspicious and not broken_quote and tighter and _normalized(tighter) == _normalized(original):
