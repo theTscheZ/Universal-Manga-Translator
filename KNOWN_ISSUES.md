@@ -1,5 +1,11 @@
 # Bekannte Einschränkungen
 
+## Offene Befunde nach bridge2
+
+- Zwei neue Farbseiten aus Pepper & Carrot Folge 11 zeigen eine zurückgehaltene Fehlablesung, eine unnötige Aufteilung und eine aufgeteilte Blase mit tatsächlich freigegebenem Wortfehler. Der Referenzvergleich unterdrückt die falsche Ersetzung nur im Test. In der App kann dieser Text übersetzt werden.
+- Die Randnotiz auf Kapitelbild 2 bleibt nach widersprüchlichen Teilproben unverändert. Die zwei Rasterdialoge sind jetzt höher und kursiv, die Kleinbuchstaben wirken teils noch kleiner als die Versalien der Vorlage.
+- Katalogformat auf Windows und Android im Test kompatibel. Ein Download aus dem echten privaten Speicher mit anschließender Offline-Wiederaufnahme am Gerät ist in dieser Runde ungeprüft.
+
 Nach anchors6 ist eine von 94 Kapitelmarkierungen offen. Die schmale zweizeilige Anmerkung auf Bild 2 liegt unmittelbar zwischen schwarzen Panelgrenzen. Die beiden neu getrennten Texte auf Raster fallen kleiner und aufrechter aus als die Vorlage. Helle Zwischenräume werden angenähert, darunter verdeckte Zeichnung ist nicht rekonstruierbar. Der Fußnotensatz übernimmt weder die gesamte Ausrichtung noch die ursprüngliche Symbolformatierung. Benachbarte Farbblasen können weiterhin unterschiedlich geneigt sein. Erfolgreicher Lesungsabgleich ignoriert Satzzeichen. Die Probe auf Folge 11 wurde während der Entwicklung nachgebessert. Keine Hochrechnung auf andere Kapitel.
 
 Nach print4 bleiben auf 2 drei Stellen offen, auf 11 die Fußnote mit unvollständiger Klammer und auf 4 der stilisierte Absatz bei CUDA. Die CPU liest diesen Absatz korrekt. Die Ursache des Geräteunterschieds ist offen. Die Kleindruckprüfung erfordert gleichmäßig getrennte linksbündige Zeilen auf Weiß. Andere Werteformate, veränderte Einheiten, wechselnde Hintergründe und Handschrift bleiben schwierig. Die zwei eigenen Maßproben wurden während der Entwicklung nachgeprüft und sind keine unabhängige Endkontrolle. Die neuen Farbseiten prüfen vor allem Symbolschutz und zackige Blasen. Ihr deutscher Satz ist teilweise zu dünn und zu aufrecht.

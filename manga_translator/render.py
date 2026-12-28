@@ -124,11 +124,15 @@ def dialogue_fonts(ink, words, fonts, custom_fonts, vertical=False, *, sibling_i
     style = (("Bold" if bold else "") + ("Italic" if italic else "")) or "Regular"
     if mixed:
         style = style.removeprefix("Bold") or "Regular"
+    return style, _style_paths(style, fonts, custom_fonts)
+
+
+def _style_paths(style, fonts, custom_fonts):
     italic = "Italic" if style.endswith("Italic") else ""
     styles = (style, f"Bold{italic}")
     paths = tuple(custom_fonts / f"{name}.ttf" if custom_fonts else fonts / f"ComicNeue-{name}.ttf"
                   for name in styles)
-    return style, paths
+    return paths
 
 
 def _delimited_span(tokens, opening, closing):

@@ -101,6 +101,53 @@ def recover(gray, pixels, records, assets):
             records[index:index+1] = proposals
 
 
+def _leans_right(found):
+    """Compare upper and lower strokes within rows, even for fused glyphs."""
+    step = max(3, round(found.size / 2))
+    dx = max(1, round(step * .2))
+    scores = np.zeros(3)
+    for l, t, r, b in found.rows:
+        line = found.ink[t:b, l:r]
+        for gap in (step-1, step, step+1):
+            upper = line[:-gap, dx:-dx]
+            for i in range(3):
+                lower = line[gap:, i*dx:i*dx+upper.shape[1]]
+                scores[i] += np.count_nonzero(upper & lower)
+    right, upright, left = scores
+    return right > 1.05 * upright and right > 1.1 * left
+
+
+def _lettering(fit, layout):
+    """Recover cap height when long words forced a small point size."""
+    lines = []
+    for line in layout:
+        layer = Image.new("L", fit.box[2:])
+        render._draw_lines(ImageDraw.Draw(layer), [line], 255)
+        bounds = layer.getbbox()
+        lines.append((bounds, layer.crop(bounds)))
+    for scale in (1.3, 1.2, 1.1):
+        output = Image.new("L", fit.box[2:])
+        previous_end = 0
+        for (_, top, _, bottom), ((x, y, _, end), glyphs) in zip(fit.rows, lines):
+            height = round(glyphs.height * scale)
+            start = (y + end - height) // 2
+            if height > fit.size + 1 or start < max(previous_end, top-1) or start+height > bottom+1:
+                break
+            glyphs = glyphs.resize((glyphs.width, height), Image.Resampling.BICUBIC)
+            roi = np.s_[start:start+height, x:x+glyphs.width]
+            ink = np.asarray(glyphs)
+            if (start+height > output.height or np.any(fit.protected[roi] & (ink > 0))
+                    or ink[~fit.erase[roi]].sum() > .06 * ink.sum()):
+                break
+            previous_end = start + height + 1
+            output.paste(glyphs, (x, start), None)
+        else:
+            return output
+    output = Image.new("L", fit.box[2:])
+    render._draw_lines(ImageDraw.Draw(output), layout, 255)
+    return output
+
+
 def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False, compact=False):
     x, y, w, h = found.box
     source = rgb[y:y+h, x:x+w]
@@ -118,12 +165,16 @@ def replace(rgb, found, text, fonts, *, custom_fonts=None, dry_run=False, compac
                                 cv2.dilate(found.ink.astype(np.uint8), _kernel(3)) > 0,
                                 found.rows, found.size, found.protected)
     layout = art_caption._layout(fit, words, paths)
+    if not style.endswith("Italic") and _leans_right(found):
+        italic = style.removesuffix("Regular") + "Italic"
+        italic_layout = art_caption._layout(fit, words, render._style_paths(italic, fonts, custom_fonts))
+        if italic_layout:
+            style, layout = italic, italic_layout
     if not layout:
         return "text_passt_nicht", style, None
     if not dry_run:
         erase = found.erase
-        layer = Image.new("L", (w, h))
-        render._draw_lines(ImageDraw.Draw(layer), layout, 255)
+        layer = _lettering(fit, layout)
         alpha = np.asarray(layer, dtype=np.float32)[..., None]/255
         source[erase] = 255
         source[:] = np.rint(source*(1-alpha)+25*alpha).astype(np.uint8)

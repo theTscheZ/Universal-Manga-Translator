@@ -1,4 +1,14 @@
-# Fortsetzung · Serienübergreifende Erkennung
+# Fortsetzung · Kapitel und Reader
+
+## Übergabe nach bridge2 am 28. Dezember 2026
+
+Zuerst die Produktübersicht in ROADMAP.md lesen. Der Nutzer möchte die übrigen Funktionen wieder im Blick behalten. Vorschlag nach seiner Sichtung ist eine vollständige Kapitelabnahme auf Windows bis zum Offline-Lesen auf Android. Keine neue große Etappe ohne Freigabe. 94/94 im alten Ausschnitt ist keine Voraussetzung. Die private Veröffentlichung erfordert eine gesonderte Zustimmung.
+
+Arbeitsbranch fix/ocr-artwork-and-lettering, main bleibt auf 5a3355c. Reader 0.1.1 separat auf feat/android-reader bei 37f67ac. 18 Reader-Tests und ein temporärer Windows-Katalogtest bestanden. Kein Gerät verbunden. Vollständige Windows-Suite in 170,097 s mit 438 bestandenen und vier übersprungenen Tests.
+
+Lokal zuerst %TEMP%/umt-universal-e9ca181/windows-ocr-20261221/bridge2/Vergleich.html öffnen. Frische CUDA-Lesungen für Kapitelbilder 2, 4 und 11 in bridge2. Die übrigen 25 Satz- und Maskenvergleiche in bridgeCheck verwenden gespeicherte Lesungen aus anchors4. Alte Stichproben unverändert bei 93/94 Kapiteltexten, 90 sichtbar ersetzt, 70/70 eigenen und 18/18 Farbtexten. Beide getrennten Rasterdialoge jetzt höher und fettkursiv. Randnotiz weiter unsicher.
+
+Neue unabhängige Farbseiten in bridge0, Referenzen in bridge-new.json. 4/7 vollständige Treffer. Besonders die Fehlfreigabe im letzten geteilten Dialog prüfen. Alle 60 Schutzflächen im bisherigen und neuen Bestand unverändert. Messwerte und Grenzen in RESEARCH.md. Deutsche Satzproben mit festen Texten, keine Luna-Anfragen.
 
 ## Übergabe nach anchors6 am 28. Dezember 2026
 

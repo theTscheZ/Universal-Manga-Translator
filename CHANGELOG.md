@@ -1,5 +1,10 @@
 # Changelog
 
+## 28. Dezember 2026 · Rasterdialoge und Produktstand
+
+- Kursivschrift auch bei verbundenen Buchstaben auf hellem Raster berücksichtigen und verfügbare Zeilenhöhe besser nutzen. Zwei neue Tests für Richtung und Maskengrenzen.
+- Roadmap mit dem separat entwickelten Android-Reader 0.1.1 und dem privaten PDF-Katalog abgeglichen. Nächste vorgeschlagene Abnahme umfasst ein vollständiges Kapitel.
+
 ## 28. Dezember 2026 · Absatzprüfung und Schriftbild
 
 - Übereinstimmende Gesamt- und Teillesungen in großen Blasen prüfen. Klammerzeilen einschließlich der übersehenen Klammer maskieren.

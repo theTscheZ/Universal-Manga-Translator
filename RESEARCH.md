@@ -1,5 +1,25 @@
 # Recherche und CPU-Benchmark
 
+## 28. Dezember 2026 · bridge2
+
+Lokale Referenzen und Vergleich unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221. Feste deutsche Texte, keine Luna-Anfragen. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Die Zeiten umfassen Erkennung und Lesung.
+
+| Probe | Sekunden | Baberu-Lesungen | Richtige Regionen | Sichtbar ersetzt |
+| --- | ---: | ---: | ---: | ---: |
+| Kapitelbild 2 | 17,979 | 64 | 13/14 | 12 |
+| Kapitelbild 4 | 27,102 | 138 | 11/11 | 11 |
+| Kapitelbild 11 | 14,515 | 76 | 10/10 | 10 |
+| Folge 11 Bild 3 | 15,290 | 25 | 2/3 | 2 |
+| Folge 11 Bild 4 | 5,305 | 16 | 2/4 | 2 |
+
+Die Randnotiz wurde zwischen den schwarzen Linien in zwei Zeilen und je zwei Abschnitte zerlegt. Zwei Randbreiten je Abschnitt ergaben keine einzige übereinstimmende Lesung. Keine Freigabe. Bei den getrennten Rasterdialogen stieg die Zahl dunkler Pixelzeilen von 10 auf 12 und von 8/12/11/9/10/10 auf 9/13/11/9/11/11. Visuell keine englischen Reste in diesen Gruppen. Die Masken erfassen 310/310 und 2487/2487 erkannte Schriftpixel. Kein geschütztes Pixel beider Gruppen verändert.
+
+Die Satzbilder und Masken der Bilder 4 und 11 sind pixelgleich zu anchors4. Weitere 25 Seiten wurden in bridgeCheck mit gespeicherter Erkennung neu gesetzt, ebenfalls pixelgleich. Der bisherige Bestand bleibt bei 93/94 Kapiteltexten (90 sichtbar), 70/70 eigenen und 18/18 Farbtexten (17 sichtbar). Alle 56 markierten Schutzflächen blieben auch bei der Freigabeprobe intakt.
+
+Unabhängige Stichprobe vor der OCR in bridge-new.json markiert. [Pepper & Carrot, Folge 11](https://www.peppercarrot.com/en/webcomic/ep11_The-Witches-of-Chaosah.html) von David Revoy, CC BY 4.0, englische Seiten 3 und 4. In bridge0 blieben vier weitere Schutzbereiche intakt. Vier vollständige Dialoge korrekt eingesetzt, ein weiterer in zwei richtigen Teilen erkannt, ein falscher Absatz zurückgehalten und ein Wortfehler im geteilten Schlussdialog freigegeben. Keine allgemeine Quote aus dem Entwicklungsbestand ableiten.
+
+Reader-Prüfung in temporärem Export von feat/android-reader bei 37f67ac, JDK 21, Gradle testDebugUnitTest in 126 s. 18 bestehende Tests und ein temporärer zusätzlicher Test bestanden. Ein vom Windows-Test für cloud_catalog erzeugter Katalogeintrag eines synthetischen einseitigen PDFs wurde mit Chapter.parse geprüft, einschließlich Kapitelnummer 2.5, Dateigröße und Objektschlüssel. Speicher simuliert, keine Veröffentlichung und kein Gerätetest.
+
 ## anchors6 · 28. Dezember 2026
 
 Ausgangsstand 927fa4d. Lokaler Bericht anchors6/Vergleich.html. Die 28 Seiten liefen einzeln mit Koharu HighRes und Baberu-Bildencoder auf CUDA, Decoder auf CPU. Feste deutsche Texte mit Randoption ohne Luna. Für die Schlussbilanz stammen 27 Seiten aus anchors4 und Kapitelbild 2 aus anchors6. Die letzte Trennregel wurde außerdem auf den gespeicherten Regionen aller 28 Seiten geprüft und fand nur das eine zusätzliche Paar. Vier Satzbilder mit Hervorhebungen nach der letzten Stilkorrektur erneut gerendert. OCR-Zeiten ohne Satz, teils parallel zu CPU-Tests.

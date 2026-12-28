@@ -1,5 +1,9 @@
 # Architektur
 
+## Schrift auf hellem Raster
+
+Nach der Freigabe beider Gruppen vergleicht screen_dialogue die Überdeckung von Schriftpixeln innerhalb jeder Zeile bei seitlichem Versatz in beide Richtungen. Überwiegt die Rechtsneigung deutlich gegenüber aufrechter und links geneigter Schrift, wird der Kursivschnitt mit derselben Stärke erneut eingepasst. Die bestehende Lösung bleibt als Rückfall erhalten. Der Satz darf die Zeichenhöhe gemeinsam um bis zu 30 Prozent erhöhen. Breite und Umbruch bleiben fest. Die Prüfung umfasst Zeilenabstand, Höhenlimit, geschützte Pixel und höchstens sechs Prozent Deckkraft außerhalb des erweiterten Schriftbereichs pro Zeile. Die Löschmaske wird nicht vergrößert.
+
 Bei starkem Leerraum kann baberu_retry einen von der Erstlesung abweichenden englischen Absatz bestätigen, wenn die engere Gesamtansicht und zwei separat gelesene Gruppen vollständig übereinstimmen. Beide Gruppen benötigen Anker in der Reihenfolge der Erstlesung. Zahlen und unvollständige Lesungen werden auf diesem Weg nicht freigegeben. Bei einer erkannten Klammerzeile mit unverändertem Fließtext fließt die ganze geprüfte Kopfzeile in die Positionsmaske ein. Freistehende kurze Zeilen über oder unter weiterer Schrift auf Weiß dürfen deutlich höhere mehrzeilige Koharu-Vorschläge nicht verdecken. Schwache Absatzlesungen mit farbigen Ecken werden zusätzlich ohne farbige Pixel geprüft.
 
 screen_dialogue prüft in hohen, nicht lesbaren Regionen zwei räumlich getrennte Gruppen gleich großer dunkler Buchstaben. Der helle Saum muss sie vom Hintergrund trennen. Beide Lesungen jeder Gruppe müssen übereinstimmen. Der Satz rekonstruiert die Geometrie erneut und schützt dunkle Hintergrundpixel außerhalb des Saums. render prüft schwache Neigung über die Konzentration langer Striche nach Scherung und schätzt die Stärke aus horizontalen Strichbreiten. Bei gemischter Hervorhebung bleibt die Neigung lokal.

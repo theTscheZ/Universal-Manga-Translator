@@ -36,3 +36,30 @@ class ScreenDialogueTests(TestCase):
             with patch.object(screen_dialogue.art_caption, "reads", side_effect=responses):
                 screen_dialogue.recover(self.gray, rgb, records, None)
             self.assertEqual(len(records), 2 if agree and not sound else 1)
+
+    def test_slant_uses_direction_of_stems(self):
+        found = screen_dialogue.groups(self.gray, self.box)[0]
+        self.assertFalse(screen_dialogue._leans_right(found))
+        found.ink[:] = False
+        for y in range(12):
+            for x in range(10, 54, 9):
+                start = x - y//5
+                found.ink[y+5, start:start+2] = True
+        self.assertTrue(screen_dialogue._leans_right(found))
+        found.ink[:] = found.ink[:, ::-1]
+        self.assertFalse(screen_dialogue._leans_right(found))
+
+    def test_growth_requires_clear_background_and_keeps_width(self):
+        found = screen_dialogue.groups(self.gray, self.box)[0]
+        found.erase[:] = True
+        found.protected[:] = False
+        def draw(canvas, lines, color):
+            canvas.rectangle((15, 9, 40, 16), fill=color)
+        with patch.object(screen_dialogue.render, "_draw_lines", draw):
+            layer = screen_dialogue._lettering(found, [None])
+            self.assertEqual(layer.getbbox(), (15, 8, 41, 18))
+            found.protected[8, 27] = True
+            self.assertEqual(screen_dialogue._lettering(found, [None]).getbbox(), (15, 9, 41, 17))
+            found.protected[:] = False
+            found.erase[8, :] = False
+            self.assertEqual(screen_dialogue._lettering(found, [None]).getbbox(), (15, 9, 41, 17))
