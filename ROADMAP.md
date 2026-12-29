@@ -1,5 +1,9 @@
 # Roadmap
 
+## Zwischenstand nach der Prüfung gewöhnlicher Sprechblasen
+
+Die lokale Gegenprüfung und der Randschutz sind im Arbeitsbranch umgesetzt. Vier Folgen mit 33 Seiten liegen zur Sichtung vor. Die offenen Produktziele bleiben bestehen. Besonders wichtig sind jetzt das gezielte Auffinden falscher Freigaben, die Korrektur einzelner Dialoge und eine zweite Serie zur Prüfung der Übertragbarkeit. Die erste Windows-Fassung der Kapitelkontrolle vor einer Erweiterung sichten.
+
 ## Kapitelabnahme am 29. Dezember 2026
 
 Die erste vollständige lokale Folge liegt zur Sichtung vor. Acht Seiten einschließlich Titel und Abspann wurden exportiert. Die sprachliche Abnahme bleibt offen. Vorschlag für die nächsten Arbeiten in dieser Reihenfolge:

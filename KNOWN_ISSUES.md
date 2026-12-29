@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## Nach der visuellen Gegenprüfung am 29. Dezember 2026
+
+Die Gegenprüfung gilt für einen Teil der englischen Koharu-Dialoge. Zweizeilige Randblasen, zusammengesetzte Textgruppen, Zahlen und stark stilisierte Titel bleiben offen. Bereits freigegebene Fehler außerhalb dieses Bereichs sind möglich, etwa falsche Tranknamen in Folge 12 und ein Titelfragment in Folge 13. Die Wortprüfung verifiziert weder alle Satzzeichen noch Großschreibung. Die Bergamot-Fassung wechselt weiterhin die Anrede. Zusätzliche Ersetzungen sind keine Bestätigung der deutschen Sprachqualität.
+
 ## Kapiteltest vom 29. Dezember 2026
 
 - Die lokale Bergamot-Fassung ist ein Entwurf. Anrede, Genus, Wortwahl und Satzbau sind auch mit Serienprofil inkonsistent. Eine Stilnotiz garantiert keine durchgehende Du-Form.

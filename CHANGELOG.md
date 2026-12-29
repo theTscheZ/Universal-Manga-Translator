@@ -1,5 +1,11 @@
 # Changelog
 
+## 29. Dezember 2026 · Zeilen und Bildvergleich
+
+- Mehrzeilige englische Dialoge mit lokaler Tesseract-Zweitlesung und Baberu-Zeilenvarianten abgleichen.
+- Gezeichnete Ecken in hellen Sprechblasen von der Bearbeitung ausschließen. Bereits korrekt gelesene Absätze können bei einer blockierten Randmaske einen zweiten Satzversuch erhalten.
+- Vier lokale Kapitelvergleiche mit acht zusätzlichen Ersetzungen und einer Korrektur innerhalb einer zuvor ersetzten Blase erstellt.
+
 ## 29. Dezember 2026 · Erste vollständige Kapitelprüfung
 
 - Lokale Dialogleserichtung in Windows-Vorschau und Auftrag wählbar. CLI-Serienname und Kapitelnummer im Reader-Katalog berücksichtigen.

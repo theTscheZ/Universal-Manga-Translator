@@ -1,5 +1,13 @@
 # Fortsetzung · Kapitel und Reader
 
+## Übergabe nach der visuellen Gegenprüfung am 29. Dezember 2026
+
+Arbeitsbranch fix/ocr-artwork-and-lettering, Implementierung 404425b. Main bleibt auf 5a3355c. Zuerst %USERPROFILE%/Manga-Pruefungen/Sprechblasen-9e063cf/Vergleich.html und differences.png ansehen. Alle neuen Kapitelprüfungen liegen dauerhaft außerhalb von Git. Vorherige Kapitelprobe unter %USERPROFILE%/Manga-Pruefungen/2026-12-29-Kapitel11.
+
+Die drei oberen Blasen der ersten Erzählseite sind eingesetzt. Die falsche Anrede und der unnatürliche deutsche Satz bleiben Übersetzungsprobleme. 98 → 106 sichtbare Ersetzungen über die Folgen 11 bis 14. Keine allgemeine Erfolgsquote daraus ableiten. Siehe RESEARCH.md für Methodik und Grenzen. Die Prüfung deckt vor allem mehrzeilige englische Dialoge auf weißem Grund ab. Falsch freigegebene Titel, Listen und zweizeilige Randblasen bleiben offen. Weitere zulässige Kapitel anderer Zeichner mit vorab transkribierten Referenzen prüfen. Keine Sonderregeln für einzelne Inhalte.
+
+Kapitelkontrolle, Sprecherkontext, Android-Gerätetest, Windows-EXE, Quellen und Automatisierung bleiben auf der Roadmap. Keine Veröffentlichung privater Kapitel ohne Freigabe. Zwischenstände nur auf dem Arbeitsbranch. Keine Luna-Anfragen oder kostenpflichtigen Läufe.
+
 ## Übergabe nach dem Kapiteltest am 29. Dezember 2026
 
 Die vollständige Kapitelprüfung wurde freigegeben. Zuerst ROADMAP.md und den neuen Eintrag in RESEARCH.md lesen. Lokale Ergebnisse unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221/chapter11/Vergleich.html und Kapiteltest.pdf. Der erste Lauf steht in out, der abschließende in audited. Die echte lokale Bergamot-Übersetzung bleibt ein Entwurf. Die größte Lücke betrifft Anrede, Sprecherbezug, natürliche deutsche Dialoge und das gezielte Prüfen ausgelassener Regionen. Keine isolierte OCR-Dauerrunde.

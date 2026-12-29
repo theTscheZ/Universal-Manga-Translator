@@ -1,5 +1,24 @@
 # Recherche und CPU-Benchmark
 
+## 29. Dezember 2026 · Zeilenabgleich und unabhängige Kapitel
+
+Windows-Prüfung bei 404425b mit 453 bestandenen und vier übersprungenen Tests in 330,905 Sekunden. Die sechs neuen Tests prüfen unter anderem Wortabgleich, Randzeichnung, fehlende Gegenlesung und überlappende Regionen.
+
+Die erste Erzählseite von Folge 11 lieferte drei verschiedene Befunde. Links war die englische Lesung korrekt. In der Mitte scheiterten die Varianten am Namen und an mehreren Wörtern. Rechts lagen 117 als Tinte gewertete Pixel außerhalb der Löschmaske. Bei 11 bis 12 Pixeln mittlerer Komponentenhöhe und bis zu 24 Pixeln Zeilenhöhe verwarf die bisherige Geometrie beide Absätze. Das Vergrößern des Gesamtbilds allein beseitigt die 224 × 224 Pixel große Eingabe von Baberu nicht. Die neue Prüfung nutzt einzelne Zeilen und eine zweite lokale Bildlesung. Der Text stammt weiterhin aus Baberu.
+
+Lokale Dateien unter %USERPROFILE%/Manga-Pruefungen/Sprechblasen-9e063cf. Grundlage sind [Pepper & Carrot](https://www.peppercarrot.com/0_sources/) von David Revoy, CC BY 4.0, englische Ausgabe. Vergleich mit gleicher lokaler Bergamot-Übersetzung pro Variante, SFX aus, keine Luna-Anfragen. Gezählt sind sichtbare Ersetzungen laut Satzbericht, keine vollständig transkribierten Kapitel. Titel und Abspann zählen mit. Bei Folge 12 wurde für das animierte Zwischenbild der erste Frame verarbeitet.
+
+| Folge | Seiten | Vorher → jetzt | OCR und Zusatzprüfung |
+| --- | ---: | ---: | --- |
+| 11 | 8 | 21 → 24 | 144 gespeicherte Lesungen und 9 weitere auf CPU in 7,05 s einschließlich Prüfung. Bild 01 zusätzlich frisch auf CUDA in 8,76 s mit 26 Lesungen, identisches Satzbild. |
+| 12 | 9 | 22 → 23 | 132 Lesungen, 99,74 s einschließlich 35,77 s für das textfreie CPU-Zwischenbild. Zusatzprüfung auf CPU mit 9 Lesungen in 4,01 s. |
+| 13 | 8 | 31 → 34 | 155 Lesungen, 55,81 s. Tesseract-Abgleich in 1,19 s ohne zusätzliche Baberu-Lesung. |
+| 14 | 8 | 24 → 25 | Nach der Implementierung ausgewählt. 145 Lesungen in 64,07 s inklusive Zusatzprüfung. Vergleich mit dem unmittelbar vor der Gegenprüfung gesicherten Stand derselben Erkennung. |
+
+Die neuen JPG-Erstlesungen liefen mit Koharu und Baberu-Encoder auf CUDA und Decoder auf CPU. Die nachgeschaltete Auswertung der gespeicherten Kapitel 11 bis 13 lief bei belegter GPU auf CPU. Die neuen Vergleichsläufe nutzten keine Gemma-Sprachprüfung. In Folge 14 wurde zusätzlich ein Wort in einer schon ersetzten Blase korrigiert. Acht neue Ersetzungen und eine geänderte Lesung wurden visuell verglichen. In diesen neun Blasen lag jedes als Schrift erkannte Pixel in der Löschmaske, kein Pixel außerhalb der erlaubten Fläche wurde verändert. Keine sichtbaren englischen Reste darin. Die Bilddaten aller 33 Seiten wurden aus den Test-PDFs extrahiert und mit den PNG-Dateien verglichen. Keine Abweichung. Die 28 bisherigen Kontrollseiten wurden mit gespeicherter OCR, neuem Abgleich und festen Satztexten erneut verarbeitet. Keine Änderungen an Satzbildern oder Masken.
+
+Auswahlgrenzen bleiben wichtig. Alle drei neuen Kapitel stammen vom selben Zeichner. Die vorab notierten Dialoggruppen sind keine vollständige Wortreferenz. Die Zählung enthält auch frühere Fehlfreigaben, beispielsweise in Titeln und der Trankliste. Für die nächste Qualitätsmessung zusätzlich unabhängige Schriftstile und vollständig transkribierte Dialoge verwenden.
+
 ## 29. Dezember 2026 · Kapitelprüfung mit echter Übersetzung
 
 [David Revoy, Pepper & Carrot, Folge 11](https://www.peppercarrot.com/en/webcomic/ep11_The-Witches-of-Chaosah.html), englische Ausgabe, CC BY 4.0. Alle acht Einzelbilder P00 bis P07 einschließlich Titel und Abspann. Lokale Prüfung unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221/chapter11, Einstieg Vergleich.html. Keine Veröffentlichung. Ein Teil der Bilder war aus früheren Prüfungen bekannt.

@@ -1,5 +1,11 @@
 # Architektur
 
+## Visuelle Gegenprüfung für gewöhnliche Dialoge
+
+Nach der Sprachprüfung prüft plain_dialogue bei erweiterter englischer OCR mehrzeilige Koharu-Rechtecke mit widersprüchlicher Lesung oder farbigem Rand. Die bisherige Positionsprüfung bleibt unabhängig. Ein separater Tesseract-Aufruf mit englischem Profil liest die von Randkomponenten getrennte Fläche dreifach skaliert. Bei einem Fehler liefert diese Stufe keine zusätzliche Freigabe.
+
+Die Höhe und der Abstand vollständiger Schriftzeilen bestimmen die Geometrie. Drei bis zehn zentrierte Zeilen auf gleichmäßig weißem Papier sind zulässig. Zusammenhängende Randpixel und eine Schutzzone bleiben außerhalb der Lösch- und Satzfläche. Bei bestätigtem Wortlaut markiert plain_verified nur eine Rückfallmöglichkeit für tinte_am_rand. Für abweichende Lesungen muss jedes Wort aus einer Baberu-Zeilenansicht stammen und an der entsprechenden Position durch Tesseract belegt sein. Bleibt ein Konflikt bestehen, gilt der vorherige Status. Die neue Maske plain_paragraph wird beim Satz aus dem Bild neu aufgebaut. Zahlen, SFX und bereits speziell behandelte Regionen sind ausgeschlossen.
+
 ## Lokale Kapitel und Leserichtung
 
 Beim lokalen Import bestimmt eine Auswahl die Leserichtung der Dialoge in Vorschau und Auftrag. Die Dateireihenfolge bleibt gleich. Standard ist rechts nach links. Lokale CLI-Exporte mit expliziter Serie und Kapitel nutzen diese Angaben auch ohne Anbieterkatalog. Vorhandene Katalogdaten haben Vorrang.
