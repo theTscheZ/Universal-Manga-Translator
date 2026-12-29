@@ -13,6 +13,22 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class DarkLetteringTests(TestCase):
+    def test_partial_punctuation_protects_connected_sentence_only(self):
+        gray = np.full((80, 120), 255, np.uint8)
+        gray[44:54, 80:82] = 0
+        gray[56:59, 80:82] = 0
+        mask = np.zeros((24, 60), bool)
+        mask[16:19, 50:52] = True
+        box = (30, 40, 60, 24)
+        found = dark_lettering.Candidate(box, None, mask, None, 12)
+        rows = [dict(box=[10, 10, 100, 34], panel=1, original="Once inside,", status="offen"),
+                dict(box=box, panel=1, original="run.", status="offen", glyph_mask="floating")]
+        self.assertEqual(page._partial_end_marks(gray, rows, {box: found}), {0, 1})
+        rows[0]["panel"] = 2
+        self.assertEqual(page._partial_end_marks(gray, rows, {box: found}), {1})
+        mask[4:14, 50:52] = True
+        self.assertFalse(page._partial_end_marks(gray, rows, {box: found}))
+
     def test_fragment_order_and_whole_crop_must_support_same_reading(self):
         image = np.full((110, 220, 3), 165, np.uint8)
         for reread, natural, accepted in (

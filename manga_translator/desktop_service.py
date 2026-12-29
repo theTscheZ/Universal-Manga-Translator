@@ -276,7 +276,7 @@ class DesktopService:
     def _reserved(rows):
         return {row["output"] for row in rows if output_reserved(row)}
 
-    def add_local(self, path, title, source, sfx, number="", chapter_title=None):
+    def add_local(self, path, title, source, sfx, number="", chapter_title=None, *, right_to_left=True):
         path = Path(path).resolve(strict=True)
         inferred_number, inferred_title = local_metadata(path.stem)
         number = number.strip().replace(",", ".") or inferred_number
@@ -291,7 +291,8 @@ class DesktopService:
         caption = f"Kapitel {number}" if number else path.stem
         if number and chapter_title:
             caption += f" · {chapter_title}"
-        settings.update(source=source, series=series if order is not None else None,
+        settings.update(source=source, direction="rtl" if right_to_left else "ltr",
+                        series=series if order is not None else None,
                         chapter=float(order) if order is not None else None,
                         catalog={"manga": title, "chapter": caption, "chapter_number": number,
                                  "chapter_title": chapter_title, "language": source, "provider": "local"})

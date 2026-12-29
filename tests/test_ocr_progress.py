@@ -12,6 +12,8 @@ class OCRProgressTests(TestCase):
         view.import_path = Mock()
         view.import_path.get.return_value = "test-page.png"
         view.import_source = Mock()
+        view.import_ltr = Mock()
+        view.import_ltr.get.return_value = True
         view.import_source.get.return_value = "Automatisch"
         view.service = Mock()
         view.service.settings.return_value = {}
@@ -49,6 +51,14 @@ class OCRProgressTests(TestCase):
             show.assert_called_once_with(view.root, "page", "image", {},
                                          assets=desktop.ASSETS, run_task=view._task)
         self.assert_idle(view)
+
+    def test_preview_keeps_direction_selected_before_dispatch(self):
+        view = self.make_view()
+        view._preview_ocr()
+        view.import_ltr.get.return_value = False
+        with patch.object(desktop.ocr_preview, "analyze") as analyze:
+            view._task.call_args.args[0]()
+            self.assertFalse(analyze.call_args.kwargs["right_to_left"])
 
     def test_feedback_resets_on_worker_failure(self):
         view = self.make_view()

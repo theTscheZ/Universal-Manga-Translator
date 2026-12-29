@@ -197,6 +197,13 @@ class OnlineTests(unittest.TestCase):
         self.assertEqual(len(self.downloads), 2)
         self.assertEqual(old_pdf.read_bytes(), original_pdf)
 
+    def test_local_reading_direction_is_per_job(self):
+        self.service.add_local(self.data, "West", "en", False, right_to_left=False)
+        self.service.add_local(self.data, "East", "en", False)
+        directions = {j["options"]["catalog"]["manga"]: j["options"]["direction"]
+                      for j in self.service.jobs()}
+        self.assertEqual(directions, {"West": "ltr", "East": "rtl"})
+
     def test_series_profile_is_snapshotted_into_local_and_online_jobs(self):
         manga = MangaDex._manga(manga_document())
         chapter = MangaDex._chapter(chapter_document())

@@ -1755,6 +1755,43 @@ def _edge_from_checkpoint(pixels, gray, region, parent, reading, text, fonts, th
                                   custom_fonts=custom_fonts, dry_run=dry_run)
 
 
+def _partial_end_marks(gray, proposals, candidates):
+    """Keep a sentence intact if the eraser covers a dot but misses its stem."""
+    blocked = set()
+    for index, row in enumerate(proposals):
+        if (row.get("glyph_mask") != "floating" or row["status"] != "offen"
+                or not row.get("original", "").rstrip().endswith((".", "!", "?"))):
+            continue
+        x, y, w, h = row["box"]
+        found = candidates.get((x, y, w, h))
+        if not found:
+            continue
+        size = found.glyph_height
+        ink = gray[y:y+h, x:x+w] < 165
+        erased = ink & found.erase
+        cols = np.flatnonzero(erased.any(axis=0))
+        if not len(cols):
+            continue
+        stats = cv2.connectedComponentsWithStats((ink & ~found.erase).astype(np.uint8))[2]
+        for a, b, u, v, _ in stats[1:]:
+            if not (.6*size <= v <= 1.5*size and u <= .45*size and a <= cols[-1] < a+u+.35*size):
+                continue
+            below = erased[b+v:b+v+round(.6*size), a:a+u]
+            if not below.any():
+                continue
+            blocked.add(index)
+            # A separately detected continuation may share the same balloon.
+            if index and row.get("panel") is not None:
+                prev = proposals[index-1]
+                if (prev["status"] == "offen" and prev.get("panel") == row["panel"]
+                        and prev.get("original", "").rstrip().endswith(",") and not prev.get("sound_effect")):
+                    l, t, width, height = prev["box"]
+                    if l <= x and x+w <= l+width and t < y <= t+height < y+h/2:
+                        blocked.add(index-1)
+            break
+    return blocked
+
+
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *,
             dry_run=False, force_text_at_edge=False, transcript=()):
     start = perf_counter()
@@ -1777,14 +1814,18 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
     records = []
     results = iter(translations)
     review = iter(transcript)
-    for proposal in analysis["regions"]:
+    blocked = _partial_end_marks(gray, analysis["regions"], dark) if dark else set()
+    for index, proposal in enumerate(analysis["regions"]):
         record = {key: value for key, value in proposal.items() if key != "reading"}
         if proposal["status"] == "offen":
             raw = next(results)
             entry = next(review, {})
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if (_broken_numeric_bracket(proposal["original"]) or
+            if index in blocked:
+                record.update(status="tinte_am_rand", german=plain,
+                              reason="Satz bleibt im Original, weil die Maske das Satzzeichen nur teilweise erfasst.")
+            elif (_broken_numeric_bracket(proposal["original"]) or
                     proposal.get("baberu_recheck_status") == "kein_konsens" or
                     (entry.get("uncertain") and proposal.get("ocr_local_confirmed"))):
                 record.update(status="ocr_unsicher", reason="Widersprüchliche Lesung. Texterkennung erneut ausführen.")

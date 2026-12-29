@@ -1,5 +1,12 @@
 # Changelog
 
+## 29. Dezember 2026 · Erste vollständige Kapitelprüfung
+
+- Lokale Dialogleserichtung in Windows-Vorschau und Auftrag wählbar. CLI-Serienname und Kapitelnummer im Reader-Katalog berücksichtigen.
+- Zusammengehörige Zeilen, verkürzte Glossarnamen und unübersetzte Großbuchstaben in der lokalen Übersetzung nachprüfen.
+- Bei nur teilweise maskierten Satzzeichen eng verbundene Satzteile gemeinsam zurückhalten.
+- Vollständige Folge mit Bergamot, Unterbrechung, Fehlerwiederaufnahme, PDF und simuliertem Android-Download geprüft.
+
 ## 28. Dezember 2026 · Rasterdialoge und Produktstand
 
 - Kursivschrift auch bei verbundenen Buchstaben auf hellem Raster berücksichtigen und verfügbare Zeilenhöhe besser nutzen. Zwei neue Tests für Richtung und Maskengrenzen.

@@ -1,5 +1,13 @@
 # Bekannte Einschränkungen
 
+## Kapiteltest vom 29. Dezember 2026
+
+- Die lokale Bergamot-Fassung ist ein Entwurf. Anrede, Genus, Wortwahl und Satzbau sind auch mit Serienprofil inkonsistent. Eine Stilnotiz garantiert keine durchgehende Du-Form.
+- Einzelne Dialoge, Fußnote und Titel sind weiterhin englisch. Ein getrennter Dialog mit fehlerhaftem Verb und unvollständiger Zeichensetzung bleibt jetzt im Original. Die OCR-Rohlesung selbst ist weiterhin falsch. Uneinheitliche Schriftstärke und kleine zweite Zeilen bleiben sichtbar.
+- Berichtszahlen zählen Regionen. Der Abspann enthält eine unveränderte Namenslesung und zählt deshalb nicht als Seite ohne Übersetzung. Die gemeldete Laufzeit nach Wiederaufnahme enthält nur den letzten Prozessabschnitt.
+- Bei alten CLI-Exporten ohne Anbieterkatalog können explizite Serien- und Kapitelangaben nun andere Katalogschlüssel ergeben als die bisher verwendeten Ordnernamen. Vor erneutem Upload auf doppelte Altbestände achten.
+- Android-Katalog und Dateiprüfung nur mit lokal simuliertem Speicher getestet. Keine physische Geräteabnahme, keine Live-Veröffentlichung.
+
 ## Offene Befunde nach bridge2
 
 - Zwei neue Farbseiten aus Pepper & Carrot Folge 11 zeigen eine zurückgehaltene Fehlablesung, eine unnötige Aufteilung und eine aufgeteilte Blase mit tatsächlich freigegebenem Wortfehler. Der Referenzvergleich unterdrückt die falsche Ersetzung nur im Test. In der App kann dieser Text übersetzt werden.

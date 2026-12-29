@@ -1,5 +1,16 @@
 # Roadmap
 
+## Kapitelabnahme am 29. Dezember 2026
+
+Die erste vollständige lokale Folge liegt zur Sichtung vor. Acht Seiten einschließlich Titel und Abspann wurden exportiert. Die sprachliche Abnahme bleibt offen. Vorschlag für die nächsten Arbeiten in dieser Reihenfolge:
+
+1. Dialogqualität und Kontrolle unter Windows. Problemstellen im Kapitel gezielt auffinden, Anrede und Sprecherbezug prüfen, korrigierte Dialoge ohne neue OCR setzen. Echte unbearbeitete Dialoge leichter von Fehlkandidaten unterscheiden.
+2. Bestehenden Reader am Gerät mit einem freigegebenen Kapitel prüfen. Download bei ausgeschaltetem PC, Flugmodus, Wiederaufnahme und Aktualisierung einer Ausgabe. Den privaten Speicher nur nach Freigabe nutzen.
+3. Windows-EXE mit stabilem Prozess für G HUB und reproduzierbarem Start auf einem zweiten PC. Live-Abnahme des MangaDex-Imports.
+4. Weitere zulässige Anbieter und gemeinsame Suche, anschließend Kapitelupdates, Benachrichtigungen und Aufträge vom Handy. Direkter WLAN-Zugriff und geräteübergreifender Lesestand bleiben offene Entscheidungen.
+
+Der frühere Prüfplan ist freigegeben und teilweise abgearbeitet. Neue große Etappen erst nach Sichtung.
+
 ## Produktstand am 28. Dezember 2026
 
 Ziel ist ein auf Windows verarbeitetes Kapitel, das man auf einem Android-Gerät bequem und offline lesen kann. Der private Online-Speicher ist optional. Der lokale Weg bis zum PDF muss eigenständig funktionieren.
@@ -13,7 +24,7 @@ Ziel ist ein auf Windows verarbeitetes Kapitel, das man auf einem Android-Gerät
 | 5 · PC-unabhängiger Speicher | Privater Supabase-Katalog, Backblaze B2 für PDFs, Veröffentlichung von Windows, Lesezugriff vom Reader | Abruf bei ausgeschaltetem PC und erneuten Download nach einer Änderung am Gerät prüfen. |
 | 6 · Automatisierung | Geplant | Weitere Quellen, gemeinsame Suche, neue Kapitel automatisch finden, Benachrichtigungen und Aufträge vom Handy. |
 
-### Vorschlag zur Sichtung
+### Ursprünglicher Prüfplan
 
 Nach Freigabe zuerst ein vollständiges zulässiges Kapitel vom Import bis zum Offline-Lesen prüfen. Die letzte offene OCR-Markierung ist dafür keine Vorbedingung.
 

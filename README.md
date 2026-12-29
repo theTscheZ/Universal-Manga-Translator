@@ -1,5 +1,7 @@
 # Universal Manga Translator
 
+Bei lokalen Importen kannst du für westliche Comics **Dialoge von links nach rechts lesen** aktivieren. Die App übernimmt die Auswahl für Vorschau und Verarbeitung. Die Reihenfolge der Bilddateien bleibt gleich.
+
 [Produktstand, offene Funktionen und nächster vorgeschlagener Kapiteltest](ROADMAP.md)
 
 Der Prototyp übersetzt lokale Mangaseiten nach Deutsch und exportiert verlustfreie PNG-Seiten sowie ein PDF. Bilder, Ordner, CBZ, ZIP und PDF können direkt eingelesen werden. Lokale Übersetzungsmodelle funktionieren nach der Einrichtung offline. Optional steht eine ChatGPT-Anmeldung für das im Abo enthaltene Codex-Kontingent zur Verfügung.

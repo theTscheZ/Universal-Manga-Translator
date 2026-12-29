@@ -1,5 +1,13 @@
 # Architektur
 
+## Lokale Kapitel und Leserichtung
+
+Beim lokalen Import bestimmt eine Auswahl die Leserichtung der Dialoge in Vorschau und Auftrag. Die Dateireihenfolge bleibt gleich. Standard ist rechts nach links. Lokale CLI-Exporte mit expliziter Serie und Kapitel nutzen diese Angaben auch ohne Anbieterkatalog. Vorhandene Katalogdaten haben Vorrang.
+
+Bergamot kann bei eng übereinanderstehenden Zeilen im selben Panel einen gemeinsamen englischen Satz übersetzen. Die zweite Markierungsprobe muss denselben deutschen Wortlaut und eine passende Trennstelle ergeben. Bei einem im Deutschen um den letzten Buchstaben verkürzten Glossarnamen prüft eine Platzhalterübersetzung beide Satzhälften. Nur identischer Kontext erlaubt den Austausch im vollständigen Satz. Bei kopierten Großbuchstaben nach einem Doppelpunkt prüft der Übersetzer einen zweiten Durchlauf mit normaler Schreibweise und gleichem deutschem Vorspann.
+
+Vor dem Satz prüft die freie Zeilenerkennung auf einen ausgelassenen Strich über einem erfassten Satzzeichenpunkt. Bei engem Anschluss an einen überlappenden, mit Komma endenden Satzteil desselben Panels bleiben beide Regionen im Original. Der Bericht nennt den Grund.
+
 ## Schrift auf hellem Raster
 
 Nach der Freigabe beider Gruppen vergleicht screen_dialogue die Überdeckung von Schriftpixeln innerhalb jeder Zeile bei seitlichem Versatz in beide Richtungen. Überwiegt die Rechtsneigung deutlich gegenüber aufrechter und links geneigter Schrift, wird der Kursivschnitt mit derselben Stärke erneut eingepasst. Die bestehende Lösung bleibt als Rückfall erhalten. Der Satz darf die Zeichenhöhe gemeinsam um bis zu 30 Prozent erhöhen. Breite und Umbruch bleiben fest. Die Prüfung umfasst Zeilenabstand, Höhenlimit, geschützte Pixel und höchstens sechs Prozent Deckkraft außerhalb des erweiterten Schriftbereichs pro Zeile. Die Löschmaske wird nicht vergrößert.

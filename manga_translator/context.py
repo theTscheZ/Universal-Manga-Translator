@@ -55,6 +55,52 @@ def bubble_layout(records):
     return layout
 
 
+def _continued_lines(engine, left, right):
+    """Translate a wrapped sentence once, retaining both physical line boxes."""
+    first, second = left["text"], right["text"]
+    if (left["panel"] is None or not left["box"] or not right["box"]
+            or not re.fullmatch(r"[A-Z][a-zA-Z' ]+[a-z]", first)
+            or not re.fullmatch(r"[a-z][a-zA-Z' ]+[.?!…]+", second)
+            or min(len(first.split()), len(second.split())) < 2):
+        return None
+    x, y, w, h = left["box"]
+    a, b, u, v = right["box"]
+    if (not .7*h <= b-y <= 1.25*h or min(h, v) < .8*max(h, v)
+            or abs((x+w/2)-(a+u/2)) > .15*min(w, u)):
+        return None
+    source = first + " " + second
+    whole, = engine.translate("en", [source], emphasis=[right["emphasis"]])
+    plain = whole.replace("**", "")
+    if plain.casefold() == source.casefold():
+        return None
+    # Accept only when the alignment probe preserves the exact sentence
+    # and marks the beginning of a plausible second line.
+    marked, = engine.translate("en", [source], emphasis=[tuple(second.split())])
+    prefix, sep, tail = marked.partition("**")
+    if (sep and prefix.endswith(" ") and marked.replace("**", "") == plain and whole.startswith(prefix)
+            and .25 <= len(prefix)/max(1, len(plain)) <= .7
+            and len(tail.replace("**", "").split()) >= 2):
+        return [prefix.rstrip(), whole[len(prefix):]]
+
+
+def _retry_capitalized_clause(engine, source, german, emphasis):
+    """Retry a verbatim all-caps clause without modifying the translated lead-in."""
+    lead, colon, tail = source.rpartition(": ")
+    if (not colon or not lead or not re.fullmatch(r"[A-Z]{4,}(?: [A-Z]{4,}){1,4}[!?]+", tail)
+            or german.replace("**", "").rpartition(": ")[2] != tail):
+        return german
+    prefix, _, phrase = german.rpartition(": ")
+    if not prefix or prefix.count("**") % 2:
+        return german
+    candidate, = engine.translate("en", [lead + colon + tail.capitalize()], emphasis=[emphasis])
+    new_prefix, _, retry = candidate.rpartition(": ")
+    if (new_prefix != prefix or not retry.endswith(tail[-1])
+            or retry.replace("**", "").casefold() == tail.casefold()
+            or ("**" in phrase and "**" not in retry)):
+        return german
+    return prefix + ": " + retry.upper()
+
+
 def _repeated_line(layout, answer):
     """Keep local sentence-by-sentence translation from reversing a negation.
 
@@ -525,6 +571,9 @@ class ChapterContext:
             if (language == "en" and isinstance(engine, Bergamot) and not key[1]
                     and not self.terms(language, key[0])):
                 german = self._check_compound(engine, key[0], german)
+            if (language == "en" and isinstance(engine, Bergamot) and ": " in key[0]
+                    and not records[index].get("sound_effect") and not self.terms(language, key[0])):
+                german = _retry_capitalized_clause(engine, key[0], german, key[1])
             if (language == "en" and isinstance(engine, Bergamot) and not key[1]
                     and not records[index].get("sound_effect") and self.informal_dialogue):
                 neighbors = [j for j in range(max(0, index-4), min(len(records), index+5))
@@ -583,11 +632,19 @@ class ChapterContext:
 
     def _join_fragments(self, engine, records, layout, answer):
         """Translate linked fragments together, retaining their original boxes."""
+        consumed = -1
         for i, (left, right) in enumerate(zip(layout, layout[1:])):
-            if (left["panel"] != right["panel"] or left["sound_effect"] or right["sound_effect"]
-                    or left["emphasis"] or right["emphasis"]):
+            if (i == consumed or left["panel"] != right["panel"] or left["sound_effect"] or right["sound_effect"]
+                    or left["emphasis"]):
                 continue
             start, end = left["text"], right["text"]
+            if (isinstance(engine, Bergamot) and not self.terms("en", start + " " + end)
+                    and (pair := _continued_lines(engine, left, right))):
+                answer[i:i+2] = pair
+                consumed = i+1
+                continue
+            if right["emphasis"]:
+                continue
             if (isinstance(engine, Bergamot) and left["panel"] is not None
                     and re.search(r"(?i)\b(really|very|quite|so|too)$", start)
                     and re.match(r"(?i)^[a-z]{3,}ed\b", end)
@@ -709,6 +766,17 @@ class ChapterContext:
                         and len(re.findall(_term_pattern(term), source, re.I)) == 1):
                     german = re.sub(_term_pattern(word), lambda _: target.upper() if german.isupper() else target,
                                     german, flags=re.I)
+                elif (term == target and term.istitle() and term.isalpha() and len(term) >= 5
+                      and len(re.findall(_term_pattern(term), source)) == 1 and "XQZ" not in source + german
+                      and len(re.findall(_term_pattern(term[:-1]), german)) == 1):
+                    # Check a truncated name in context before translating fragments.
+                    # A second pass must reproduce both sides, including trailing verbs.
+                    probe, = engine.translate(language, [re.sub(_term_pattern(term), "XQZ", source)])
+                    before, marker, after = probe.partition("XQZ")
+                    if marker and probe.count(marker) == 1:
+                        shortened = term[:-1]
+                        if german.replace("**", "") == before + shortened + after:
+                            german = re.sub(_term_pattern(shortened), target, german)
         if all(re.search(_term_pattern(target), german, flags=re.IGNORECASE) for target in missing.values()):
             return german
         # The lightweight engine cannot constrain decoding. Translate the surrounding spans

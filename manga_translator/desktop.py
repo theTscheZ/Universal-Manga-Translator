@@ -700,6 +700,7 @@ class Desktop:
         self.import_number = tk.StringVar()
         self.import_chapter_title = tk.StringVar()
         self.import_source = tk.StringVar(value="Automatisch")
+        self.import_ltr = tk.BooleanVar()
         self.local_sfx = tk.BooleanVar()
 
         source = section_card(frame, "01 · Quelle", "Importiere eine lokale Datei oder einen Ordner mit Seitenbildern.")
@@ -726,6 +727,8 @@ class Desktop:
         processing = section_card(frame, "03 · Verarbeitung", "Vorschau prüft die Texterkennung, ohne ein Kapitel zu starten.")
         SelectableLabel(processing, text="Ausgangssprache", style="Panel.TLabel").pack(anchor="w", pady=(0, 4))
         Choice(processing, variable=self.import_source, values=SOURCES.values()).pack(anchor="w", pady=(0, 4))
+        ttk.Checkbutton(processing, text="Dialoge von links nach rechts lesen", variable=self.import_ltr,
+                        style="Switch.TCheckbutton").pack(anchor="w")
         ttk.Checkbutton(processing, text="Soundeffekte übersetzen", variable=self.local_sfx,
                         style="Switch.TCheckbutton").pack(anchor="w")
         preview_actions = ttk.Frame(processing, style="Panel.TFrame")
@@ -770,6 +773,7 @@ class Desktop:
         options = self.service.settings()
         use_detector = options.get("comic_detector", False)
         use_koharu = options.get("koharu_detector", False)
+        rtl = not self.import_ltr.get()
         self._set_ocr_preview_busy(True)
         self.status.set("Prüfe Texterkennung lokal …")
 
@@ -783,6 +787,7 @@ class Desktop:
             self._error(message)
 
         self._task(lambda: ocr_preview.analyze(path, number, source, ASSETS, use_detector,
+                                               right_to_left=rtl,
                                                koharu_detector=use_koharu,
                                                exhaustive=options.get("ocr_exhaustive", False),
                                                use_gpu=options.get("ocr_use_gpu", True)), finished, failed)
@@ -807,7 +812,8 @@ class Desktop:
         try:
             identifier = self.service.add_local(path, self.import_title.get().strip() or Path(path).stem,
                                                 source, self.local_sfx.get(), self.import_number.get(),
-                                                self.import_chapter_title.get() or None)
+                                                self.import_chapter_title.get() or None,
+                                                right_to_left=not self.import_ltr.get())
             self._start_staged([identifier])
             self.status.set(f"Auftrag {identifier} eingereiht.")
             self.show("Warteschlange")

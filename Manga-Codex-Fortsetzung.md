@@ -1,5 +1,11 @@
 # Fortsetzung · Kapitel und Reader
 
+## Übergabe nach dem Kapiteltest am 29. Dezember 2026
+
+Die vollständige Kapitelprüfung wurde freigegeben. Zuerst ROADMAP.md und den neuen Eintrag in RESEARCH.md lesen. Lokale Ergebnisse unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221/chapter11/Vergleich.html und Kapiteltest.pdf. Der erste Lauf steht in out, der abschließende in audited. Die echte lokale Bergamot-Übersetzung bleibt ein Entwurf. Die größte Lücke betrifft Anrede, Sprecherbezug, natürliche deutsche Dialoge und das gezielte Prüfen ausgelassener Regionen. Keine isolierte OCR-Dauerrunde.
+
+Windows-Warteschlange und PDF funktionieren in der Probe. Reader 0.1.1 auf feat/android-reader separat, echter PDF-Download mit simulierten Diensten geprüft. Kein Upload ohne ausdrückliche Freigabe. Physisches Gerät und Live-Import offen. Windows-EXE, zusätzliche Anbieter, gemeinsame Suche und Automatisierung bleiben geplant. Hauptbranch unverändert auf 5a3355c. Neue große Etappen erst nach Sichtung.
+
 ## Übergabe nach bridge2 am 28. Dezember 2026
 
 Zuerst die Produktübersicht in ROADMAP.md lesen. Der Nutzer möchte die übrigen Funktionen wieder im Blick behalten. Vorschlag nach seiner Sichtung ist eine vollständige Kapitelabnahme auf Windows bis zum Offline-Lesen auf Android. Keine neue große Etappe ohne Freigabe. 94/94 im alten Ausschnitt ist keine Voraussetzung. Die private Veröffentlichung erfordert eine gesonderte Zustimmung.

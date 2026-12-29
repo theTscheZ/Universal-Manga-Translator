@@ -1,5 +1,16 @@
 # Recherche und CPU-Benchmark
 
+## 29. Dezember 2026 · Kapitelprüfung mit echter Übersetzung
+
+[David Revoy, Pepper & Carrot, Folge 11](https://www.peppercarrot.com/en/webcomic/ep11_The-Witches-of-Chaosah.html), englische Ausgabe, CC BY 4.0. Alle acht Einzelbilder P00 bis P07 einschließlich Titel und Abspann. Lokale Prüfung unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221/chapter11, Einstieg Vergleich.html. Keine Veröffentlichung. Ein Teil der Bilder war aus früheren Prüfungen bekannt.
+
+- Separater CLI-Auftrag mit Bergamot, Englisch, links nach rechts, Glossar, SFX aus. 144 Baberu-Lesungen. Koharu und Bildencoder auf CUDA, Decoder auf CPU. Die Pause nach der zweiten Seite ließ den laufenden dritten Schritt fertig werden. Neustart setzte bei Bilddatei 03 fort. 148,735 s bis Prozessende und 57,015 s nach Fortsetzung, zusammen 205,75 s ohne Pause. Ein lokaler Gemma-3-Check dauerte rund 80 Sekunden. Kein Luna-Aufruf.
+- Die Windows-Desktopverarbeitung wurde über DesktopService und den Stufen-Worker geprüft, ohne manuelle Bedienung der Oberfläche. Gleicher Eingabefingerabdruck und gespeicherte OCR, erneute Inferenz mit Bergamot, Glossar und Du-Stilnotiz. Eine zusätzliche Bilddatei im Testordner führte wie erwartet zu failed und keinem publizierten PDF. Nach Wiederherstellung und Fortsetzung acht von acht Seiten, keine Seitenfehler. Letzter Lauf audited 8,367 s inklusive 1,468 s Übersetzung und 1,767 s PDF, ohne neue OCR.
+- Aus zwei falsch getrennten deutschen Halbsätzen wurde eine zusammenhängende Altersangabe. Die Glossarkorrektur behält den nachgestellten Infinitiv. Ein englischer Ausruf wurde übersetzt. Die Anrede wechselt weiterhin. Der englische Rest eines Ausrufezeichens neben fehlerhaft übersetztem Dialog wurde bei der Sichtprüfung entdeckt. Die betroffene Blase bleibt nun vollständig pixelgleich zum Original. Zwei weniger gesetzte Regionen sind deshalb beabsichtigt.
+- 21 sichtbare Ersetzungen, zwei unveränderte Texte und 27 zurückgehaltene Regionen einschließlich Fehlkandidaten. Kein Maß für den Anteil korrekter Dialoge. Alle acht PDF-Seiten mit PDFium bei 150 dpi gerendert und mit den PNG-Seiten verglichen. Kein Unterschied, keine Änderungen außerhalb der gesetzten Boxen mit 18 Pixeln Rand. Abspann, beide geprüften Effektflächen und Credits unverändert. Die neue Satzzeichenprüfung sperrte bei 28 früheren gespeicherten Analysen keine weitere Region.
+- Temporärer Android-Export von 37f67ac. Simulierter Supabase-/B2-Transport mit echtem PDF aus Windows (19.367.418 Bytes). Zwei Aufrufe führten zu einem simulierten Upload. Reader lud dieselben Bytes, öffnete den Lesespeicher mit Seite 5 erneut und verwarf einen beschädigten Download unter Erhalt der vorhandenen Datei. 18 bestehende und zwei temporäre Tests bestanden, davon einer mit dem kompletten Kapitel unter Robolectric. Keine Aussage zu realem Netzwerk, PDF-Anzeige am Gerät oder ausgeschaltetem PC.
+- Windows-Suite vor dem abschließenden Satzzeichenschutz 446 bestanden, vier übersprungen (177,703 s). Anschließend 39 gezielte Tests bestanden.
+
 ## 28. Dezember 2026 · bridge2
 
 Lokale Referenzen und Vergleich unter %TEMP%/umt-universal-e9ca181/windows-ocr-20261221. Feste deutsche Texte, keine Luna-Anfragen. Koharu HighRes und Baberu-Encoder auf CUDA, Decoder auf CPU. Die Zeiten umfassen Erkennung und Lesung.
