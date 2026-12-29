@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 
 from . import (art_caption, baberu, baberu_retry, bubble_lettering, contact_dialogue, dark_lettering, detector, display_lettering,
                dialogue_blocks, footer_lettering, free_rows, koharu, measurement_label, ocr, outlined_text, panels, render,
-               screen_dialogue, small_print, stacked_text)
+               plain_dialogue, screen_dialogue, small_print, stacked_text)
 
 
 def _german_text(text):
@@ -1568,6 +1568,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     if koharu_backend:
         result["koharu_backend"] = koharu_backend[0]
     finish_ocr_review(result, baberu_plausibility)
+    if extended and language == "en" and koharu_detector:
+        plain_dialogue.review(pixels, records, assets, tesseract)
     result["seconds"]["ocr"] = seconds(start)
     if diagnostics:
         records.extend(rejected)
@@ -1857,7 +1859,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "screen_dialogue":
+                if proposal.get("glyph_mask") == "plain_paragraph":
+                    parent = detector.rectangle(box)
+                    block = plain_dialogue.detect(parent.crop(pixels))
+                    status, style, method = (bubble_lettering.replace(pixels, parent, block.mask, text, fonts, **options)
+                                             if block else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "screen_dialogue":
                     found = next((block for block in screen_dialogue.groups(gray, proposal["screen_parent"])
                                   if block.box == box), None)
                     status, style, method = (screen_dialogue.replace(pixels, found, text, fonts, **options)
@@ -2021,6 +2028,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     if repaired[0] == "übersetzt":
                         status, style, method = repaired
                         recovered_normally = True
+                if status == "tinte_am_rand" and proposal.get("plain_verified") and region.detected_text:
+                    block = plain_dialogue.detect(region.crop(pixels))
+                    if block:
+                        status, style, method = bubble_lettering.replace(
+                            pixels, region, block.mask, text, fonts, **options)
+                        recovered_normally = status == "übersetzt"
                 forced = None
                 if not enclosed and try_force and rim is None and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (
                         status == "übersetzt" and contact is None and
