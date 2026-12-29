@@ -255,6 +255,12 @@ def load_export(database, identifier, *, expected_token=None):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise CloudCatalogError("Das fertige PDF ist nicht eindeutig diesem Auftrag zugeordnet.") from None
     info = settings.get("catalog") or {}
+    # Local CLI jobs can supply series metadata without a provider catalog.
+    # Never substitute the integer context boundary for a provider's number.
+    if not info and (series := (settings.get("series") or "").strip()):
+        info = {"manga": series}
+        if (chapter := settings.get("chapter")) is not None:
+            info.update(chapter=f"Kapitel {chapter}", chapter_number=str(chapter))
     title = str(info.get("manga") or output.parent.name)[:200]
     label = str(info.get("chapter") or output.name)[:200]
     provider = str(info.get("provider") or "local")[:32]

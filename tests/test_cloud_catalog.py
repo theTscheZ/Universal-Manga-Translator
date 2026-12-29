@@ -156,6 +156,27 @@ class CatalogTests(TestCase):
         self.assertIsNone(publish(catalog, storage, pdf, stamp, info)[0])
         self.assertEqual(self.cloud.events.count("b2_upload_file"), 1)
 
+    def test_local_export_uses_explicit_series_and_chapter_including_zero(self):
+        def metadata(**settings):
+            with Queue(self.db) as queue, queue.db:
+                queue.db.execute("UPDATE jobs SET settings=? WHERE id=?",
+                                 (json.dumps(job_settings(**settings)), self.id))
+            return load_export(self.db, self.id)[2]
+
+        plain = metadata()
+        self.assertEqual(plain["chapter_label"], self.output.name)
+        first = metadata(series="Garden", chapter=0)
+        second = metadata(series="Garden", chapter=1)
+        self.assertEqual(first["manga_title"], "Garden")
+        self.assertEqual(first["chapter_number"], "0")
+        self.assertEqual(first["chapter_label"], "Kapitel 0")
+        self.assertEqual(first["manga_key"], second["manga_key"])
+        self.assertNotEqual(first["chapter_key"], second["chapter_key"])
+        provider = metadata(series="Other", chapter=3, catalog={
+            "manga": "Original", "chapter": "Bonus", "chapter_number": "2.5"})
+        self.assertEqual((provider["manga_title"], provider["chapter_label"], provider["chapter_number"]),
+                         ("Original", "Bonus", "2.5"))
+
     def test_reuses_object_if_catalog_update_failed(self):
         catalog, storage = self.catalog(), self.storage()
         chapter = load_export(self.db, self.id)
