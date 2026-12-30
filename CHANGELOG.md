@@ -1,5 +1,11 @@
 # Changelog
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+- Kapitelkontrolle im Seitenvergleich mit Suche in beiden Sprachen und Filtern für Prüfstellen, eingesetzte und bearbeitete Texte.
+- OCR-Text und deutsche Fassung korrigieren, Rahmen neu ziehen, Original erhalten oder automatische Fassung wiederherstellen. Vorschau vor lokalem Neusatz mit aktualisierter PDF.
+- Veraltete Änderungen abweisen und automatische Online-Übertragung bei Korrekturen aussetzen.
+
 ## 29. Dezember 2026 · Zeilen und Bildvergleich
 
 - Mehrzeilige englische Dialoge mit lokaler Tesseract-Zweitlesung und Baberu-Zeilenvarianten abgleichen.

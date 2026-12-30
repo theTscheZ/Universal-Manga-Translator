@@ -1,5 +1,11 @@
 # Roadmap
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+Die erste freigegebene Windows-Kapitelkontrolle ist zur Sichtung bereit. Kapitelsuche, Filter, Ausschnittvergleich, Textkorrektur, Rahmenänderung, Originalschutz und seitenweiser Neusatz mit PDF funktionieren im lokalen Versuch. Nächste Abnahme an unabhängigen Kapiteln eines anderen Zeichners. Zahl und Zeit manueller Eingriffe, verbleibende Fehlfreigaben, fehlende Stellen und Schäden getrennt erfassen.
+
+Offen bleiben gesammeltes Speichern mehrerer Korrekturen, ganz fehlende Regionen, Nachbearbeitung schwieriger Hintergründe und konsistenter Satz. Weitere Produktziele bleiben Android-Gerätetest mit privatem Speicher, Windows-EXE für G HUB, weitere Anbieter und gemeinsame Suche, automatische Kapitelupdates, Benachrichtigungen und Aufträge vom Handy.
+
 ## Zwischenstand nach der Prüfung gewöhnlicher Sprechblasen
 
 Die lokale Gegenprüfung und der Randschutz sind im Arbeitsbranch umgesetzt. Vier Folgen mit 33 Seiten liegen zur Sichtung vor. Die offenen Produktziele bleiben bestehen. Besonders wichtig sind jetzt das gezielte Auffinden falscher Freigaben, die Korrektur einzelner Dialoge und eine zweite Serie zur Prüfung der Übertragbarkeit. Die erste Windows-Fassung der Kapitelkontrolle vor einer Erweiterung sichten.

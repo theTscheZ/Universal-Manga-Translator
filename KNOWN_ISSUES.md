@@ -1,5 +1,11 @@
 # Bekannte Einschränkungen
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+Das Prüfzeichen ist ein Hinweis. Eingesetzte Fehlablesungen müssen unter „Eingesetzt“ visuell geprüft werden. Völlig übersehene Texte fehlen in der Liste. Bearbeitung benötigt einen gespeicherten Übersetzungsentwurf. Pro Speichern wird eine Stelle geändert und die PDF neu erzeugt. Ohne aufbewahrte Seitenbilder können weitere Seiten aus ihren Entwürfen neu gesetzt werden. Ein erneuter Start ab OCR oder Übersetzung ersetzt betroffene Entwürfe samt Korrekturen. Keine automatische Kontext- oder Glossaranpassung durch manuelle Änderungen.
+
+Geänderte Rahmen sind nur für helle, frei stehende Textflächen ausgelegt. Bei Überlagerungen, kleinen Ausrufen, farbigen oder strukturierten Flächen kann die Vorschau ablehnen. Auch eine angenommene Maske kann zeichnungsähnliche Zeichen verwechseln. Vor Bestätigung beide Ausschnitte prüfen. Der Einzelversuch belegt keine allgemeine Bild- oder Sprachqualität.
+
 ## Nach der visuellen Gegenprüfung am 29. Dezember 2026
 
 Die Gegenprüfung gilt für einen Teil der englischen Koharu-Dialoge. Zweizeilige Randblasen, zusammengesetzte Textgruppen, Zahlen und stark stilisierte Titel bleiben offen. Bereits freigegebene Fehler außerhalb dieses Bereichs sind möglich, etwa falsche Tranknamen in Folge 12 und ein Titelfragment in Folge 13. Die Wortprüfung verifiziert weder alle Satzzeichen noch Großschreibung. Die Bergamot-Fassung wechselt weiterhin die Anrede. Zusätzliche Ersetzungen sind keine Bestätigung der deutschen Sprachqualität.

@@ -1,5 +1,11 @@
 # Recherche und CPU-Benchmark
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+Isolierte lokale Kopie von David Revoys Pepper & Carrot, Folge 11 (CC BY 4.0, Quelle unten). Acht Seiten aus den gespeicherten Analysen mit Bergamot übersetzt. 50 gelistete Textstellen, davon 26 im Filter „Prüfen“ einschließlich nicht eingesetzter Bildfragmente. Dies ist keine Fehlerzahl. Auf der ersten Erzählseite die erste deutsche Blase manuell korrigiert. Vom Workerstart bis zum fertigen lokalen Export 2,76 s ohne erneute Erkennung oder Übersetzung. Nur 0002.png änderte sich. Alle acht Analysen unverändert, neues PNG pixelgleich mit Vorschau. Die PDF ließ sich mit acht Seiten öffnen. Das Ergebnis hat weiterhin Warnungen.
+
+Eine zweite Blase auf derselben Seite manuell auf Original gesetzt und ihren Bildausschnitt pixelgenau gegen die Quelle geprüft. Danach Automatik nur für diese Blase wiederhergestellt. Die erste Änderung blieb bestehen. Separat vergrößerten Rahmen als Vorschau gesichtet. Kein sichtbarer Rest im geprüften Ausschnitt. Testdaten unter %USERPROFILE%/Manga-Pruefungen/Kapitelkontrolle-78291c5. Die vollständige Testsuite lief in 166,48 s mit 458 bestandenen und vier übersprungenen Tests. Für die während des Laufs ergänzten UI- und Upload-Prüfungen bestanden separat alle zehn Tests aus test_review und test_comparison. Keine neue unabhängige Serie, keine neue Messung der OCR-Quote oder des Übersetzungsmodells.
+
 ## 29. Dezember 2026 · Zeilenabgleich und unabhängige Kapitel
 
 Windows-Prüfung bei 404425b mit 453 bestandenen und vier übersprungenen Tests in 330,905 Sekunden. Die sechs neuen Tests prüfen unter anderem Wortabgleich, Randzeichnung, fehlende Gegenlesung und überlappende Regionen.

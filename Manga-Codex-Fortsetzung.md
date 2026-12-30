@@ -1,5 +1,11 @@
 # Fortsetzung · Kapitel und Reader
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+Die freigegebene erste Kapitelkontrolle ist im Seitenvergleich unter „Kapitel kontrollieren“ erreichbar. In der Warteschlange „Seiten prüfen“ wählen, einen Rahmen anklicken, Kapitelkontrolle öffnen. Original oder deutsche Fassung ändern, Vorschau prüfen und „Lokal neu setzen“ bestätigen. „Original im Bild beibehalten“ nimmt eine Fehlfreigabe zurück. „Automatik wiederherstellen“ zeigt den ursprünglichen Entwurf vor dem erneuten Speichern. OCR oder Übersetzung für die Seite neu zu starten verwirft deren Korrekturen.
+
+Zur Sichtung liegt die getrennte achtseitige Probe unter %USERPROFILE%/Manga-Pruefungen/Kapitelkontrolle-78291c5 mit jobs.db, library, proof.png und manual.png. Keine Nutzerdatenbank ersetzen. Nächste Prüfung an einer zweiten zulässigen Serie mit anderer Schrift und vorab erfassten Dialogen. Auf fehlende Regionen, Überlagerungen, SFX und Bedienung bei vielen Änderungen achten. Geplante Erweiterungen vor einem neuen großen Meilenstein sichten lassen. Nur Arbeitsbranch pushen.
+
 ## Übergabe nach der visuellen Gegenprüfung am 29. Dezember 2026
 
 Arbeitsbranch fix/ocr-artwork-and-lettering, Implementierung 404425b. Main bleibt auf 5a3355c. Zuerst %USERPROFILE%/Manga-Pruefungen/Sprechblasen-9e063cf/Vergleich.html und differences.png ansehen. Alle neuen Kapitelprüfungen liegen dauerhaft außerhalb von Git. Vorherige Kapitelprobe unter %USERPROFILE%/Manga-Pruefungen/2026-12-29-Kapitel11.

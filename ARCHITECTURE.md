@@ -1,5 +1,11 @@
 # Architektur
 
+## 30. Dezember 2026 · Kapitelkontrolle unter Windows
+
+ComparisonView öffnet Review mit den gespeicherten Regionen des Auftragsspektrums. Die Liste liest nur Metadaten, Bilder werden seitenweise geladen. corrections.effective führt manuelle Werte im Entwurf (corrections, Schlüssel ist der nullbasierte Regionsindex) mit unveränderter OCR und automatischer Übersetzung zusammen. Aktive Übersetzungen und Transkript werden gemeinsam gefiltert. Ein bestätigter Originalerhalt hat den eigenen Status manuell_beibehalten. Die Ansicht zeigt die wirksame Fassung. Der ursprüngliche Entwurf bleibt zurücksetzbar.
+
+Vorschau und Export verwenden chapter.render_draft. Nur explizit geänderte Rahmen oder zuvor inaktive Regionen verwenden manual_candidate auf hellem Papier. Die Vorschau blockiert einen misslungenen Satz. Eine Revision aus Auftragstoken, Analyse, Ergebnis und Entwurf schützt gegen veraltete Bearbeitungen beim Einreihen und im Worker. Der bestehende Neustart ab render prüft die Originale und schreibt die Korrektur zusammen mit der Invalidierung der Seite. Das Auftragsprofil für den Randschutz bleibt erhalten. Der automatische Upload entfällt für Korrekturläufe einschließlich Zurücksetzen und Exporte mit korrigierten Regionen.
+
 ## Visuelle Gegenprüfung für gewöhnliche Dialoge
 
 Nach der Sprachprüfung prüft plain_dialogue bei erweiterter englischer OCR mehrzeilige Koharu-Rechtecke mit widersprüchlicher Lesung oder farbigem Rand. Die bisherige Positionsprüfung bleibt unabhängig. Ein separater Tesseract-Aufruf mit englischem Profil liest die von Randkomponenten getrennte Fläche dreifach skaliert. Bei einem Fehler liefert diese Stufe keine zusätzliche Freigabe.
