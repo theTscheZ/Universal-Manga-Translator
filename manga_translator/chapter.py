@@ -230,6 +230,8 @@ def _draft_page(load, analysis, context, engine, number, settings, assets, *, pr
 def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
     from .corrections import effective
     analysis, draft = effective(analysis, draft)
+    if "force_text_at_edge" in draft:
+        settings = dict(settings, force_text_at_edge=draft["force_text_at_edge"])
     transcript = draft["transcript"]
     timing = draft["timing"]
     image, regions, render_time = render_draft(load(), analysis, draft, settings, assets)

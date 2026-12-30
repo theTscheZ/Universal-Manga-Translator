@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+Pepper & Carrot Folge 11, vierte Erzählseite (PDF-Seite 5). Die alte gespeicherte Probe hatte die Randersetzung ausgeschaltet. Auch bei aktiviertem Schalter brach der alte Satz vor der Reparatur einer nur teilweise abgedeckten Interpunktion ab. Zwei Teilregionen enthielten eine falsche Wortlesung und einen Punkt statt Ausrufezeichen. Tesseract las den Absatz korrekt. Baberu scheiterte auch mit variierendem Zeilenrand, bestätigte das strittige Wort dagegen einzeln und mit Nachbarn.
+
+Frische Erkennung mit Koharu und Baberu-Bildencoder auf CUDA, 7,85 s und 21 Baberu-Lesungen. Alle drei Zeilen einschließlich Satzzeichen korrekt, gemeinsamer Satz mit beiden Schalterstellungen. Alte Daten ohne Schalter unverändert, mit Schalter vollständig gesetzt, aber sprachlich fehlerhaft. Im frischen Bergamot-Satz blieb „schüchte“ falsch. Die separate achtseitige PDF enthält eine manuell formulierte deutsche Fassung. Sieben PDF-Seiten pixelgleich zur Vorgängerprobe. Keine sichtbaren englischen Reste oder Konturschäden in der geprüften Blase.
+
+CPU-Abgleich der Gegenprüfung mit eee13c4 auf gespeicherten Regionen von 33 Seiten der Folgen 11–14 und 28 älteren Kontrollen. Nur die beanstandete Stelle änderte sich. Vier eigene dreizeilige Proben mit vorgegebener Aufteilung und Comic Neue Regular, Bold, Italic und BoldItalic wurden mit je drei Baberu-Zeilenlesungen und Tesseract vollständig zusammengeführt und mit festen deutschen Texten gesetzt. Diese Prüfung misst keine allgemeine Detektorquote. Vollständige Windows-Suite in 169,14 s mit 462 bestandenen und vier übersprungenen Tests. Dateien unter %USERPROFILE%/Manga-Pruefungen/Dialoge-eee13c4.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 Isolierte lokale Kopie von David Revoys Pepper & Carrot, Folge 11 (CC BY 4.0, Quelle unten). Acht Seiten aus den gespeicherten Analysen mit Bergamot übersetzt. 50 gelistete Textstellen, davon 26 im Filter „Prüfen“ einschließlich nicht eingesetzter Bildfragmente. Dies ist keine Fehlerzahl. Auf der ersten Erzählseite die erste deutsche Blase manuell korrigiert. Vom Workerstart bis zum fertigen lokalen Export 2,76 s ohne erneute Erkennung oder Übersetzung. Nur 0002.png änderte sich. Alle acht Analysen unverändert, neues PNG pixelgleich mit Vorschau. Die PDF ließ sich mit acht Seiten öffnen. Das Ergebnis hat weiterhin Warnungen.

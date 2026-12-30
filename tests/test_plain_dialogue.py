@@ -63,3 +63,53 @@ class PlainDialogueTests(TestCase):
             pd.review(self.rgb, [self.row, other], Path("."), "tesseract")
         check.assert_not_called()
         self.assertEqual(self.row["status"], "ocr_unsicher")
+
+    def test_isolated_disagreement_requires_visible_gap_and_matching_word(self):
+        image = Image.new("L", (90, 18), 255)
+        draw = ImageDraw.Draw(image)
+        for x in (0, 10, 20, 42, 52, 62, 72, 82):
+            draw.rectangle((x, 0, x+7, 17), fill=0)
+        check = lambda im: pd._word_retry(im, "Try latef!", "Try luter!", "Try later!", Path("."))
+        with patch.object(pd.baberu, "read", side_effect=["later", "larger"]) as read:
+            self.assertEqual(check(image), "Try later!")
+            self.assertIsNone(check(image))
+            self.assertIsNone(check(Image.new("L", image.size, 0)))
+            self.assertEqual(read.call_count, 2)
+
+    def fragments(self):
+        return [dict(detector="koharu", status="offen", text_confirmed=True, panel=2,
+                     original="Shall we leave befcre the first train at,", box=[0, 0, 192, 116]),
+                dict(detector="free_rows", status="offen", text_confirmed=True, panel=2,
+                     original="dawn today.", glyph_mask="floating", box=[20, 114, 152, 40])]
+
+    def test_fragments_recognized_once_with_complete_mask(self):
+        rows = self.fragments()
+        expected = "Shall we leave before the first train at dawn today?"
+        with patch.object(pd, "confirm", return_value=expected):
+            pd.review(self.rgb, rows, Path("."), "tesseract")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["original"], expected)
+        self.assertEqual(rows[0]["box"], [0, 0, 192, 154])
+        self.assertEqual(rows[0]["glyph_mask"], "plain_paragraph")
+
+    def test_never_join_separate_panels_effects_or_crossing_art(self):
+        for values in (dict(panel=3), dict(sound_effect=True), dict(position_warning=True),
+                       dict(text_confirmed=False), dict(box=[10, 127, 165, 25])):
+            rows = self.fragments()
+            rows[1].update(values)
+            self.assertIsNone(pd.joined_block(self.rgb, rows, 1))
+        self.rgb[113:115, :] = 0
+        self.assertIsNone(pd.joined_block(self.rgb, self.fragments(), 1))
+
+    def test_saved_fragments_retry_only_on_request_and_protect_art(self):
+        from manga_translator import page
+        analysis = dict(regions=self.fragments())
+        fonts = Path(__file__).resolve().parents[1] / ".assets" / "fonts"
+        with patch.object(page, "_partial_end_marks", return_value={0, 1}), patch.object(
+                page.free_rows, "detect", return_value=[type("Candidate", (), {"box": (20, 114, 152, 40)})()]):
+            for force in (False, True):
+                result, records, _ = page.typeset(Image.fromarray(self.rgb), analysis,
+                    ["Nehmen wir den ersten Zug,", "morgen früh?"], False, fonts, force_text_at_edge=force)
+                self.assertEqual([r["status"] for r in records], ["übersetzt" if force else "tinte_am_rand"]*2)
+                art = self.rgb[:, :, 0] == 32
+                self.assertTrue(np.array_equal(np.asarray(result)[art], self.rgb[art]))

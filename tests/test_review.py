@@ -85,7 +85,7 @@ class ReviewTests(TestCase):
                     queue.store_draft(job, n, dict(self.draft, translations=[], transcript=[]))
                 queue.move(job, "waiting", ("queued",))
             version = catalogue(service.queue, job, [1])[1, 0][1]
-            change = dict(self.change, revision=version, source="Hello there", target="Guten Tag")
+            change = dict(self.change, revision=version, source="Hello there", target="Guten Tag", force_text_at_edge=True)
             proof, _ = preview(service.queue, job, 1, change)
             self.assertIsNotNone(ImageChops.difference(image, proof).getbbox())
             service.restart_stage(job, "render", "1", change)
@@ -96,6 +96,8 @@ class ReviewTests(TestCase):
                     _run(queue, queue.get(job))
                     upload.assert_not_called()
                 self.assertNotIn("corrections", queue.drafts(job)[2])
+                self.assertTrue(queue.drafts(job)[1]["force_text_at_edge"])
+                self.assertNotIn("force_text_at_edge", queue.drafts(job)[2])
             page = load_page(service.queue, job, 1)
             self.assertEqual("Guten Tag", page.spots[0].german)
             self.assertIsNone(ImageChops.difference(page.german, proof).getbbox())

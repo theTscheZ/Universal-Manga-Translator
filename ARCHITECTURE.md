@@ -1,5 +1,11 @@
 # Architektur
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+plain_dialogue.joined_block prüft eine Koharu-Region und eine separat gefundene Schlusszeile vor der Übersetzung. Sie müssen im selben Panel liegen, geometrisch zusammenpassen und auf hellem Papier ein regelmäßiges Zeilenbild ohne trennende Zeichnung ergeben. Erst die unabhängige Wortprüfung erlaubt das Zusammenführen. Bei verbleibenden Widersprüchen segmentiert _word_retry anhand eindeutiger Spaltenlücken bis zu zwei Einzelwörter und verlangt Übereinstimmung mit Tesseract.
+
+Bei gespeicherten Entwürfen kann _retry_end_marks mit aktivierter Randersetzung die unvollständige Satzzeichenmaske durch eine vollständige Maske ersetzen. Der Satz bleibt bei gekoppelten Teilregionen gemeinsam, beide Berichtszeilen bleiben erhalten. Die Kapitelkontrolle übernimmt den gespeicherten Windows-Schalter als Vorgabe. Ein lokaler Neusatz speichert den gewählten Wert seitenweise im Entwurf. „Text ersetzen“ und entsprechende Testkopien verwenden wieder die aktuelle globale Einstellung.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 ComparisonView öffnet Review mit den gespeicherten Regionen des Auftragsspektrums. Die Liste liest nur Metadaten, Bilder werden seitenweise geladen. corrections.effective führt manuelle Werte im Entwurf (corrections, Schlüssel ist der nullbasierte Regionsindex) mit unveränderter OCR und automatischer Übersetzung zusammen. Aktive Übersetzungen und Transkript werden gemeinsam gefiltert. Ein bestätigter Originalerhalt hat den eigenen Status manuell_beibehalten. Die Ansicht zeigt die wirksame Fassung. Der ursprüngliche Entwurf bleibt zurücksetzbar.

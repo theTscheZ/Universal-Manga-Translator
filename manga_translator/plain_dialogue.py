@@ -117,6 +117,91 @@ def _vote(first, second, witness):
     return " ".join(result)
 
 
+def _word_retry(image, first, second, witness, assets):
+    """Resolve isolated disagreements only with independently segmented ink."""
+    expected = _words(witness)
+    parts = first.split()
+    if not (2 <= len(expected) <= 16 and len(parts) == len(expected) == len(second.split())
+            and all(len(_words(word)) == 1 for word in parts)
+            and not any(c.isdigit() for c in first+second+witness)):
+        return None
+    cols = np.flatnonzero((np.asarray(image) < 155).any(axis=0))
+    gaps = sorted(((b-a-1, a+1, b) for a, b in zip(cols, cols[1:]) if b-a > 1), reverse=True)
+    count = len(expected)-1
+    if len(gaps) < count or gaps[count-1][0] < max(3, image.height*.16):
+        return None
+    if len(gaps) > count and gaps[count][0] >= gaps[count-1][0]:
+        return None
+    cuts = sorted(gaps[:count], key=lambda g: g[1])
+    starts = [0]+[int(g[2]) for g in cuts]
+    ends = [int(g[1]) for g in cuts]+[image.width]
+    missing = [i for i, word in enumerate(expected) if _words(parts[i]) != [word]]
+    if not 1 <= len(missing) <= 2:
+        return None
+    for i in missing:
+        crop = image.crop((starts[i], 0, ends[i], image.height))
+        read = baberu.read(ImageOps.expand(crop, border=4, fill=255), assets).strip()
+        if _words(read) != [expected[i]] or not re.fullmatch(r"[a-zA-Z'’]+", read):
+            return None
+        parts[i] = re.sub(r"[a-zA-Z'’]+", lambda _: read, parts[i], count=1)
+    return _vote(" ".join(parts), second, witness)
+
+
+def joined_block(pixels, records, index):
+    """A detector paragraph plus a separately detected, centered final line."""
+    if index < 1:
+        return None
+    head, tail = records[index-1:index+1]
+    if (head.get("detector") != "koharu" or head.get("glyph_mask")
+            or tail.get("glyph_mask") != "floating" or head.get("panel") != tail.get("panel")
+            or any(r["status"] != "offen" or not r.get("text_confirmed")
+                   or any(r.get(k) for k in ("vertical", "sound_effect", "region_slice", "position_warning",
+                                              "contact_dialogue"))
+                   or r.get("baberu_recheck_status") == "kein_konsens" for r in (head, tail))):
+        return None
+    x, y, w, h = head["box"]
+    a, b, u, v = tail["box"]
+    if not (x <= a and a+u <= x+w and y < b <= y+h < b+v/2):
+        return None
+    bottom = b+v
+    for other in records:
+        if other is head or other is tail or other["status"] != "offen":
+            continue
+        l, t, width, height = other["box"]
+        if l < x+w and l+width > x and t < bottom and t+height > y:
+            return None
+    block = detect(pixels[y:bottom, x:x+w])
+    if not block:
+        return None
+    l, t, r, end = block.lines[-1]
+    if (not a <= x+l < x+r <= a+u or y+t < b or y+end <= y+h
+            or block.lines[-2][3] > h or y+block.lines[-2][3] > b+v*.25):
+        return None
+    return [x, y, w, bottom-y], block
+
+
+def _join_fragments(pixels, records, assets, tesseract):
+    for i in range(len(records)-1, 0, -1):
+        joined = joined_block(pixels, records, i)
+        if not joined:
+            continue
+        box, block = joined
+        head, tail = records[i-1:i+1]
+        if head.get("corrected") or tail.get("corrected"):
+            continue
+        previous = head["original"]+" "+tail["original"]
+        if any(c.isdigit() for c in previous):
+            continue
+        text = confirm(block, previous, assets, tesseract, verified=False)
+        if not text or SequenceMatcher(None, " ".join(_words(previous)), " ".join(_words(text))).ratio() < .8:
+            continue
+        records[i-1:i+1] = [dict(box=box, panel=head.get("panel"), original=text, status="offen",
+                                  reader="baberu", detector="koharu", glyph_mask="plain_paragraph",
+                                  text_confirmed=True, baberu_first_pass=previous, baberu_recheck_status="bestätigt",
+                                  reason="Zusammengehörige Zeilen mit Baberu und Tesseract geprüft")]
+
+
+
 def confirm(found, original, assets, tesseract, *, verified):
     witness = _witness(found, tesseract, assets)
     if len(witness) != len(found.lines) or any(c.isdigit() for c in " ".join(witness)):
@@ -132,7 +217,7 @@ def confirm(found, original, assets, tesseract, *, verified):
 
         first = read(4)
         second = read(8) if _words(first) != _words(expected) else ""
-        line = _vote(first, second, expected)
+        line = _vote(first, second, expected) or _word_retry(image, first, second, expected, assets)
         if not line or not re.fullmatch(r"[a-zA-Z ,.!?*'’…:“”;/\"-]+", line):
             return None
         lines.append(line)
@@ -140,6 +225,7 @@ def confirm(found, original, assets, tesseract, *, verified):
 
 
 def review(pixels, records, assets, tesseract):
+    _join_fragments(pixels, records, assets, tesseract)
     for row in records:
         original = row.get("original") or ""
         verified = row["status"] == "offen" and row.get("text_confirmed") and bool(row.get("reading"))

@@ -1,5 +1,9 @@
 # Roadmap
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+Die erste Reparatur abgetrennter Schlusszeilen und die Randersetzung bei unvollständigen Satzzeichen sind umgesetzt. Bei der Kapitelabnahme weiter getrennt prüfen, ob der Text vollständig erkannt, richtig übersetzt und sichtbar eingesetzt wurde. Offen bleiben bisher ungetestete Zeichner, ganz fehlende Regionen, Sammelkorrekturen und die manuelle Schriftgestaltung. Weitere Produktziele gelten unverändert.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 Die erste freigegebene Windows-Kapitelkontrolle ist zur Sichtung bereit. Kapitelsuche, Filter, Ausschnittvergleich, Textkorrektur, Rahmenänderung, Originalschutz und seitenweiser Neusatz mit PDF funktionieren im lokalen Versuch. Nächste Abnahme an unabhängigen Kapiteln eines anderen Zeichners. Zahl und Zeit manueller Eingriffe, verbleibende Fehlfreigaben, fehlende Stellen und Schäden getrennt erfassen.

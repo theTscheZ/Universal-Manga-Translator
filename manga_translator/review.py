@@ -7,6 +7,7 @@ from PIL import Image, ImageTk
 
 from .comparison import _text_spots, load_page
 from .corrections import effective, preview, revision
+from .desktop_service import DesktopService
 from .jobs import Queue
 
 
@@ -88,6 +89,10 @@ class Review(tk.Toplevel):
         self.keep = tk.BooleanVar()
         self.keep.trace_add("write", self.invalidate)
         ttk.Checkbutton(right, variable=self.keep, text="Original im Bild beibehalten").pack(anchor="w")
+        self.force_edge = tk.BooleanVar(value=DesktopService(view.database).settings().get("force_text_at_edge", False))
+        self.force_edge.trace_add("write", self.invalidate)
+        ttk.Checkbutton(right, variable=self.force_edge,
+                        text="Randersetzung und engeren Satz auf der ganzen Seite versuchen").pack(anchor="w")
         bar = ttk.Frame(right)
         bar.pack(fill="x", pady=(8, 0))
         self.undo = ttk.Button(bar, text="Automatik wiederherstellen", command=lambda: self.check(True))
@@ -247,7 +252,7 @@ class Review(tk.Toplevel):
     def change(self):
         return dict(index=self.current[1], revision=self.items[self.current][1], box=self.box,
                     source=self.fields[0].get("1.0", "end-1c"), target=self.fields[1].get("1.0", "end-1c"),
-                    keep=self.keep.get())
+                    keep=self.keep.get(), force_text_at_edge=self.force_edge.get())
 
     def check(self, reset=False):
         if not self.page or not self.items[self.current][4]:

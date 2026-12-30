@@ -79,7 +79,10 @@ def corrected(job, row, draft, change, size):
                     if x < a+c and a < x+w and y < b+d and b < y+h:
                         raise ValueError("Rahmen überschneidet eine andere Textstelle.")
         changes[str(index)] = dict(source=source, target=target, keep=change["keep"], box=box)
-    return dict(draft, corrections=changes)
+    updated = dict(draft, corrections=changes)
+    if "force_text_at_edge" in change:
+        updated["force_text_at_edge"] = bool(change["force_text_at_edge"])
+    return updated
 
 
 def preview(database, identifier, number, change):
@@ -91,8 +94,10 @@ def preview(database, identifier, number, change):
         row = next(item for item in queue.pages(identifier) if item["number"] == number)
         draft = corrected(job, row, queue.drafts(identifier).get(number), change, source.size)
     analysis, draft = effective(json.loads(row["analysis"]), draft)
-    result, records, _ = render_draft(source, analysis, draft,
-                                      json.loads(job["settings"]), Path(__file__).resolve().parents[1] / ".assets")
+    settings = json.loads(job["settings"])
+    if "force_text_at_edge" in draft:
+        settings["force_text_at_edge"] = draft["force_text_at_edge"]
+    result, records, _ = render_draft(source, analysis, draft, settings, Path(__file__).resolve().parents[1] / ".assets")
     record = records[change["index"]]
     if not change.get("reset") and not change["keep"] and record["status"] != "übersetzt":
         from .desktop_service import text_stage_status

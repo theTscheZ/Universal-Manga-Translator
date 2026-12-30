@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+„Text ersetzen“ verwendet gespeicherte Lesungen und Übersetzungen. Frühere Lesefehler erfordern eine Korrektur oder neue OCR. Randersetzung bleibt ein Versuch. Wenn Buchstaben, Zeichnung und Satzzeichen nicht sicher trennbar sind, bleibt der Text im Original. Uneindeutige Wortlücken, mehrere widersprüchliche Lesungen und uneinheitliche Schriftgrößen können die Absatzprüfung verhindern. Beim erneuten vollständigen Aufbau der Prüfkopie änderten sich Schriftpixel auch auf anderen Seiten. Die Ursache ist noch offen.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 Das Prüfzeichen ist ein Hinweis. Eingesetzte Fehlablesungen müssen unter „Eingesetzt“ visuell geprüft werden. Völlig übersehene Texte fehlen in der Liste. Bearbeitung benötigt einen gespeicherten Übersetzungsentwurf. Pro Speichern wird eine Stelle geändert und die PDF neu erzeugt. Ohne aufbewahrte Seitenbilder können weitere Seiten aus ihren Entwürfen neu gesetzt werden. Ein erneuter Start ab OCR oder Übersetzung ersetzt betroffene Entwürfe samt Korrekturen. Keine automatische Kontext- oder Glossaranpassung durch manuelle Änderungen.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+- Abgetrennte Schlusszeilen auf hellem Grund als Teil des Absatzes prüfen. Strittige Wörter bei klaren Wortlücken einzeln nachlesen.
+- Randersetzung auch bei nur teilweise erfassten Satzzeichen versuchen. In der Kapitelkontrolle ist der Schalter für die ganze bearbeitete Seite sichtbar und gilt für Vorschau und Neusatz.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 - Kapitelkontrolle im Seitenvergleich mit Suche in beiden Sprachen und Filtern für Prüfstellen, eingesetzte und bearbeitete Texte.

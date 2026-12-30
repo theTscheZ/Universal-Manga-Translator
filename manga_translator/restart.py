@@ -171,6 +171,14 @@ def _prepare(queue, job, settings):
             size = descriptors[number-1][1]().size
         drafts_to_restore[number] = corrected(job, rows[number], drafts.get(number), change, size)
 
+    elif step == "render":
+        # Explicit "Text ersetzen" uses the current preference again.
+        for number in selected:
+            if "force_text_at_edge" in drafts.get(number, {}):
+                restored = dict(drafts[number])
+                restored.pop("force_text_at_edge")
+                drafts_to_restore[number] = restored
+
     discard = selected if step != "export" else ()
     if published:
         _clear_generated(output, page_root, discard, required, rows, job, settings, check_only=True)

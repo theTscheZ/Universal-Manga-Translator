@@ -181,6 +181,8 @@ def create_test(queue_path, identifier, step, pages, current):
                 analysis = saved["analysis"] if saved and not (n in chosen and step == "ocr") else None
                 if n in drafts and not (n in chosen and step in {"ocr", "translate"}):
                     retained_drafts[n] = drafts[n]
+                    if n in chosen and step == "render":
+                        retained_drafts[n].pop("force_text_at_edge", None)
                 if n in keep_result:
                     shutil.copy2(files[n], destination / files[n].name)
                 checkpoints.append((n, name, analysis, saved["result"] if n in keep_result else None))

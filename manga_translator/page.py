@@ -1794,6 +1794,54 @@ def _partial_end_marks(gray, proposals, candidates):
     return blocked
 
 
+def _retry_end_marks(pixels, proposals, blocked, translations, transcript, fonts, custom_fonts, dry_run):
+    """Repair incomplete punctuation masks on saved drafts without repeating OCR."""
+    active = [i for i, row in enumerate(proposals) if row["status"] == "offen"]
+    targets = dict(zip(active, translations))
+    entries = dict(zip(active, transcript))
+    repaired = {}
+    for i in sorted(blocked):
+        if proposals[i].get("glyph_mask") != "floating":
+            continue
+        if i-1 in blocked:
+            joined = plain_dialogue.joined_block(pixels, proposals, i)
+            if not joined:
+                continue
+            box, block = joined
+            mask, indices = block.mask, (i-1, i)
+        else:
+            row = proposals[i]
+            x, y, w, h = box = row["box"]
+            if any(j != i and x < a+u and a < x+w and y < b+v and b < y+h
+                   for j, other in enumerate(proposals) for a, b, u, v in [other["box"]]):
+                continue
+            mask = bubble_lettering.manual_candidate(pixels, box)
+            indices = (i,)
+        if not mask:
+            continue
+        texts = []
+        for j in indices:
+            row = proposals[j]
+            text, foreign = _german_text(targets[j])
+            plain = render.plain_text(text)
+            if (not row.get("text_confirmed") or row.get("position_warning") or row.get("sound_effect")
+                    or foreign or not ocr.SCRIPT["en"].search(plain) or entries.get(j, {}).get("uncertain")
+                    or row.get("baberu_recheck_status") == "kein_konsens" or _broken_numeric_bracket(row["original"])
+                    or unchanged_translation(row["original"], targets[j]) or suspect_short_edit(row["original"], plain)):
+                break
+            texts.append(text)
+        else:
+            status, style, method = bubble_lettering.replace(
+                pixels, detector.rectangle(tuple(box)), mask, " ".join(texts), fonts,
+                compact=True, custom_fonts=custom_fonts, dry_run=dry_run)
+            if status == "übersetzt":
+                for j in indices:
+                    repaired[j] = dict(status=status, font=style, cleanup=method, replacement_box=list(box),
+                                       reason="Vollständige Buchstabenmaske mit Satzzeichen neu aufgebaut")
+    return repaired
+
+
+
 def typeset(image, analysis, translations, right_to_left, fonts, tight=False, custom_fonts=None, *,
             dry_run=False, force_text_at_edge=False, transcript=()):
     start = perf_counter()
@@ -1814,9 +1862,14 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                      "screen": dark_lettering.screened_caption, "dark": dark_lettering.candidate_from_box}
             dark[box] = build[proposal["glyph_mask"]](pixels, box)
     records = []
+    blocked = _partial_end_marks(gray, analysis["regions"], dark) if dark else set()
+    repaired = {}
+    if blocked and force_text_at_edge:
+        translations, transcript = list(translations), list(transcript)
+        repaired = _retry_end_marks(pixels, analysis["regions"], blocked, translations, transcript,
+                                    fonts, custom_fonts, dry_run)
     results = iter(translations)
     review = iter(transcript)
-    blocked = _partial_end_marks(gray, analysis["regions"], dark) if dark else set()
     for index, proposal in enumerate(analysis["regions"]):
         record = {key: value for key, value in proposal.items() if key != "reading"}
         if proposal["status"] == "offen":
@@ -1824,7 +1877,13 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
             entry = next(review, {})
             text, foreign_letters = _german_text(raw)
             plain = render.plain_text(text)
-            if index in blocked:
+            if index in repaired:
+                record.update(german=plain, **repaired[index])
+                if text != plain:
+                    record["formatted_german"] = text
+            elif index in blocked:
+                if force_text_at_edge:
+                    record["replacement_warning"] = "Auch die neue Maske trennt Satzzeichen und Zeichnung nicht sicher oder der Text passt nicht."
                 record.update(status="tinte_am_rand", german=plain,
                               reason="Satz bleibt im Original, weil die Maske das Satzzeichen nur teilweise erfasst.")
             elif (_broken_numeric_bracket(proposal["original"]) or

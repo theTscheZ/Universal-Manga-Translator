@@ -1,5 +1,9 @@
 # Fortsetzung · Kapitel und Reader
 
+## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
+
+Neue dauerhafte Probe unter %USERPROFILE%/Manga-Pruefungen/Dialoge-eee13c4. „Kapitel 11 - Korrektur.pdf“ enthält die nachbearbeitete vierte Erzählseite, PDF-Seite 5. „fresh/04.png“ zeigt den automatischen Bergamot-Satz. Automatische OCR korrekt, deutsche Formulierung in der Vergleichs-PDF manuell verbessert. Bei neuen Prüfungen Schalter und gespeicherten Entwurf unterscheiden. Die Kapitelkontrolle bleibt die aktuelle Produktetappe.
+
 ## 30. Dezember 2026 · Kapitelkontrolle unter Windows
 
 Die freigegebene erste Kapitelkontrolle ist im Seitenvergleich unter „Kapitel kontrollieren“ erreichbar. In der Warteschlange „Seiten prüfen“ wählen, einen Rahmen anklicken, Kapitelkontrolle öffnen. Original oder deutsche Fassung ändern, Vorschau prüfen und „Lokal neu setzen“ bestätigen. „Original im Bild beibehalten“ nimmt eine Fehlfreigabe zurück. „Automatik wiederherstellen“ zeigt den ursprünglichen Entwurf vor dem erneuten Speichern. OCR oder Übersetzung für die Seite neu zu starten verwirft deren Korrekturen.
