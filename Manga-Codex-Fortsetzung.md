@@ -1,5 +1,9 @@
 # Fortsetzung · Kapitel und Reader
 
+## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
+
+Vorrang hat der unbeaufsichtigte Ablauf bis zur fertigen PDF. Die manuelle Bearbeitung ist zurückgestellt. Siehe ROADMAP.md und %USERPROFILE%/Manga-Pruefungen/Automatik-b132b6f/Vergleich.html. Die neuen automatischen Ausgaben liegen unter fresh/library. Weitere unabhängige Kapitel und andere Zeichner prüfen. Besonders auf ausgelassene Rufe und Mischungen aus deutscher und englischer Schrift achten. Keine bezahlten Läufe, keine automatischen Uploads von Testmaterial.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 Neue dauerhafte Probe unter %USERPROFILE%/Manga-Pruefungen/Dialoge-eee13c4. „Kapitel 11 - Korrektur.pdf“ enthält die nachbearbeitete vierte Erzählseite, PDF-Seite 5. „fresh/04.png“ zeigt den automatischen Bergamot-Satz. Automatische OCR korrekt, deutsche Formulierung in der Vergleichs-PDF manuell verbessert. Bei neuen Prüfungen Schalter und gespeicherten Entwurf unterscheiden. Die Kapitelkontrolle bleibt die aktuelle Produktetappe.

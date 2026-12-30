@@ -1,5 +1,16 @@
 # Roadmap
 
+## Aktuelle Priorität · Vom ausgewählten Manga zur fertigen PDF
+
+Der Nutzer wählt einen Manga und lässt die Kapitel unbeaufsichtigt verarbeiten. Maßstab ist die fertige Seite. Eine manuelle Blasenkontrolle darf keine Voraussetzung für ein lesbares Kapitel sein.
+
+1. Vollständige unbekannte Kapitel durch die Windows-Warteschlange bis zur PDF laufen lassen. Vorher festhalten, wo Dialoge, Beschriftungen, Zeichnungen und Soundeffekte liegen.
+2. Automatisch fehlende, geteilte oder zusammengefasste Texte erkennen. Richtig gelesene Texte vollständig in die zugehörige Blase setzen. Auf stehen gebliebene Originalschrift, übermalte Zeichnungen und versehentlich übersetzte Geräusche prüfen.
+3. Wiederkehrende Ursachen allgemein beheben und an neuen sowie bekannten Seiten prüfen. Blockierte Stellen im Bericht ausweisen. Sprachliche Feinheiten sind für diese Abnahme nachrangig.
+4. Unterbrechung, Wiederaufnahme und vollständigen Export bei mehreren Kapiteln absichern. Anschließend Android-Gerätetest, Windows-EXE für G HUB, weitere Anbieter, gemeinsame Suche, automatische Updates, Benachrichtigungen und Handyaufträge weiterverfolgen.
+
+Die Kapitelkontrolle dient zur Diagnose und für Ausnahmen. Sammelbearbeitung, manuelle Schriftgestaltung, manuelles Anlegen von Regionen und längere Änderungshistorie sind zurückgestellt. Frühere Prioritäten weiter unten sind historische Zwischenstände.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 Die erste Reparatur abgetrennter Schlusszeilen und die Randersetzung bei unvollständigen Satzzeichen sind umgesetzt. Bei der Kapitelabnahme weiter getrennt prüfen, ob der Text vollständig erkannt, richtig übersetzt und sichtbar eingesetzt wurde. Offen bleiben bisher ungetestete Zeichner, ganz fehlende Regionen, Sammelkorrekturen und die manuelle Schriftgestaltung. Weitere Produktziele gelten unverändert.

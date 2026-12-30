@@ -1,5 +1,11 @@
 # Changelog
 
+## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
+
+- Lange Zeilen in kürzeren Ausschnitten nachlesen und versetzte Dialoge auf hellem Papier getrennt einsetzen.
+- Übersehene Anfangs- und Schlusszeilen zwischen Blasen nachprüfen. Bestätigte Zweizeiler bei Randkontakt erneut maskieren.
+- Einzelne übersetzte Bruchstücke in dichten Listen und unvollständig erkannten Überschriften vermeiden.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 - Abgetrennte Schlusszeilen auf hellem Grund als Teil des Absatzes prüfen. Strittige Wörter bei klaren Wortlücken einzeln nachlesen.

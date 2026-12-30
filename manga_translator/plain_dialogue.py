@@ -3,7 +3,7 @@ import os
 import re
 import subprocess
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
 import cv2
@@ -20,7 +20,7 @@ class Paragraph:
     lines: list
 
 
-def detect(rgb):
+def detect(rgb, *, paired=False):
     h, w = rgb.shape[:2]
     if not (95 <= w <= 550 and 48 <= h <= 360):
         return None
@@ -41,7 +41,7 @@ def detect(rgb):
         return None
     yy = np.flatnonzero(letters.any(axis=1))
     bands = np.split(yy, np.flatnonzero(np.diff(yy) > 2)+1)
-    if not 3 <= len(bands) <= 10:
+    if not (2 if paired else 3) <= len(bands) <= 10:
         return None
     heights = [int(y[-1]-y[0]+1) for y in bands]
     size = int(np.median(heights))
@@ -202,8 +202,203 @@ def _join_fragments(pixels, records, assets, tesseract):
 
 
 
-def confirm(found, original, assets, tesseract, *, verified):
-    witness = _witness(found, tesseract, assets)
+def _halves(image, expected, assets):
+    """Retry long, crowded lines at a central word gap."""
+    words = _words(expected)
+    if len(words) < 5 or image.width < 10*image.height:
+        return None
+    cols = np.flatnonzero((np.asarray(image) < 155).any(axis=0))
+    gaps = [(b-a, a, b) for a, b in zip(cols, cols[1:])
+            if image.width*.28 < a < image.width*.72 and b-a >= image.height*.22]
+    for _, a, b in sorted(gaps, reverse=True)[:2]:
+        parts = []
+        for left, right in ((0, int(a+1)), (int(b), image.width)):
+            part = image.crop((left, 0, right, image.height))
+            value = baberu.read(ImageOps.expand(part, border=5, fill=255), assets).strip()
+            if not _words(value) or any(c.isdigit() for c in value):
+                break
+            parts.append(value)
+        if len(parts) == 2 and _words(" ".join(parts)) == words:
+            return " ".join(parts)
+
+
+def _paragraph_boxes(rgb):
+    """Locate aligned blocks of complete lines inside one disputed region."""
+    h, w = rgb.shape[:2]
+    if not (120 <= w <= 850 and 70 <= h <= 480):
+        return []
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    _, labels = cv2.connectedComponents((gray < 232).astype(np.uint8))
+    edge = np.unique(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    ink = (gray < 155) & ~np.isin(labels, edge)
+    ys = np.flatnonzero(ink.any(axis=1))
+    groups = [[]]
+    for band in np.split(ys, np.flatnonzero(np.diff(ys) > 2)+1):
+        if not len(band):
+            continue
+        xs = np.flatnonzero(ink[band].any(axis=0))
+        left, right = int(xs[0]), int(xs[-1])+1
+        top, bottom = int(band[0]), int(band[-1])+1
+        size = bottom-top
+        if size < 6 and right-left < 8:
+            continue
+        if size < 10 or right-left < 1.5*size:
+            return []
+        if groups[-1]:
+            a, _, b, last = groups[-1][-1]
+            if abs(a+b-left-right) > 3*size:
+                groups.append([])
+            elif top-last > 1.2*size:
+                return []
+        groups[-1].append((left, top, right, bottom))
+    if len(groups) > 2 or any(len(group) < 3 for group in groups):
+        return []
+    boxes = []
+    for group in groups:
+        size = int(np.median([b-t for l, t, r, b in group]))
+        dx, dy = round(size*.45), round(size*.27)
+        x, y = max(0, min(line[0] for line in group)-dx), max(0, group[0][1]-dy)
+        r, b = min(w, max(line[2] for line in group)+dx), min(h, group[-1][3]+dy)
+        if boxes and boxes[-1][3] > y:
+            return []
+        block = detect(rgb[y:b, x:r])
+        if not block or len(block.lines) != len(group):
+            return []
+        boxes.append((x, y, r, b, block))
+    return boxes
+
+
+def _side_blocks(rgb):
+    """Split staggered columns only at a completely clear gutter."""
+    h, w = rgb.shape[:2]
+    if not (160 <= w <= 850 and 70 <= h <= 480):
+        return []
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    _, labels = cv2.connectedComponents((gray < 232).astype(np.uint8))
+    edge = np.unique(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    ink = (gray < 155) & ~np.isin(labels, edge)
+    cols = np.flatnonzero(ink.any(axis=0))
+    gaps = [(b-a, a, b) for a, b in zip(cols, cols[1:]) if b-a >= 10 and a > .22*w and b < .78*w]
+    if not gaps:
+        return []
+    _, a, b = max(gaps)
+    split = int((a+b)//2)
+    result = []
+    for left, right in ((0, split), (split, w)):
+        ys, xs = np.where(ink[:, left:right])
+        x, y = max(left, left+int(xs.min())-9), max(0, int(ys.min())-7)
+        r, bottom = min(right, left+int(xs.max())+10), min(h, int(ys.max())+8)
+        block = detect(rgb[y:bottom, x:r], paired=True)
+        if not block:
+            return []
+        result.append((x, y, r, bottom, block))
+    first, second = result
+    if abs(first[1]-second[1]) < min(first[4].mask.height, second[4].mask.height):
+        return []
+    return sorted(result, key=lambda item: item[1])
+
+
+def _dense_fragment(gray, box):
+    """Small isolated proposal surrounded by a much larger field of print."""
+    x, y, w, h = box
+    if w > 3*h or h > 90:
+        return False
+    crop = gray[max(0, y-130):y+h+130, max(0, x-200):x+w+200]
+    if np.mean(crop > 190) < .6:
+        return False
+    stats = cv2.connectedComponentsWithStats((crop < 145).astype(np.uint8))[2][1:]
+    glyphs = stats[(stats[:, 3] >= 5) & (stats[:, 3] <= 24) & (stats[:, 2] <= 32)]
+    if len(glyphs) < 150:
+        return False
+    # Require small letter components across many rows on both axes.
+    bins = np.histogram2d(glyphs[:, 1], glyphs[:, 0], bins=(6, 4), range=((0, crop.shape[0]), (0, crop.shape[1])))[0]
+    return np.count_nonzero(bins >= 4) >= 16 or np.all((bins >= 10).sum(axis=1) >= 2)
+
+
+def _protect_fragments(pixels, records):
+    small = [r for r in records if r["status"] == "offen" and r.get("glyph_mask") in ("floating", "outline")]
+    if not small:
+        return
+    gray = cv2.cvtColor(pixels, cv2.COLOR_RGB2GRAY)
+    for row in small:
+        x, y, w, h = row["box"]
+        reason = None
+        if _dense_fragment(gray, row["box"]):
+            reason = "Einzelfragment in dichtem Kleindruck"
+        elif row["glyph_mask"] == "outline" and any(
+                other is not row and other["glyph_mask"] == "outline" and abs(y-b) < .3*h
+                and min(abs(x+w-a), abs(a+u-x)) < .3*h for other in small for a,b,u,v in [other["box"]]):
+            # Only block if the same baseline visibly continues outside the recognized group.
+            group = [r["box"] for r in small if r["glyph_mask"] == "outline" and abs(r["box"][1]-y) < .3*h]
+            l, r = min(a for a,b,u,v in group), max(a+u for a,b,u,v in group)
+            for strip in (gray[y:y+h, max(0,l-2*h):l], gray[y:y+h, r:r+2*h]):
+                if strip.size and np.mean(strip>230) > .62 and np.sum((strip<130).any(axis=0)) > .65*h:
+                    reason = "Unvollständige Schriftzeile neben weiteren Buchstaben"
+        if reason:
+            row.update(status="ocr_unsicher", reason=reason)
+            row.pop("text_confirmed", None)
+
+
+
+def _recover_blocks(pixels, records, assets, tesseract):
+    for i in range(len(records)-1, -1, -1):
+        row = records[i]
+        if (row["status"] != "ocr_unsicher" or row.get("baberu_recheck_status") != "kein_konsens"
+                or row.get("detector") not in (None, "koharu") or len(_words(row.get("original", ""))) < 5
+                or any(c.isdigit() for c in row.get("original", ""))
+                or any(row.get(k) for k in ("vertical", "sound_effect", "glyph_mask", "position_warning",
+                                            "region_slice", "contact_dialogue", "corrected"))):
+            continue
+        x, y, w, h = row["box"]
+        crop = pixels[y:y+h, x:x+w]
+        if row.get("detector") and detect(crop):
+            continue
+        blocks = _paragraph_boxes(crop)
+        side_by_side = not blocks
+        if side_by_side:
+            blocks = _side_blocks(crop)
+        if not blocks:
+            continue
+        recovered = []
+        for l, t, r, b, block in blocks:
+            # Detector rectangles can overlap in the blank space between balloons.
+            # Require a full horizontal separator before accepting an overlap.
+            overlaps = [(c+v-y, max(l,a-x), min(r,a+u-x)) for other in records if other["status"] == "offen"
+                        for a, c, u, v in [other["box"]] if min(x+r, a+u) > max(x+l, a)
+                        and min(y+b, c+v) > max(y+t, c)]
+            if overlaps:
+                top = t + block.lines[0][1]
+                if max(overlaps)[0] > top + block.mask.height//2 or t < 2:
+                    break
+                if any(np.any(crop[t-2:t+2, left:right].min(axis=2) < 155) for _, left, right in overlaps):
+                    break
+            text = confirm(block, "", assets, tesseract, verified=False)
+            if not text and len(blocks) == 2:
+                # Straighten italic strokes for the independent reader only.
+                height, width = block.patch.shape
+                straight = cv2.warpAffine(block.patch, np.float32([[1, .2, -.1*height], [0, 1, 0]]),
+                                           (width, height), borderValue=255)
+                witness = _witness(replace(block, patch=straight), tesseract, assets)
+                text = confirm(block, "", assets, tesseract, verified=False, witness=witness)
+            if not text:
+                break
+            recovered.append(dict(box=[x+l, y+t, r-l, b-t], status="offen", reader="baberu",
+                                  original=text, panel=row.get("panel"), glyph_mask="plain_paragraph",
+                                  text_confirmed=True, baberu_recheck_status="bestätigt",
+                                  reason="Vollständige Zeilen nach Ausrichtung getrennt und gegengeprüft"))
+        else:
+            if side_by_side:
+                if _words(" ".join(r["original"] for r in recovered)) != _words(row["original"]):
+                    continue
+                for item in recovered:
+                    item["paired_paragraph"] = True
+            records[i:i+1] = recovered
+
+
+
+def confirm(found, original, assets, tesseract, *, verified, witness=None):
+    if witness is None:
+        witness = _witness(found, tesseract, assets)
     if len(witness) != len(found.lines) or any(c.isdigit() for c in " ".join(witness)):
         return None
     if verified and _words(original) == _words(" ".join(witness)):
@@ -218,14 +413,94 @@ def confirm(found, original, assets, tesseract, *, verified):
         first = read(4)
         second = read(8) if _words(first) != _words(expected) else ""
         line = _vote(first, second, expected) or _word_retry(image, first, second, expected, assets)
+        if not line and not any(c.isdigit() for c in first+second):
+            line = _halves(image, expected, assets)
         if not line or not re.fullmatch(r"[a-zA-Z ,.!?*'’…:“”;/\"-]+", line):
             return None
         lines.append(line)
     return " ".join(lines)
 
 
+def _fill_line_gaps(pixels, records, assets, tesseract):
+    """Check isolated short line boxes between vertically adjacent balloons."""
+    for i in range(len(records)-2, 0, -1):
+        row = records[i]
+        if (row["status"] != "offen" or row.get("detector") != "koharu"
+                or row.get("glyph_mask") or not row.get("reading") or row.get("panel") is None):
+            continue
+        x, y, w, h = row["box"]
+        if not (20 <= h <= 55 and 4*h <= w <= 500):
+            continue
+        start = i
+        prior = records[i-1]
+        a, b, u, v = prior["box"]
+        if (i >= 2 and prior.get("glyph_mask") == "floating" and x <= a and a+u <= x+w
+                and b < y <= b+v and abs(2*a+u-2*x-w) < h):
+            start -= 1
+        if start == 0:
+            continue
+        group = records[start:i+1]
+        if any(not r.get("text_confirmed") or r["status"] != "offen" or r.get("panel") != row["panel"]
+               or any(r.get(k) for k in ("vertical", "sound_effect", "corrected", "position_warning",
+                                            "region_slice", "contact_dialogue")) for r in group):
+            continue
+        upper, lower = records[start-1], records[i+1]
+        if any(r["status"] != "offen" or r.get("panel") != row["panel"]
+               or r["box"][0] >= x+w or sum(r["box"][::2]) <= x for r in (upper, lower)):
+            continue
+        top = sum(upper["box"][1::2])
+        bottom = lower["box"][1]
+        if not (0 <= group[0]["box"][1]-top <= 1.6*h and 0 <= bottom-y-h <= 1.6*h
+                and 2.4*h <= bottom-top <= 4*h):
+            continue
+        if any(j < start or j > i for j, other in enumerate(records)
+               for l, t, width, height in [other["box"]]
+               if other["status"] == "offen" and l < x+w and l+width > x and t < bottom and t+height > top):
+            continue
+        block = detect(pixels[top:bottom, x:x+w])
+        if not block or len(block.lines) <= len(group):
+            continue
+        # A newly read block must include the known lines at their actual positions.
+        witness = _witness(block, tesseract, assets)
+        if len(witness) != len(block.lines):
+            continue
+        aligned = True
+        for part in group:
+            _, t, _, height = part["box"]
+            matching = [line for line, (_, a, _, b) in zip(witness, block.lines)
+                        if t <= top+(a+b)/2 < t+height]
+            if len(matching) != 1 or SequenceMatcher(None, _words(part["original"]),
+                                                    _words(matching[0])).ratio() < .6:
+                aligned = False
+                break
+        if not aligned:
+            continue
+        text = confirm(block, "", assets, tesseract, verified=False, witness=witness)
+        if text:
+            records[start:i+1] = [dict(box=[x, top, w, bottom-top], original=text, status="offen",
+                                      panel=row["panel"], reader="baberu", glyph_mask="plain_paragraph",
+                                      text_confirmed=True, baberu_recheck_status="bestätigt",
+                                      reason="Fehlende Zeilen zwischen benachbarten Blasen ergänzt")]
+
+
+
 def review(pixels, records, assets, tesseract):
+    _recover_blocks(pixels, records, assets, tesseract)
+    _protect_fragments(pixels, records)
+    for row in records:
+        if (row.get("detector") == "koharu" and row["status"] == "offen" and row.get("text_confirmed")
+                and row.get("reading") and not any(row.get(k) for k in (
+                    "position_warning", "sound_effect", "glyph_mask", "contact_dialogue", "region_slice", "vertical"))
+                and len(_words(row.get("original", ""))) >= 5):
+            x, y, w, h = row["box"]
+            if 48 <= h <= 110 and w >= 2*h:
+                block = detect(pixels[y:y+h, x:x+w], paired=True)
+                if block and len(block.lines) == 2:
+                    witness = _witness(block, tesseract, assets)
+                    if len(witness) == 2 and _words(" ".join(witness)) == _words(row["original"]):
+                        row["plain_pair_verified"] = True
     _join_fragments(pixels, records, assets, tesseract)
+    _fill_line_gaps(pixels, records, assets, tesseract)
     for row in records:
         original = row.get("original") or ""
         verified = row["status"] == "offen" and row.get("text_confirmed") and bool(row.get("reading"))

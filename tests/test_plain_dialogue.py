@@ -113,3 +113,73 @@ class PlainDialogueTests(TestCase):
                 self.assertEqual([r["status"] for r in records], ["übersetzt" if force else "tinte_am_rand"]*2)
                 art = self.rgb[:, :, 0] == 32
                 self.assertTrue(np.array_equal(np.asarray(result)[art], self.rgb[art]))
+
+    def test_long_line_halves_need_independent_word_agreement(self):
+        image = Image.new("L", (330, 18), 255)
+        draw = ImageDraw.Draw(image)
+        for x in range(0, 330, 7):
+            if x != 161:
+                draw.rectangle((x, 0, x+5, 16), fill=0)
+        expected = "Our little boat sailed away!"
+        with patch.object(pd.baberu, "read", side_effect=["Our little boat", "sailed away!",
+                                                         "Our big boat", "sailed away!"]):
+            self.assertEqual(pd._halves(image, expected, Path(".")), expected)
+            self.assertIsNone(pd._halves(image, expected, Path(".")))
+
+    def test_staggered_pair_requires_both_transcripts(self):
+        rgb = np.full((196, 370, 3), 255, np.uint8)
+        for left, top, count in [(20, 15, 2), (196, 72, 3)]:
+            for y in range(top, top+count*26, 26):
+                for x in range(left, left+132, 11):
+                    rgb[y:y+17, x:x+6] = 0
+        row = dict(self.row, box=[0, 0, 370, 196], original="Can you see it? It is over there.")
+        rows = [row]
+        with patch.object(pd, "confirm", side_effect=["Can you see it?", "It is over here."]):
+            pd._recover_blocks(rgb, rows, Path("."), "tesseract")
+        self.assertEqual(rows, [row])
+        with patch.object(pd, "confirm", side_effect=["Can you see it?", "It is over there."]):
+            pd._recover_blocks(rgb, rows, Path("."), "tesseract")
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(r["paired_paragraph"] for r in rows))
+        self.assertLessEqual(sum(rows[0]["box"][::2]), rows[1]["box"][0])
+
+    def test_dense_print_suppresses_fragment_but_not_regular_dialogue(self):
+        rgb = np.full((400, 600, 3), 255, np.uint8)
+        for y in range(10, 380, 17):
+            for x in range(10, 580, 9):
+                rgb[y:y+11, x:x+4] = 0
+        rows = [dict(box=[240, 150, 70, 45], status="offen", glyph_mask="floating", text_confirmed=True),
+                dict(box=[10, 10, 550, 330], status="offen", detector="koharu")]
+        pd._protect_fragments(rgb, rows)
+        self.assertEqual(rows[0]["status"], "ocr_unsicher")
+        self.assertNotIn("text_confirmed", rows[0])
+        self.assertEqual(rows[1]["status"], "offen")
+
+    def test_outline_with_unclaimed_letters_stays_whole(self):
+        rows = [dict(box=[x, 25, 80, 32], status="offen", glyph_mask="outline") for x in (100, 182)]
+        rgb = np.full((80, 360, 3), 255, np.uint8)
+        pd._protect_fragments(rgb, rows)
+        self.assertTrue(all(r["status"] == "offen" for r in rows))
+        rgb[33:48, 42:90:2] = 0
+        pd._protect_fragments(rgb, rows)
+        self.assertTrue(all(r["status"] == "ocr_unsicher" for r in rows))
+
+    def test_fill_missing_lines_only_around_matching_middle_text(self):
+        rgb = np.full((220, 280, 3), 255, np.uint8)
+        for y in (70, 99, 128):
+            for x in range(40, 240, 12):
+                rgb[y:y+18, x:x+6] = 0
+        rows = [dict(panel=1, status="offen", box=[30, 10, 220, 41]),
+                dict(panel=1, status="offen", box=[30, 90, 220, 35], detector="koharu",
+                     text_confirmed=True, original="waiting at the", reading={"language":"en"}),
+                dict(panel=1, status="offen", box=[30, 160, 220, 40])]
+        lines = ["I will be", "waiting at the", "station."]
+        with patch.object(pd, "_witness", return_value=lines), patch.object(
+                pd.baberu, "read", side_effect=lines) as reader:
+            rows[1]["original"] = "a different text"
+            pd._fill_line_gaps(rgb, rows, Path("."), "tesseract")
+            reader.assert_not_called()
+            rows[1]["original"] = lines[1]
+            pd._fill_line_gaps(rgb, rows, Path("."), "tesseract")
+        self.assertEqual(rows[1]["original"], " ".join(lines))
+        self.assertEqual(rows[1]["box"], [30, 51, 220, 109])

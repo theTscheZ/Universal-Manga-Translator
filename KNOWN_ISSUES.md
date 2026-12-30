@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
+
+Sichtbare Ersetzungen belegen keine vollständige Lesung. Kleine Ausrufe, Geräusche und dekorative Beschriftungen können im Original bleiben. Titel mit fragmentarischer Erkennung bleiben teilweise ganz unübersetzt. Die automatische Kontrolle benachbarter Textzeilen braucht klare Abstände und zusammenhängende helle Flächen. Bei der lokalen Übersetzung bleiben Wortwahl und Namen fehlerhaft. Alle drei neuen Kapitel endeten mit Warnungen.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 „Text ersetzen“ verwendet gespeicherte Lesungen und Übersetzungen. Frühere Lesefehler erfordern eine Korrektur oder neue OCR. Randersetzung bleibt ein Versuch. Wenn Buchstaben, Zeichnung und Satzzeichen nicht sicher trennbar sind, bleibt der Text im Original. Uneindeutige Wortlücken, mehrere widersprüchliche Lesungen und uneinheitliche Schriftgrößen können die Absatzprüfung verhindern. Beim erneuten vollständigen Aufbau der Prüfkopie änderten sich Schriftpixel auch auf anderen Seiten. Die Ursache ist noch offen.

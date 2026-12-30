@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
+
+Drei vollständige englische Folgen von David Revoy und Mitwirkenden, CC BY 4.0, aus dem offiziellen [Quellverzeichnis](https://www.peppercarrot.com/0_sources/). Folgen 15, 16 und 17 mit 10, 8 und 9 Seiten einschließlich Titel und Abspann. Vorab Stichworte und Schutzseiten anhand der Bilder erfasst, keine vollständigen Transkripte. Lokale isolierte Windows-Warteschlange mit Koharu und Baberu-Bildencoder auf CUDA, Bergamot und aktivierter Randersetzung. Baseline b132b6f in 52,4 / 75,1 / 71,4 s, erneute vollständige Läufe in 49,5 / 81,6 / 68,6 s. Anschließend Folge 16 PDF-Seite 5 mit der letzten Ergänzung erneut ab OCR bis zum Export verarbeitet. Keine manuellen Textkorrekturen.
+
+Auf Erzählseiten 0 → 0, 38 → 41 und 23 → 25 eingesetzte Regionen. Regionen sind keine Dialoge. Zwei früher getrennt gesetzte Zeilen in Folge 16 sind nun Teil eines vollständigen Absatzes. Vier weitere Absatzteile auf PDF-Seite 3 und das Blasenpaar in Folge 17 auf PDF-Seite 6 sichtbar eingesetzt. Alle acht dialogfreien Erzählseiten in Folge 15 und alle drei Abspannseiten pixelgleich zum Original vor PDF-Komprimierung. Auf den Abspannseiten vorher fünf falsche Ersetzungen. Zwei unvollständige Titel bleiben jetzt im Original. Alle drei Aufträge mit Warnungen. Automatische PDF-Seitenzahl und Abmessungen geprüft, eingesetzte Ausschnitte und Problemstellen visuell gesichtet. Kein Nachweis einer vollständigen Lokalisierung.
+
+141 gezielte Tests bestanden. Vergleich der Gegenprüfung mit b132b6f auf gespeicherten Regionen der Folgen 11–14 und 28 älteren Kontrollen. Abweichungen außer neuer Maskenbestätigung bei 11/07 und 12/03, kein vollständiger neuer Bildvergleich dieser älteren Kapitel. Prüfdateien unter %USERPROFILE%/Manga-Pruefungen/Automatik-b132b6f.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 Pepper & Carrot Folge 11, vierte Erzählseite (PDF-Seite 5). Die alte gespeicherte Probe hatte die Randersetzung ausgeschaltet. Auch bei aktiviertem Schalter brach der alte Satz vor der Reparatur einer nur teilweise abgedeckten Interpunktion ab. Zwei Teilregionen enthielten eine falsche Wortlesung und einen Punkt statt Ausrufezeichen. Tesseract las den Absatz korrekt. Baberu scheiterte auch mit variierendem Zeilenrand, bestätigte das strittige Wort dagegen einzeln und mit Nachbarn.
