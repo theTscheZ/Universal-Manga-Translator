@@ -11,7 +11,7 @@ from .staged_chapter import original_location
 from .workflow import replay_scope, work_directory, workspace_for
 
 
-def request_restart(queue_path, identifier, step, pages, current):
+def request_restart(queue_path, identifier, step, pages, current, correction=None):
     if step not in REPLAY_STAGES:
         raise ValueError("Dieser Verarbeitungsschritt kann nicht wiederholt werden.")
     with Queue(queue_path) as queue, queue.db:
@@ -35,6 +35,16 @@ def request_restart(queue_path, identifier, step, pages, current):
                        "render": ("force_text_at_edge",)}.get(step, ())
         settings["restart_request"] = {"step": step, "pages": pages,
                                        "preferences": {key: current[key] for key in preferences if key in current}}
+        if correction is not None:
+            if (step != "render" or not pages.isdecimal() or settings.get("passthrough")
+                    or job["status"] not in {"completed", "completed_with_warnings", "waiting"}):
+                raise ValueError("Nur fertig übersetzte, ruhende Aufträge lassen sich bearbeiten.")
+            number = int(pages)
+            row = next((r for r in queue.pages(identifier) if r["number"] == number), None)
+            from .corrections import revision
+            if not row or revision(job, row, queue.drafts(identifier).get(number)) != correction["revision"]:
+                raise ValueError("Seitenstand geändert. Bitte die Kapitelkontrolle neu öffnen.")
+            settings["restart_request"].update(correction=correction, preferences={})
         # There is only one worker. A running stage sees queued and stops at
         # its next checkpoint; only the next invocation invalidates its data.
         queue.db.execute("UPDATE jobs SET status='queued', settings=?, error=NULL WHERE id=?",
@@ -154,6 +164,13 @@ def _prepare(queue, job, settings):
             else:
                 raise ValueError(f"Deutsche Fassung fehlt auf Seite {number}. Starte zuerst ab Übersetzen.")
 
+    if change := request.get("correction"):
+        from .corrections import corrected
+        number, = selected
+        with formats.chapter_pages(original) as descriptors:
+            size = descriptors[number-1][1]().size
+        drafts_to_restore[number] = corrected(job, rows[number], drafts.get(number), change, size)
+
     discard = selected if step != "export" else ()
     if published:
         _clear_generated(output, page_root, discard, required, rows, job, settings, check_only=True)
@@ -197,6 +214,10 @@ def _prepare(queue, job, settings):
                          ((identifier, number, encode(draft)) for number, draft in drafts_to_restore.items()))
     settings = {**settings, **request["preferences"]}
     settings.pop("restart_request")
+    if request.get("correction"):
+        settings["local_correction"] = True
+    else:
+        settings.pop("local_correction", None)
     queue.db.execute("UPDATE jobs SET settings=? WHERE id=?", (encode(settings), identifier))
     queue.db.execute("INSERT OR REPLACE INTO workflow VALUES (?, ?, 'full')", (identifier, start))
     queue.db.execute("DELETE FROM activity WHERE job=?", (identifier,))

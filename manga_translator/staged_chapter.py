@@ -265,6 +265,10 @@ def _export(queue, job, settings, started, page_directory, work, stage_directory
     if queue.publish(identifier, stage_directory, output, report, settings):
         cleanup_workspace(work)
         print(f"PDF: {output / pdf}", flush=True)
+        # Also cover a reset of the final override and subsequent exports with edits.
+        if settings.get("local_correction") or any(region.get("corrected")
+                for item in report["pages"] for region in item["regions"]):
+            return
         from .cloud_library import upload_after_export
         upload_after_export(queue.path, identifier, settings)
 

@@ -1703,10 +1703,10 @@ class Desktop:
             "Die Originalbilder bleiben erhalten. Danach laufen die folgenden Schritte automatisch.",
             parent=parent or self.root, default="no")
 
-    def _replay_comparison(self, identifier, step, number):
+    def _replay_comparison(self, identifier, step, number, correction=None):
         job = self.jobs.get(identifier)
         if not job or not self._confirm_restart(job, step, str(number)):
-            return
+            return False
         view = self.tabs["Seitenvergleich"]
         revision = view.generation
         view.begin_replay(step, number)
@@ -1730,7 +1730,8 @@ class Desktop:
             except (OSError, ValueError, sqlite3.Error) as error:
                 failed(str(error))
 
-        self._task(lambda: self.service.restart_stage(identifier, step, str(number)), queued, failed)
+        self._task(lambda: self.service.restart_stage(identifier, step, str(number), correction), queued, failed)
+        return True
 
     def _submit_replay(self, job, step, pages, parent=None):
         if self._replay_submission:

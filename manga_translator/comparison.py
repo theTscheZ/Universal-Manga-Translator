@@ -1,4 +1,4 @@
-"""Read-only, synchronized source/render view with clickable OCR coordinates."""
+"""Synchronized source/render view with clickable OCR coordinates."""
 
 import json
 from dataclasses import dataclass
@@ -63,6 +63,8 @@ def pages_for(path, identifier):
 def _text_spots(analysis, draft, result):
     if not analysis:
         return ()
+    from .corrections import effective
+    analysis, draft = effective(analysis, draft)
     lines = result.get("regions", [])
     translations = iter(draft.get("translations", []))
     spots = []
@@ -252,6 +254,8 @@ class ComparisonView(ttk.Frame):
         self.spot_status = tk.StringVar()
         self.spot_label = SelectableLabel(sidebar, textvariable=self.spot_status, wraplength=210, style="Muted.TLabel")
         self.spot_label.pack(anchor="w", pady=(6, 12))
+        self.edit_button = ttk.Button(sidebar, text="Kapitel kontrollieren", command=self._review)
+        self.edit_button.pack(fill="x", pady=(0, 5))
         self.render_button = ttk.Button(sidebar, text="Text ersetzen", style="Accent.TButton",
                                         command=lambda: self._start_replay("render"))
         self.render_button.pack(fill="x", pady=(0, 5))
@@ -371,6 +375,7 @@ class ComparisonView(ttk.Frame):
         usable = free and not self.busy and self.page is not None and self.page.number == n
         self.ocr_button.configure(state="normal" if usable and not self.passthrough else "disabled")
         renderable = usable and (self.passthrough or self.page.has_draft or any(spot.german for spot in self.page.spots))
+        self.edit_button.configure(state="normal" if usable and not self.passthrough else "disabled")
         self.render_button.configure(state="normal" if renderable else "disabled")
         if self.page and self.page.continue_translation:
             if not self.translate_button.winfo_manager():
@@ -378,6 +383,10 @@ class ComparisonView(ttk.Frame):
             self.translate_button.configure(state="normal" if usable else "disabled")
         else:
             self.translate_button.pack_forget()
+
+    def _review(self):
+        from .review import Review
+        Review(self)
 
     def begin_replay(self, action, number):
         self.replay_pending = (None, action, number)

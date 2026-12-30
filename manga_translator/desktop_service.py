@@ -54,6 +54,8 @@ def catalog_status(job, status, options):
 
 def text_stage_status(region, rendered, german):
     status = rendered.get("status", region.get("status"))
+    if status == "manuell_beibehalten":
+        return "Original manuell beibehalten"
     if status == "übersetzt":
         if rendered.get("cleanup") == "rand_erzwungen":
             return "Im Bild eingesetzt · Zeichnung am Rand lokal übermalt"
@@ -197,9 +199,9 @@ class DesktopService:
     def replay_stage(self, identifier, step, pages):
         return create_test(self.queue, identifier, step, pages, self._options(self.settings(), False))
 
-    def restart_stage(self, identifier, step, pages):
+    def restart_stage(self, identifier, step, pages, correction=None):
         from .restart import request_restart
-        return request_restart(self.queue, identifier, step, pages, self._options(self.settings(), False))
+        return request_restart(self.queue, identifier, step, pages, self._options(self.settings(), False), correction)
 
     def chapter_text(self, identifier, *, details=False):
         with Queue(self.queue) as queue:
@@ -211,7 +213,8 @@ class DesktopService:
                 if not item["analysis"] or (scope is not None and number not in scope):
                     continue
                 draft = drafts.get(number, {})
-                analysis = json.loads(item["analysis"])
+                from .corrections import effective
+                analysis, draft = effective(json.loads(item["analysis"]), draft)
                 final = json.loads(item["result"])["regions"] if item["result"] else []
                 translations = iter(draft.get("translations", []))
                 lines = []

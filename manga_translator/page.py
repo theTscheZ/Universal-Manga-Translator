@@ -1859,7 +1859,12 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 try_force = bool(force_text_at_edge and proposal.get("text_confirmed")
                                  and not proposal.get("position_warning"))
                 options = dict(custom_fonts=custom_fonts, dry_run=dry_run, compact=try_force)
-                if proposal.get("glyph_mask") == "plain_paragraph":
+                if proposal.get("glyph_mask") == "manual":
+                    parent = detector.rectangle(box)
+                    found = bubble_lettering.manual_candidate(pixels, box, proposal.get("previous_box"))
+                    status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts, **options)
+                                             if found else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "plain_paragraph":
                     parent = detector.rectangle(box)
                     block = plain_dialogue.detect(parent.crop(pixels))
                     status, style, method = (bubble_lettering.replace(pixels, parent, block.mask, text, fonts, **options)

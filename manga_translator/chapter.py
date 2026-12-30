@@ -47,14 +47,15 @@ def _report(queue, job, settings, elapsed):
         records.append(record)
         statuses = [region["status"] for region in record["regions"]]
         totals["translated"] += statuses.count("übersetzt")
-        totals["unchanged"] += statuses.count(page.UNCHANGED)
+        totals["unchanged"] += statuses.count(page.UNCHANGED) + statuses.count("manuell_beibehalten")
         totals["sound_effects"] += statuses.count("soundeffekt") + sum(
             region["status"] == page.UNCHANGED and bool(region.get("sound_effect"))
             for region in record["regions"])
         totals["sound_effects_translated"] += sum(region.get("sound_effect", False)
                                                   and region["status"] == "übersetzt"
                                                   for region in record["regions"])
-        totals["uncertain"] += sum(status not in {"übersetzt", page.UNCHANGED, "soundeffekt"} for status in statuses)
+        totals["uncertain"] += sum(status not in {"übersetzt", page.UNCHANGED, "soundeffekt",
+                                                   "manuell_beibehalten"} for status in statuses)
         totals["tight_typesetting"] += sum(region.get("tight_typesetting", False) for region in record["regions"])
         totals["forced_edge"] += sum(region.get("cleanup") == "rand_erzwungen" for region in record["regions"])
         totals["pages_without_translation"] += not ({"übersetzt", page.UNCHANGED} & set(statuses))
@@ -227,9 +228,26 @@ def _draft_page(load, analysis, context, engine, number, settings, assets, *, pr
 
 
 def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
-    original = load()
+    from .corrections import effective
+    analysis, draft = effective(analysis, draft)
     transcript = draft["transcript"]
     timing = draft["timing"]
+    image, regions, render_time = render_draft(load(), analysis, draft, settings, assets)
+    start = perf_counter()
+    temp = path.with_suffix(".tmp")
+    image.save(temp, format="PNG")
+    temp.replace(path)
+    return {
+        "number": number, "language": analysis["language"], "regions": regions,
+        "seconds": {**analysis["seconds"], "translation": timing, "cleanup_and_render": render_time,
+                    "png": page.seconds(start)},
+        "source": name, "output": f"pages/{path.name}",
+        **({"dialogue_transcript": transcript} if transcript else {}),
+    }
+
+
+def render_draft(original, analysis, draft, settings, assets):
+    transcript = draft["transcript"]
     if settings.get("passthrough"):
         image, regions, render_time = original, [], 0.0
     else:
@@ -244,17 +262,7 @@ def _typeset_page(load, analysis, draft, number, name, settings, path, assets):
                               if proposal["status"] == "offen"]
         for entry, result in zip(transcript, translated_regions, strict=True):
             result["bubble_index"] = entry["index"]
-    start = perf_counter()
-    temp = path.with_suffix(".tmp")
-    image.save(temp, format="PNG")
-    temp.replace(path)
-    return {
-        "number": number, "language": analysis["language"], "regions": regions,
-        "seconds": {**analysis["seconds"], "translation": timing, "cleanup_and_render": render_time,
-                    "png": page.seconds(start)},
-        "source": name, "output": f"pages/{path.name}",
-        **({"dialogue_transcript": transcript} if transcript else {}),
-    }
+    return image, regions, render_time
 
 
 def _render_page(load, analysis, context, engine, number, name, settings, path, assets):

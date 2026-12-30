@@ -20,6 +20,38 @@ class Candidate:
     leading_dash: bool = False
 
 
+def manual_candidate(pixels, box, previous_box=None):
+    """Only accept isolated, text-sized components on flat, near-white paper."""
+    x, y, w, h = box
+    crop = pixels[y:y+h, x:x+w]
+    if min(w, h) < 12 or crop.shape[:2] != (h, w) or np.ptp(crop, axis=2).max() > 18:
+        return None
+    if previous_box:
+        # Do not let a tighter frame strand part of the old text.
+        a, b, c, d = previous_box
+        old = pixels[b:b+d, a:a+c]
+        rows, cols = np.where(old.min(axis=2) < 210)
+        if np.any((cols+a < x) | (cols+a >= x+w) | (rows+b < y) | (rows+b >= y+h)):
+            return None
+    gray = crop.min(axis=2)
+    if min(gray[:2].min(), gray[-2:].min(), gray[:, :2].min(), gray[:, -2:].min()) < 230:
+        return None
+    ink = (gray < 155).astype(np.uint8)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    heights = stats[1:, 3]
+    if np.sum(heights >= 5) < 3 or ink.mean() > .38:
+        return None
+    size = int(np.median(heights[heights >= 5]))
+    if (heights.max() > 2*size or stats[1:, 2].max() > 3*size
+            or np.any(stats[1:, 4] > 2*size*size)):
+        return None
+    erase = cv2.dilate(ink, np.ones((5, 5), np.uint8)) > 0
+    paper = gray[~erase]
+    if paper.size < .25*w*h or paper.min() < 228 or np.percentile(paper, 10) < 246:
+        return None
+    return Candidate(ink > 0, erase, np.ones_like(ink), size)
+
+
 def row_candidate(gray, region, *, split=False):
     """Reconstruct horizontal lines on plain paper without OCR word boxes."""
     crop = region.crop(gray)
