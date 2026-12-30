@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## Kurze Ausrufe und Blasengrenzen
+
+Vollständige Neuläufe von Pepper & Carrot (David Revoy und Mitwirkende, CC BY 4.0) mit Koharu und Baberu-Bildencoder auf CUDA, Bergamot und aktivierter Randersetzung. Folge 16 mit acht Seiten in 78,4 s, Folge 17 mit neun Seiten in 68,6 s. Beide mit Warnungen, keine manuelle Nachbearbeitung. PDF-Vergleich gegen Automatik-b132b6f/fresh pixelgleich auf 15 von 17 Seiten. Die beiden erwarteten Änderungen visuell geprüft. Ausgaben unter %USERPROFILE%/Manga-Pruefungen/Blasen-58ba13e.
+
+Die OCR lokalisierte in der Doppelblase alle vier Wörter. Eine helle Hautfläche lag innerhalb der bisherigen Satzmaske. Die neue Eingrenzung hält beide deutschen Textgruppen im weißen Innenraum. Die zuvor fehlenden kurzen ersten Zeilen in zwei anderen Dialogen liegen oberhalb der ursprünglichen Koharu-Rahmen. Die erweiterte Prüfung findet beide einschließlich Satzzeichen. Bergamot erzeugte auch ohne OCR bei kurzen Ausrufen zusätzliche Sätze, die durch lokale Kontrollübersetzungen hier entfielen. Der Zeilenumbruch entspricht noch nicht durchgehend der Vorlage.
+
+165 gezielte Tests bestanden. Gegenprüfung auf gespeicherten Regionen von 33 weiteren Seiten und 28 älteren Kontrollen. Als zusätzlicher Fund wurde auf Folge 14 Bild 06 ein zuvor fehlendes „Well?“ am Original bestätigt. Dies ist keine vollständige erneute Bildabnahme der 61 Seiten.
+
 ## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
 
 Drei vollständige englische Folgen von David Revoy und Mitwirkenden, CC BY 4.0, aus dem offiziellen [Quellverzeichnis](https://www.peppercarrot.com/0_sources/). Folgen 15, 16 und 17 mit 10, 8 und 9 Seiten einschließlich Titel und Abspann. Vorab Stichworte und Schutzseiten anhand der Bilder erfasst, keine vollständigen Transkripte. Lokale isolierte Windows-Warteschlange mit Koharu und Baberu-Bildencoder auf CUDA, Bergamot und aktivierter Randersetzung. Baseline b132b6f in 52,4 / 75,1 / 71,4 s, erneute vollständige Läufe in 49,5 / 81,6 / 68,6 s. Anschließend Folge 16 PDF-Seite 5 mit der letzten Ergänzung erneut ab OCR bis zum Export verarbeitet. Keine manuellen Textkorrekturen.

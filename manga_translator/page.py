@@ -1925,7 +1925,8 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                                              if found else ("keine_tintenmaske", None, None))
                 elif proposal.get("glyph_mask") == "plain_paragraph":
                     parent = detector.rectangle(box)
-                    block = plain_dialogue.detect(parent.crop(pixels), paired=proposal.get("paired_paragraph", False))
+                    block = plain_dialogue.detect(parent.crop(pixels), paired=proposal.get("paired_paragraph", False),
+                                                  leading=proposal.get("leading_shout", False))
                     status, style, method = (bubble_lettering.replace(pixels, parent, block.mask, text, fonts, **options)
                                              if block else ("keine_tintenmaske", None, None))
                 elif proposal.get("glyph_mask") == "screen_dialogue":

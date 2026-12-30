@@ -1,5 +1,9 @@
 # Fortsetzung · Kapitel und Reader
 
+## Kurze Ausrufe und Blasengrenzen
+
+Aktuelle automatische PDFs unter %USERPROFILE%/Manga-Pruefungen/Blasen-58ba13e/library. Folge 16 PDF-Seite 6 und Folge 17 PDF-Seite 2 prüfen. Kurze erste Ausrufe, lokale Übersetzungswiederholungen und Platzierung auf hellen farbigen Flächen wurden überarbeitet. Weiter ganze Kapitel statt manueller Gestaltung priorisieren.
+
 ## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
 
 Vorrang hat der unbeaufsichtigte Ablauf bis zur fertigen PDF. Die manuelle Bearbeitung ist zurückgestellt. Siehe ROADMAP.md und %USERPROFILE%/Manga-Pruefungen/Automatik-b132b6f/Vergleich.html. Die neuen automatischen Ausgaben liegen unter fresh/library. Weitere unabhängige Kapitel und andere Zeichner prüfen. Besonders auf ausgelassene Rufe und Mischungen aus deutscher und englischer Schrift achten. Keine bezahlten Läufe, keine automatischen Uploads von Testmaterial.

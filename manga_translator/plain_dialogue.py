@@ -20,7 +20,7 @@ class Paragraph:
     lines: list
 
 
-def detect(rgb, *, paired=False):
+def detect(rgb, *, paired=False, leading=False):
     h, w = rgb.shape[:2]
     if not (95 <= w <= 550 and 48 <= h <= 360):
         return None
@@ -54,9 +54,9 @@ def detect(rgb, *, paired=False):
         top, bottom = int(band[0]), int(band[-1])+1
         cols = np.flatnonzero(letters[top:bottom].any(axis=0))
         left, right = int(cols[0]), int(cols[-1])+1
-        if (min(top, h-bottom, left, w-right) < 2 or right-left < 1.5*size
+        if (min(top, h-bottom, left, w-right) < 2 or right-left < (1.1 if leading else 1.5)*size
                 or np.diff(cols).max(initial=0) > size or abs(left+right-w) > 2*size
-                or protected[top:bottom, left:right].any()):
+                or (not leading and protected[top:bottom, left:right].any())):
             return None
         lines.append((left, top, right, bottom))
     near = cv2.dilate(letters.astype(np.uint8), kernel, iterations=2) > 0
@@ -484,6 +484,43 @@ def _fill_line_gaps(pixels, records, assets, tesseract):
 
 
 
+def _leading_shout(pixels, records, row, assets, tesseract):
+    """Recover a short first line missed by a single-line text detector."""
+    if (row.get("detector") != "koharu" or row["status"] != "offen" or not row.get("text_confirmed")
+            or any(row.get(k) for k in ("vertical", "sound_effect", "glyph_mask", "position_warning",
+                                         "contact_dialogue", "region_slice", "corrected"))
+            or not 1 <= len(_words(row["original"])) <= 5):
+        return
+    x, y, w, h = row["box"]
+    if not (24 <= h <= 90 and 2.5*h <= w <= 500 and y >= h):
+        return
+    if any(other is not row and other["status"] == "offen" and x < a+u and a < x+w
+           and y-h < b+v and b < y+h for other in records for a,b,u,v in [other["box"]]):
+        return
+    # The upper row must be outside the old box, with clear paper between
+    # both lines. Corner artwork is excluded by the connected rim mask.
+    block = detect(pixels[y-h:y+h, x:x+w], paired=True, leading=True)
+    if not block or len(block.lines) != 2:
+        return
+    (l,t,r,b), (left,top,right,bottom) = block.lines
+    if not (b <= h < top and r-l < .8*(right-left)
+            and block.mask.safe[b:top, l:r].all()):
+        return
+    witness = _witness(block, tesseract, assets)
+    if len(witness) != 2 or _words(witness[1]) != _words(row["original"]):
+        return
+    patch = Image.fromarray(block.patch[t:b, l:r])
+    first = baberu.read(ImageOps.expand(patch, border=4, fill=255), assets).strip()
+    if (not re.fullmatch(r"[a-zA-Z]{1,8}(?:[!?]+|\.{2,}|…)", first)
+            or unicodedata.normalize("NFKC", first).casefold() != unicodedata.normalize("NFKC", witness[0]).casefold()):
+        return
+    row.pop("reading", None)
+    row.update(original=first+" "+row["original"], box=[x, y-h, w, 2*h], leading_shout=True,
+               glyph_mask="plain_paragraph", paired_paragraph=True,
+               reason="Kurze erste Zeile im selben Blaseninneren zweimal bestätigt")
+
+
+
 def review(pixels, records, assets, tesseract):
     _recover_blocks(pixels, records, assets, tesseract)
     _protect_fragments(pixels, records)
@@ -502,6 +539,7 @@ def review(pixels, records, assets, tesseract):
     _join_fragments(pixels, records, assets, tesseract)
     _fill_line_gaps(pixels, records, assets, tesseract)
     for row in records:
+        _leading_shout(pixels, records, row, assets, tesseract)
         original = row.get("original") or ""
         verified = row["status"] == "offen" and row.get("text_confirmed") and bool(row.get("reading"))
         disputed = row["status"] == "ocr_unsicher" and row.get("baberu_recheck_status") == "kein_konsens"

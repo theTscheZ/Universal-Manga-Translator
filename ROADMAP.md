@@ -11,6 +11,10 @@ Der Nutzer wählt einen Manga und lässt die Kapitel unbeaufsichtigt verarbeiten
 
 Die Kapitelkontrolle dient zur Diagnose und für Ausnahmen. Sammelbearbeitung, manuelle Schriftgestaltung, manuelles Anlegen von Regionen und längere Änderungshistorie sind zurückgestellt. Frühere Prioritäten weiter unten sind historische Zwischenstände.
 
+## Kurze Ausrufe und Blasengrenzen
+
+Die automatische Prüfung kurzer Auftaktzeilen und der Platzierung in mehrteiligen Blasen ist umgesetzt. Bei weiteren Kapiteln die Grenzen heller Zeichnungen und Sprechblasen sowie echte Wiederholungen und gestotterte Anfänge mitprüfen. Die Priorität bleibt unbeaufsichtigte Verarbeitung.
+
 ## 30. Dezember 2026 · Getrennte Schlusszeilen und Randersetzung
 
 Die erste Reparatur abgetrennter Schlusszeilen und die Randersetzung bei unvollständigen Satzzeichen sind umgesetzt. Bei der Kapitelabnahme weiter getrennt prüfen, ob der Text vollständig erkannt, richtig übersetzt und sichtbar eingesetzt wurde. Offen bleiben bisher ungetestete Zeichner, ganz fehlende Regionen, Sammelkorrekturen und die manuelle Schriftgestaltung. Weitere Produktziele gelten unverändert.

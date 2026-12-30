@@ -1,5 +1,11 @@
 # Architektur
 
+## Kurze Ausrufe und Blasengrenzen
+
+Bei bestätigten kurzen englischen Koharu-Zeilen prüft plain_dialogue zusätzlich die Fläche direkt darüber. Zwei ausgerichtete Zeilen, ein heller Zwischenraum, übereinstimmende unabhängige Lesungen der ersten Zeile und eine passende zweite Zeile sind Voraussetzung für die Erweiterung. Die vollständige Maske wird beim Satz wieder aufgebaut. Bei Konturregionen auf farbigem Grund grenzt render die Satzfläche auf einen zusammenhängenden weißen Innenraum ein, wenn er alle lokalisierten Wörter umfasst. Eine Einschnürung im großen Zeilenabstand erlaubt getrennten Satz in zwei Blasenteilen. Die Löschmaske bleibt getrennt.
+
+Die lokale Bergamot-Verarbeitung prüft zusätzliche Ausrufe kurzer Sätze mit einer weiteren Übersetzung ohne Schlusszeichen. Für neu erkannte Vorsilben wird bei wiederholtem Einzelwort der Anfang der deutschen Fassung übernommen.
+
 ## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
 
 plain_dialogue prüft bei widersprüchlicher Lesung die freien Spalten und die Ausrichtung vollständiger Zeilen auf hellem Papier. Für versetzte Spalten müssen beide Lesungen gemeinsam zum Ausgangstext passen. Bei sehr breiten Zeilen werden kürzere Ausschnitte mit der unabhängigen Wortfolge abgeglichen. Die Nachprüfung einzelner Zeilen zwischen zwei Blasen erfordert passende Bildposition und Wortüberschneidung. Die Satzroutine kann bei Randkontakt für bestätigte Zweizeiler eine neue Buchstabenmaske berechnen. Kleine Freitextfragmente in dichtem Druck und unvollständige Konturschriftzeilen werden als unsicher gemeldet.

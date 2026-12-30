@@ -1054,6 +1054,41 @@ def _paper_specks(source, erase, safe):
     return erase | small[labels] if small.sum() >= 6 else erase
 
 
+def _paper_layout(source, mask, reading):
+    """Exclude pale artwork and balloon tails from the typesetting area."""
+    if reading.vertical or len(reading.words) < 2:
+        return mask, None
+    paper = (source.min(axis=2) >= 239) & (mask > 0)
+    if not .25 < paper.mean() < .96 or not np.any((mask > 0) & (np.ptp(source, axis=2) > 24)):
+        return mask, None
+    # Fill only enclosed holes (printed letters), never the outside of the contour.
+    contours, _ = cv2.findContours(paper.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    interior = np.zeros_like(mask)
+    cv2.drawContours(interior, [max(contours, key=cv2.contourArea)], -1, 255, cv2.FILLED)
+    if any(np.mean(interior[y:y+h, x:x+w] > 0) < .94 for x, y, w, h in reading.words):
+        return mask, None
+    height, width = mask.shape
+    rows = line_bounds(reading.words)
+    size = int(np.median([b-t for _, t, _, b in rows]))
+    radius = max(2, size//2)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*radius+1, 2*radius+1))
+    interior = cv2.morphologyEx(interior, cv2.MORPH_OPEN, kernel)
+    interior[mask == 0] = 0
+    if len(rows) >= 2:
+        gap, start, end = max((b[1]-a[3], a[3], b[1]) for a, b in zip(rows, rows[1:]))
+        if gap >= size and 0 < start < end < height:
+            widths = np.count_nonzero(interior, axis=1)
+            seam = start + int(np.argmin(widths[start:end]))
+            if widths[seam] < .8*min(widths[:start].max(), widths[end:].max()):
+                boxes = []
+                for top, bottom in ((0, seam), (seam, height)):
+                    yy, xx = np.where(interior[top:bottom])
+                    boxes.append((int(xx.min()), top+int(yy.min()), int(xx.max()+1), top+int(yy.max()+1)))
+                return interior, tuple(boxes)
+    return interior, None
+
+
+
 def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False, custom_fonts=None, *,
             dry_run=False, allow_edge_sliver=False, allow_rim_clip=False, compact=False,
             enclosed_paper=False):
@@ -1114,7 +1149,8 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     minimum = min(maximum, max(11, round(original_size * .85)))
     if height > width*1.5 and len(words) == 2 and original_size >= 40:
         minimum = min(minimum, round(original_size*.75))
-    boxes = None if region.detected_text else _stepped_caption(region.mask)
+    paper, lobes = (region.mask, None) if region.detected_text else _paper_layout(source, region.mask, reading)
+    boxes = None if region.detected_text else lobes or _stepped_caption(paper)
     printed = None if boxes or reading.vertical or tall_shout else source_lines(ink, words)
     if printed and printed.height > max(2.5 * original_size, 1.5 * max(w[3] for w in reading.words)):
         printed = None
@@ -1157,14 +1193,16 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
                 return result
         return _layout(words, mask, paths, maximum, min_size=font_floor, anchor_y=anchor_y)
 
-    margin = cv2.erode(region.mask, np.ones((13, 13), np.uint8),
+    margin = cv2.erode(paper, np.ones((13, 13), np.uint8),
                        borderType=cv2.BORDER_CONSTANT, borderValue=0) if boxes and padding > 6 else safe
+    if paper is not region.mask:
+        margin = cv2.bitwise_and(margin, cv2.erode(paper, np.ones((7, 7), np.uint8)))
     layout = fit(margin)
     tighter = False
     if layout is None:
         # Keep the contour untouched, but give a long German line the usable
         # inner rim before shrinking it below the normal relative font floor.
-        narrow = cv2.erode(region.mask, np.ones((5, 5), np.uint8),
+        narrow = cv2.erode(paper, np.ones((5, 5), np.uint8),
                            borderType=cv2.BORDER_CONSTANT, borderValue=0)
         if isolated is not None:
             narrow = np.where((narrow > 0) & isolated[2], 255, 0).astype(np.uint8)

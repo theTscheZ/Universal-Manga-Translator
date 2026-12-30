@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## Kurze Ausrufe und Blasengrenzen
+
+Die zusätzliche Suche oberhalb kurzer Einzelzeilen gilt bisher für helle englische Dialoge mit übereinstimmender Bildlesung. Stottern innerhalb einer Zeile, längere Vorsilben und mehrdeutige Grenzfälle bleiben offen. Die Eingrenzung der Satzfläche anhand weißen Papiers greift nur bei ausreichend klarer Trennung von farbiger Umgebung. Alte OCR-Daten enthalten übersehene Zeilen weiterhin. Ein reiner Neusatz kann nur die Platzierung bereits erkannter Wörter verbessern.
+
 ## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
 
 Sichtbare Ersetzungen belegen keine vollständige Lesung. Kleine Ausrufe, Geräusche und dekorative Beschriftungen können im Original bleiben. Titel mit fragmentarischer Erkennung bleiben teilweise ganz unübersetzt. Die automatische Kontrolle benachbarter Textzeilen braucht klare Abstände und zusammenhängende helle Flächen. Bei der lokalen Übersetzung bleiben Wortwahl und Namen fehlerhaft. Alle drei neuen Kapitel endeten mit Warnungen.

@@ -323,6 +323,30 @@ class Ollama(ContextualTranslator):
             raise RuntimeError(f"Ollama-Anfrage fehlgeschlagen ({self.model}): {error}") from error
 
 
+def _short_dialogue(engine, source, german, leading):
+    """Check added exclamations against a second local translation without punctuation."""
+    if leading:
+        stutter = re.fullmatch(r"([a-zA-Z])(\.{2,}|…)\s+([a-zA-Z]+)\b(.*)", source)
+        if stutter and stutter[1].casefold() == stutter[3].casefold():
+            body, = engine.translate("en", [stutter[3]+stutter[4]])
+            if body and body[0].isalpha():
+                return body[0]+stutter[2]+" "+body
+        shout = re.fullmatch(r"([a-zA-Z]+)(!+)\s+(.+)", source)
+        if shout:
+            first, rest = engine.translate("en", [shout[1], shout[3]])
+            if first.isalpha() and rest.strip():
+                return first+shout[2]+" "+rest
+    single = re.fullmatch(r"([a-zA-Z]+(?: [a-zA-Z]+)?)(!+)", source)
+    if single:
+        clauses = re.fullmatch(r"([^!?]+!+)\s+([^!?]+!+)", german.replace("**", ""))
+        if clauses:
+            check, = engine.translate("en", [single[1]])
+            if check.strip().casefold() == clauses[1].rstrip("!").strip().casefold():
+                return re.sub(r"(?<=!)\s+[^!]+!+", "", german, count=1)
+    return german
+
+
+
 class ChapterContext:
     def __init__(self, analyses, settings, previous, prior_terms=()):
         self.analyses = analyses
@@ -581,6 +605,8 @@ class ChapterContext:
                              and layout[j]["panel"] == layout[index]["panel"]]
                 nearby = [answer[j] if answer[j] is not None else translated[keys[j]] for j in neighbors]
                 german = dialogue.refine(engine, key[0], german, nearby)
+            if language == "en" and isinstance(engine, Bergamot) and not records[index].get("sound_effect"):
+                german = _short_dialogue(engine, key[0], german, records[index].get("leading_shout"))
             answer[index] = self._apply_terms(engine, language, key[0], german)
         if language == "en":
             _repeated_line(layout, answer)

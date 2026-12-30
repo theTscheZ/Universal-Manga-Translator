@@ -1,5 +1,11 @@
 # Changelog
 
+## Kurze Ausrufe und Blasengrenzen
+
+- Kurze übersehene Auftaktzeilen mit beiden lokalen Lesern prüfen und zusammen mit dem Dialog setzen.
+- Blasenspitzen und farbige Außenflächen beim Satz ausgrenzen und die Verengung zwischen Blasenteilen berücksichtigen.
+- Hinzugefügte Ausrufe bei Bergamot nachprüfen und ein gestottertes Einzelwort an den übersetzten Anfang anpassen.
+
 ## 30. Dezember 2026 · Unbeaufsichtigte Kapitelverarbeitung
 
 - Lange Zeilen in kürzeren Ausschnitten nachlesen und versetzte Dialoge auf hellem Papier getrennt einsetzen.
