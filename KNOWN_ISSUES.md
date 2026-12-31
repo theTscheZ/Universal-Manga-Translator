@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## Automatischer Schwarzweiß-Satz
+
+Im Kapitellauf auf 6d94e38 blieben fünf Regionen trotz vorhandener Übersetzung und aktivierter Randersetzung mit „tinte_am_rand“ stehen (6, 10, zweimal 14, 23). Darunter sind gut lesbare Dialoge. Auf 9 vermischt die Erkennung zwei Textspalten, auf 10 zieht sie eine Nachbarzeile in den Absatz. Auf 22 wurde ein mutmaßliches Geräusch in einer Blase trotz deaktivierter SFX-Übersetzung gesetzt. Unveränderte Übersetzungen können englische Berufsbezeichnungen enthalten.
+
 ## Kurze Ausrufe und Blasengrenzen
 
 Die zusätzliche Suche oberhalb kurzer Einzelzeilen gilt bisher für helle englische Dialoge mit übereinstimmender Bildlesung. Stottern innerhalb einer Zeile, längere Vorsilben und mehrdeutige Grenzfälle bleiben offen. Die Eingrenzung der Satzfläche anhand weißen Papiers greift nur bei ausreichend klarer Trennung von farbiger Umgebung. Alte OCR-Daten enthalten übersehene Zeilen weiterhin. Ein reiner Neusatz kann nur die Platzierung bereits erkannter Wörter verbessern.

@@ -1,5 +1,7 @@
 # Fortsetzung · Kapitel und Reader
 
+Schwarzweiß-Kapiteltest unter %USERPROFILE%/Manga-Pruefungen/Schwarzweiss-6d94e38. Zuerst edges.png und details.png ansehen. Fünf blockierte Ersetzungen auf sichere Trennung von Kontur, Nachbartext und Buchstaben prüfen. Danach zusammenhängende Textspalten und SFX in Blasen untersuchen. Vergleich mit echten lokalen Übersetzungen wiederholen. Keine pauschale Lockerung des Zeichnungsschutzes.
+
 ## Kurze Ausrufe und Blasengrenzen
 
 Aktuelle automatische PDFs unter %USERPROFILE%/Manga-Pruefungen/Blasen-58ba13e/library. Folge 16 PDF-Seite 6 und Folge 17 PDF-Seite 2 prüfen. Kurze erste Ausrufe, lokale Übersetzungswiederholungen und Platzierung auf hellen farbigen Flächen wurden überarbeitet. Weiter ganze Kapitel statt manueller Gestaltung priorisieren.

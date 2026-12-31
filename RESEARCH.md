@@ -1,5 +1,11 @@
 # Recherche und CPU-Benchmark
 
+## Schwarzweiß-Kapitellauf auf 6d94e38
+
+Privater Altbestand Tokyo Ghoul:re, Kapitel 2, vollständig neu durch die lokale Windows-Warteschlange mit Bergamot, aktivierter Randersetzung und deaktivierter SFX-Übersetzung. Koharu und Baberu-Bildencoder auf CUDA, 1270 Baberu-Lesungen, 352 s. PDF mit 24 lesbaren Seiten einschließlich Umschlag und Credits, Abschluss mit Warnungen. Lokaler Vergleich unter %USERPROFILE%/Manga-Pruefungen/Schwarzweiss-6d94e38/Vergleich.html mit details.png und edges.png.
+
+93/94 bisherige Referenzen aus zehn Seiten richtig zugeordnet und alphanumerisch richtig gelesen, davon 86 ersetzt und sieben mit identischem Zieltext. Frühere Satzproben verwendeten vorgegebene Übersetzungen. Zusätzlich 18/18 auf 22 und 23, aber nur 4/8 auf 14, 18 und 19. Alle 20 markierten Schutzflächen pixelgleich. Insgesamt 218 als übersetzt gemeldete Regionen mit Pixeländerung im Rahmen. Stichproben zeigen verbleibende Originaltexte. Keine Vollzählung aller Dialoge. Die neue Ausrufsuche ergänzte hier keine Zeile. Die Satzbegrenzung anhand von Farbunterschieden lässt sich auf Graustufen nicht bewerten.
+
 ## Kurze Ausrufe und Blasengrenzen
 
 Vollständige Neuläufe von Pepper & Carrot (David Revoy und Mitwirkende, CC BY 4.0) mit Koharu und Baberu-Bildencoder auf CUDA, Bergamot und aktivierter Randersetzung. Folge 16 mit acht Seiten in 78,4 s, Folge 17 mit neun Seiten in 68,6 s. Beide mit Warnungen, keine manuelle Nachbearbeitung. PDF-Vergleich gegen Automatik-b132b6f/fresh pixelgleich auf 15 von 17 Seiten. Die beiden erwarteten Änderungen visuell geprüft. Ausgaben unter %USERPROFILE%/Manga-Pruefungen/Blasen-58ba13e.
