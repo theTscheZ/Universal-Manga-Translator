@@ -1,5 +1,10 @@
 # Changelog
 
+## Erzählkästen und kurze Ausrufe
+
+- Eine geknickte Blasenwand kann jetzt von tatsächlich angeschnittenen Buchstaben unterschieden werden. Mehrzeilige Beschriftungen über wechselndem Hintergrund werden zusätzlich auf fehlende Randbuchstaben geprüft.
+- Die lokale Bergamot-Übersetzung entfernt einen doppelt ausgegebenen identischen Anfangsausruf, wenn er nur einmal im Original steht. Bei stark verlängerten Vokalen wird das kurze Ausgangswort erneut übersetzt, falls das Modell nur die englische Vokalfolge vervielfacht.
+
 ## Fehlende Wortteile an Blasenwänden
 
 - Kompakte Schwarzweißdialoge können abgeschnittene Wortfortsetzungen nach einem Zeilenumbruch wiedererkennen.

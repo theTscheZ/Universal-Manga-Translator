@@ -124,3 +124,18 @@ class BalloonTests(TestCase):
         engine.translate.return_value = ["Ein Geist!"]
         self.assertEqual(context._short_dialogue(engine, "A... A ghost!", "A... Ein Geist!", True),
                          "E... Ein Geist!")
+
+    def test_local_echo_does_not_duplicate_a_single_interjection(self):
+        engine = Mock()
+        for source in ("Ah! Ah, stay!", "Ah! Ah! Stay!"):
+            self.assertEqual(context._short_dialogue(engine, source, "Ah! Ah! Bleib!", False),
+                             "Ah! Ah! Bleib!")
+        self.assertEqual(context._short_dialogue(engine, "AH! STAY!", "Ah! Ah! Bleib!", False), "Ah! Bleib!")
+        engine.translate.assert_not_called()
+
+    def test_vowel_loop_retries_only_runaway_copies(self):
+        engine = Mock()
+        engine.translate.return_value = ["Los"]
+        self.assertEqual(context._short_dialogue(engine, "Goooooo!", "G"+"o"*28+"!", False), "Los!")
+        engine.translate.assert_called_once_with("en", ["Go"])
+        self.assertEqual(context._short_dialogue(engine, "Goooooo!", "Looooos!", False), "Looooos!")

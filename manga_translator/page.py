@@ -319,6 +319,27 @@ def _numeric_caption(gray, region, original, assets):
                     reason="Zahlen einzeln und zeilenweise bestätigt")
 
 
+def _confirmed_interior(gray, region, original, assets, tesseract):
+    """Distinguish a kink in the frame from ink actually joined to the wall."""
+    if not tesseract or len(plain_dialogue._words(original)) < 3 or ocr.panel_sized(region.box, gray.shape):
+        return False
+    found = bubble_lettering.row_candidate(gray, region)
+    if not found or found.textured or np.any(found.erase & (region.mask == 0)):
+        return False
+    crop = region.crop(gray)
+    remaining = (crop < 160) & ~found.erase
+    if np.any(remaining & (region.mask > 0)):
+        return False
+    edge = cv2.dilate(remaining.astype(np.uint8), np.ones((3, 3), np.uint8))
+    if np.any(found.letters & (edge > 0)):
+        return False
+    block = plain_dialogue.Paragraph(found, np.where(found.erase, crop, 255), [])
+    witness = plain_dialogue._witness(block, tesseract, assets)
+    if len(witness) < 2 or _ocr_key(" ".join(witness)) != _ocr_key(original):
+        return False
+    return bool(bubble_lettering.confirm(found, original, assets, grayscale=crop))
+
+
 def _retry_plain_rows(gray, region, original, assets):
     """Recheck empty and truncated English readings on complete, isolated rows."""
     if region.detected_text or ocr.panel_sized(region.box, gray.shape):
@@ -1245,7 +1266,11 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                     continue
             if language == "en" and boxes and not vertical and not region.detected_text:
                 if contact_dialogue.clipped_row(gray, region, reading):
-                    record.update(status="ocr_unsicher", reason="Schrift am Blasenrand nicht sicher trennbar")
+                    if extended and _confirmed_interior(gray, region, original, assets, tesseract):
+                        record.update(status="offen", text_confirmed=True, glyph_mask="rows",
+                                      reason="Vollständiger Text innerhalb der Kontur unabhängig bestätigt")
+                    else:
+                        record.update(status="ocr_unsicher", reason="Schrift am Blasenrand nicht sicher trennbar")
                     records.append(record)
                     continue
                 threshold = ocr.ink_threshold(region.crop(gray), region.mask, extended)

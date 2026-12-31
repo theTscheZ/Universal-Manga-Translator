@@ -104,6 +104,51 @@ def _thin_ends(gray, labels, stats, row):
     return left, top, right, bottom, size, group
 
 
+def _mixed_background(gray, left, top, right, bottom, size):
+    """Look for a caption crossing from white paper into a shaded background."""
+    above = gray[max(0, top-size):top, left:right]
+    below = gray[bottom:bottom+size, left:right]
+    if not above.size or not below.size:
+        return False
+    dark = [np.mean(strip < 195) for strip in (above, below)]
+    return min(dark) < .15 and max(dark) > .35
+
+
+def _baseline_ends(gray, labels, stats, row):
+    """Follow tightly spaced lowercase letters missed by the initial height filter."""
+    left, top, right, bottom, size, group = row
+    if not 10 <= size <= 24 or len(group) < 3:
+        return row
+    ids = list(group)
+    for leading in (True, False):
+        for _ in range(4):
+            edge = left if leading else right
+            nearby = labels[max(0, bottom-size):bottom, max(0, edge-size):edge+size]
+            hits = []
+            for i in np.unique(nearby):
+                if not i or i in ids:
+                    continue
+                x, y, w, h, area = stats[i]
+                gap = left-x-w if leading else x-right
+                if (not 0 <= gap <= .25*size or abs(y+h-bottom) > .12*size
+                        or not .72*size <= h <= 1.35*size or not .12*h <= w <= 1.35*h
+                        or area < .2*w*h or min(x, y) < 2 or x+w+2 > gray.shape[1] or y+h+2 > gray.shape[0]):
+                    continue
+                patch = np.s_[y-2:y+h+2, x-2:x+w+2]
+                glyph = labels[patch] == i
+                rim = (cv2.dilate(glyph.astype(np.uint8), _kernel(2)) > 0) & ~glyph
+                if np.mean(gray[patch][rim] > 165) >= .62:
+                    hits.append(i)
+            if len(hits) != 1:
+                break
+            i = hits[0]
+            ids.append(i)
+            x, y, w, h, _ = stats[i]
+            left, right = min(left, int(x)), max(right, int(x+w))
+            top = min(top, int(y))
+    return left, top, right, bottom, size, ids
+
+
 def _screen_dots(gray, labels, stats, bounds, size):
     """Match tiny components to the paper pattern above and below the text."""
     left, top, right, bottom = bounds
@@ -178,6 +223,14 @@ def detect(gray):
         if len(ids) < 3 or len(ids) > 48 or bottom-top > 6*size:
             continue
         expected = None
+        expanded = False
+        if len(rows) > 1 and not large and _mixed_background(gray, left, top, right, bottom, size):
+            rows = [_baseline_ends(gray, labels, stats, row) for row in rows]
+            extended = [i for row in rows for i in row[-1]]
+            if len(extended) > len(ids):
+                expanded = True
+                ids = extended
+                left, top, right = min(r[0] for r in rows), min(r[1] for r in rows), max(r[2] for r in rows)
         if len(rows) == 1:
             row = _thin_ends(gray, labels, stats, first)
             if len(row[-1]) > len(ids):
@@ -240,6 +293,12 @@ def detect(gray):
         # Include nearby dots, apostrophes and exclamation marks, never rays.
         for i in (() if large else np.unique(local)):
             a, b, w, h, area = stats[i]
+            if expanded and not any(l-size*.2 <= a < r and t-1 <= b and b+h <= base_y+2
+                                    for l, t, r, base_y, _, _ in rows):
+                continue
+            if (expanded and i and h >= .72*size and w <= .35*size
+                    and any(l <= a and a+w <= r and abs(b+h-base_y) <= 1 for l, _, r, base_y, _, _ in rows)):
+                ids.append(i)
             if (i and i not in screen and area >= 3 and w <= size*.88 and h <= size*.81
                     and left-size*.2 <= a and a+w <= right+margin-1
                     and top-size*.1 <= b and b+h <= bottom+size*.26):

@@ -7,13 +7,41 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from manga_translator import contact_dialogue, ocr, page
+from manga_translator import bubble_lettering, contact_dialogue, ocr, page
 
 
 ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ContactDialogueTests(TestCase):
+    def test_inward_frame_requires_clear_gap_and_complete_reading(self):
+        gray = np.full((120, 110), 255, np.uint8)
+        gray[:, :6] = 0
+        gray[56:60, :13] = 0
+        region = ocr.Region((0, 0, 110, 120), (gray > 0).astype(np.uint8))
+        ink = np.zeros_like(gray, bool)
+        ink[35:48, 17:85] = ink[58:71, 14:75] = True
+        gray[ink] = 0
+        candidate = bubble_lettering.Candidate(ink, ink.copy(), region.mask, 13)
+        with patch.object(bubble_lettering, "row_candidate", return_value=candidate), patch.object(
+                page.plain_dialogue, "_witness", return_value=["Bring it", "back!"]) as witness, patch.object(
+                bubble_lettering, "confirm", return_value="Bring it back!") as confirm:
+            def accepted():
+                return page._confirmed_interior(gray, region, "Bring it back!", ASSETS, "tesseract")
+
+            self.assertTrue(accepted())
+            confirm.return_value = None
+            self.assertFalse(accepted())
+            confirm.return_value = "Bring it back!"
+            witness.return_value = ["Bring", "back!"]
+            self.assertFalse(accepted())
+            witness.return_value = ["Bring it", "back!"]
+            gray[59, 13] = 0
+            self.assertFalse(accepted())
+            gray[59, 13] = 255
+            candidate.erase[58, 12] = True
+            self.assertFalse(accepted())
+
     def test_crossbar_runs_from_erase_guard_into_word_box(self):
         reading = ocr.Reading("en", "BRING IT", 0., [(20, 20, 50, 12), (5, 40, 80, 12)], False)
         region = ocr.Region((0, 0, 90, 80), np.full((80, 90), 255, np.uint8))

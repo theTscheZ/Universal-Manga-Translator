@@ -2,6 +2,8 @@
 
 ### Offene Abnahme des automatischen Satzes
 
+Nach dem ersten vollständigen Beelzebub-Lauf zuerst die sechs zu engen Satzflächen und fünf verbliebenen Randblockaden auswerten. Kurze Ausrufe in hohen schmalen Blasen mit ihrer ursprünglichen Betonung darstellen. Den automatischen Vergleich zusätzlich auf falsch freigegebene Geräusche und übersehene freie Beschriftungen ausrichten.
+
 Beim nächsten Kapitelvergleich neben abgewiesenen Ersetzungen auch fehlende Regionen, zusammengezogene Dialoge, unverändert englische Zieltexte und Reste in bereits gesetzten Absätzen getrennt zählen. Nach der Prüfung kompakter Schwarzweißabsätze bleiben vor allem verbundene Blasen, Handschrift und Konturschrift offen.
 
 ## Aktuelle Priorität · Vom ausgewählten Manga zur fertigen PDF

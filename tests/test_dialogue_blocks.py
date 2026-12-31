@@ -17,6 +17,22 @@ def paragraph(gray, x, y, lines=3):
 
 
 class DialogueTests(TestCase):
+    def test_caption_follows_short_baseline_letters_but_not_background_dots(self):
+        gray = np.full((90, 150), 255, np.uint8)
+        gray[6:20] = 100
+        self.assertTrue(free_rows._mixed_background(gray, 35, 20, 98, 65, 12))
+        gray[:20] = 255
+        self.assertFalse(free_rows._mixed_background(gray, 35, 20, 98, 65, 12))
+        paragraph(gray, 45, 50, 1)
+        gray[51:60, 35:42] = gray[51:60, 25:32] = 0
+        gray[57:60, 20:22] = 0
+        gray[48:60, 94:96] = 0
+        _, labels, stats, _ = cv2.connectedComponentsWithStats((gray < 115).astype(np.uint8))
+        row = 45, 50, 92, 60, 12, [labels[50, x] for x in range(45, 95, 10)]
+        left, top, right, bottom, _, ids = free_rows._baseline_ends(gray, labels, stats, row)
+        self.assertEqual((left, top, right, bottom), (25, 48, 96, 60))
+        self.assertNotIn(labels[57, 20], ids)
+
     def test_paired_columns_between_side_walls_ignore_exterior_hatching(self):
         gray = np.full((130, 170), 255, np.uint8)
         gray[:, 9:12] = gray[:, 158:161] = 0

@@ -1,5 +1,15 @@
 # Recherche und CPU-Benchmark
 
+## Beelzebub, Kapitel 1 · automatische Windows-Warteschlange
+
+Englische Fassung über die MangaDex-Schnittstelle, 58 Seiten, lokale Bergamot-Übersetzung mit Serienglossar, Randersetzung aktiv und SFX-Übersetzung aus. Der vollständige Erstlauf auf c15f893 dauerte 539,6 s mit Koharu und Baberu-Bildencoder auf CUDA und 1499 Baberu-Lesungen. Abschluss mit Warnungen. Lokale Daten unter %USERPROFILE%/Manga-Pruefungen/Beelzebub-c15f893.
+
+Die vor der jeweiligen OCR notierte Stichprobe umfasst 38 Texte auf elf Seiten. 37 wurden alphanumerisch richtig gelesen und 36 sichtbar ersetzt. Die kleine Pfeilbeschriftung auf 24 wurde in der Vorschau zunächst falsch abgeschrieben und am Original korrigiert, sie fehlt in beiden Ausgaben. Die Stichprobe enthält die später gefundenen Fehlstellen auf anderen Seiten nicht.
+
+Vier Seiten mit der überarbeiteten Erkennung über die Wiederaufnahme auf CPU neu verarbeitet (216,5 s), vier weitere Seiten lokal neu übersetzt und gesetzt (13,4 s). Das Ergebnis ist ein gemischter Lauf. 363 statt 359 Ersetzungen, fünf Randblockaden und sechs statt sieben Platzprobleme. Die drei vorher schon bei der Erkennung zurückgestellten Absätze auf 9, 18 und 46 sind vollständig gesetzt. Die Beschriftung auf 14 wurde vervollständigt. Auch ein Menüeintrag kam im CPU-Lauf hinzu, der Anteil des Gerätewechsels daran ist offen. Die verdoppelten Ausrufe auf 15 und 34 entfielen. Der kürzere Text auf 30 passt weiterhin nicht. Auf 57 passt die Antwort nach dem lokalen Wiederholungscheck, verliert jedoch ihre Dehnung.
+
+Beide PDFs mit 58 lesbaren Seiten geprüft. Auf sieben Seiten änderten sich Pixel, die betroffenen Ausschnitte wurden visuell verglichen. Die übrigen 51 Satzbilder blieben pixelgleich. Der Vergleich der Detektormasken für freie Schrift auf den 58 Seiten zeigte Änderungen nur auf 14, auf den 24 früheren Schwarzweiß-Kontrollseiten keine. 136 gezielte Tests bestanden.
+
 ## Zeilenanfänge und Randkontakt
 
 Erneuter vollständiger Lauf aus den 24 Originalbildern des privaten Schwarzweißbestands mit Koharu und Baberu-Bildencoder auf CUDA, lokaler Bergamot-Übersetzung und aktivierter Randersetzung. 363,4 s, 1274 Baberu-Lesungen. Abschluss mit Warnungen. 221 statt 218 Ersetzungen, zwei statt fünf Randblockaden. Die PDF lässt sich mit allen 24 Seiten öffnen. Die nachträglich abgesicherte Satzfläche und Positionsprüfung wurden mit den gespeicherten Übersetzungen auf allen 24 Seiten pixelgleich nachgetestet. Vollständige CPU-Tests während der Entwicklung mit 474 bestanden und vier übersprungen, abschließend 53 gezielte Tests bestanden.

@@ -1,5 +1,11 @@
 # Architektur
 
+## Meldungen über abgeschnittene Zeilen
+
+Bei Verdacht auf abgeschnittenen englischen Dialogtext prüft die erweiterte Erkennung die vorhandene Zeilenmaske. Die Löschfläche muss vollständig innerhalb der Blase liegen. Dunkle Resttinte innen oder direkter Kontakt zur Kontur verhindern die Freigabe. Tesseract muss mehrere Zeilen mit demselben alphanumerischen Inhalt erkennen und Baberu die isolierten Buchstaben bestätigen. Für den Satz bleibt die geprüfte Zeilenmaske maßgeblich. Diese Prüfung greift vor der optionalen Randersetzung.
+
+Bei mehrzeiliger freier Schrift am Übergang von hellem zu schattiertem Papier sucht die Segmentierung an beiden Zeilenenden nach kurzen Buchstaben auf derselben Grundlinie. Abstand, heller Saum und Buchstabenhöhe begrenzen die Erweiterung.
+
 ## Kompakte Schwarzweißabsätze
 
 Für vier bis zehn regelmäßig gesetzte Zeilen auf weißem Grund leitet `plain_dialogue.rim_paragraph` die Zeilenlage aus dunklen, vom Außenrand getrennten Buchstabenkernen ab. Die inneren Wandpositionen ober- und unterhalb der Zeile begrenzen die Erweiterung auf verbundene Striche. Zum Satz dient nur die zusammenhängende Fläche um die Absatzmitte.

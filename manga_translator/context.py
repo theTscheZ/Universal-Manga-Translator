@@ -325,6 +325,19 @@ class Ollama(ContextualTranslator):
 
 def _short_dialogue(engine, source, german, leading):
     """Check added exclamations against a second local translation without punctuation."""
+    # Retry a runaway vowel only when the output merely lengthens the input.
+    stretch = re.fullmatch(r"([a-zA-Z]{1,10}?)([aeiouAEIOU])\2{4,}([!?]*)", source)
+    if stretch and len(german) > 2*len(source):
+        base = stretch[1]+stretch[2]
+        if re.fullmatch(re.escape(base)+re.escape(stretch[2])+r"+[!?]*", german, re.I):
+            short, = engine.translate("en", [base])
+            if short.isalpha() and short.casefold() != base.casefold():
+                return short+stretch[3]
+    duplicate = re.match(r"(?i)^([a-z]+)!\s+\1!(?=\s|$)", german)
+    if duplicate and re.match(re.escape(duplicate[1])+r"!(?:\s|$)", source, re.I):
+        # Preserve deliberate repetition even when the second word is followed by a comma.
+        if len(re.findall(r"\b"+re.escape(duplicate[1])+r"\b", source, re.I)) == 1:
+            return german[:len(duplicate[1])+1]+german[duplicate.end():]
     if leading:
         stutter = re.fullmatch(r"([a-zA-Z])(\.{2,}|…)\s+([a-zA-Z]+)\b(.*)", source)
         if stutter and stutter[1].casefold() == stutter[3].casefold():

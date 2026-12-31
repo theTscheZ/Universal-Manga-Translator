@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## Automatik bei kleinen Kästen und langgezogenen Ausrufen
+
+Der Beelzebub-Lauf hat noch sechs Platzprobleme und fünf Randblockaden. Hinzu kommen ausgelassene und fehlerhaft gelesene Texte, darunter kleine Konturschrift und schräg gesetzte Ausrufe. Bei langgezogenen Vokalen kann die kurze Kontrollübersetzung die Betonung verlieren. Die lokale Übersetzung liefert teils falsche Grammatik, auch bei korrekt eingesetzten Glossarbegriffen. Die technische PDF-Prüfung zählt keine übersehenen Dialoge.
+
 ## Verbleibende Lücken im Schwarzweißlauf
 
 Die beiden verbliebenen Randblockaden betreffen Handschrift auf 6 und 14. Darüber hinaus bleiben unter anderem Absätze auf 8 und 10, zwei Textspalten auf 9, mehrere Blasengruppen auf 18 und Konturschrift auf 19 im Original. Die Zahl der blockierten Ersetzungen erfasst weder OCR-Auslassungen noch unverändert englische Übersetzungen. Die ergänzende Zeilenprüfung setzt regelmäßig angeordnete Schwarzweißzeilen voraus. Alte, bereits exportierte PDFs werden nicht automatisch repariert.
