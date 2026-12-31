@@ -1,5 +1,10 @@
 # Changelog
 
+## Fehlende Wortteile an Blasenwänden
+
+- Kompakte Schwarzweißdialoge können abgeschnittene Wortfortsetzungen nach einem Zeilenumbruch wiedererkennen.
+- Ein zusätzlicher Vergleich mit den Bildzeilen ermöglicht die Ersetzung bisher blockierter Absätze. Große Lücken in gespeicherten Wortpositionen werden vor dem Neusatz geprüft.
+
 ## Kurze Ausrufe und Blasengrenzen
 
 - Kurze übersehene Auftaktzeilen mit beiden lokalen Lesern prüfen und zusammen mit dem Dialog setzen.

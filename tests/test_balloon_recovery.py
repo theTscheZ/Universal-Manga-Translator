@@ -10,6 +10,69 @@ from manga_translator import context, ocr, plain_dialogue, render
 
 
 class BalloonTests(TestCase):
+    @staticmethod
+    def compact_bubble():
+        image = np.full((90, 80, 3), 255, np.uint8)
+        image[:, 4:6] = image[:, 74:76] = 0
+        for top in (10, 30, 50, 70):
+            for x in range(10, 72, 8):
+                image[top:top+10, x:x+4] = 0
+        # A gray bridge joins a glyph to the vertical contour.
+        image[53:55, 6:10] = 145
+        return image
+
+    def test_compact_mask_keeps_wall_and_erases_bridge(self):
+        image = self.compact_bubble()
+        block = plain_dialogue.rim_paragraph(image)
+        self.assertEqual(len(block.lines), 4)
+        self.assertFalse(block.mask.erase[:, :6].any())
+        self.assertFalse(block.mask.erase[:, 74:].any())
+        self.assertTrue(block.mask.erase[53:55, 6:14].all())
+        self.assertFalse(block.mask.safe[:, :6].any())
+        image[:, 35:39] = 0
+        self.assertIsNone(plain_dialogue.rim_paragraph(image))
+
+    def test_missing_continuation_needs_both_engines_and_unoccupied_line_start(self):
+        image = self.compact_bubble()
+        source = "THE NEW LIGHT- IS TOO BRIGHT."
+        row = dict(status="offen", original=source, text_confirmed=True,
+                   reading={"words": [[46, 50, 16, 10]]})
+        witness = ["THE NEW", "LIGHT-", "HOUSE IS", "TOO BRIGHT."]
+        with patch.object(plain_dialogue, "_witness", return_value=witness), patch.object(
+                plain_dialogue.baberu, "read") as read:
+            occupied = dict(row, reading={"words": [[10, 50, 55, 10]]})
+            plain_dialogue._review_rim(image, occupied, Path("."), None)
+            read.assert_not_called()
+            rejected = dict(row)
+            read.side_effect = ["BULB IS", "THE NEW", "LIGHT-"]
+            plain_dialogue._review_rim(image, rejected, Path("."), None)
+            self.assertEqual(rejected["status"], "ocr_unsicher")
+            read.side_effect = ["HOUSE IS", "THE NEW", "LIGHT-"]
+            plain_dialogue._review_rim(image, row, Path("."), None)
+        self.assertEqual(row["original"], "THE NEW LIGHTHOUSE IS TOO BRIGHT.")
+        self.assertEqual(row["glyph_mask"], "rim_paragraph")
+        self.assertNotIn("reading", row)
+
+    def test_verified_paragraph_requires_complete_matching_words(self):
+        row = dict(original="Can we see the stars tonight?")
+        with patch.object(plain_dialogue, "_witness") as witness:
+            witness.return_value = ["Can we", "see", "stars", "tonight?"]
+            plain_dialogue._review_rim(self.compact_bubble(), row, Path("."), None)
+            self.assertNotIn("rim_verified", row)
+            witness.return_value[1] = "see the"
+            plain_dialogue._review_rim(self.compact_bubble(), row, Path("."), None)
+            self.assertTrue(row["rim_verified"])
+
+    def test_incomplete_cached_positions_do_not_allow_partial_replacement(self):
+        image = self.compact_bubble()
+        words = [[10, top, 60, 10] for top in (10, 30, 50, 70)]
+        row = dict(box=[0, 0, 80, 90], text_confirmed=True, reading=dict(language="en", words=words))
+        self.assertFalse(plain_dialogue.incomplete_positions(image, row))
+        words[2] = [50, 50, 20, 10]
+        self.assertTrue(plain_dialogue.incomplete_positions(image, row))
+        row["corrected"] = True
+        self.assertFalse(plain_dialogue.incomplete_positions(image, row))
+
     def test_short_prefix_needs_shared_paper_and_independent_reading(self):
         image = np.full((112, 200, 3), 255, np.uint8)
         for left, top, count in [(80, 22, 4), (30, 65, 14)]:

@@ -1,5 +1,13 @@
 # Recherche und CPU-Benchmark
 
+## Zeilenanfänge und Randkontakt
+
+Erneuter vollständiger Lauf aus den 24 Originalbildern des privaten Schwarzweißbestands mit Koharu und Baberu-Bildencoder auf CUDA, lokaler Bergamot-Übersetzung und aktivierter Randersetzung. 363,4 s, 1274 Baberu-Lesungen. Abschluss mit Warnungen. 221 statt 218 Ersetzungen, zwei statt fünf Randblockaden. Die PDF lässt sich mit allen 24 Seiten öffnen. Die nachträglich abgesicherte Satzfläche und Positionsprüfung wurden mit den gespeicherten Übersetzungen auf allen 24 Seiten pixelgleich nachgetestet. Vollständige CPU-Tests während der Entwicklung mit 474 bestanden und vier übersprungen, abschließend 53 gezielte Tests bestanden.
+
+19 Seiten pixelgleich zum Kapitel auf 6d94e38. Alle fünf veränderten Stellen im Bild geprüft. Drei neu eingesetzte Absätze (10, 14, 23), leicht geänderter Satz auf 9 und vollständige Wortfortsetzung auf 19. Dort fehlten in einer Zeile rund 64 % der dunklen Schriftpixel in den erweiterten Wortpositionen. Der erste Buchstabe berührte die Blasenwand. Zwei Absatzlesungen hatten denselben Wortteil ausgelassen. Die alte Positionsprüfung gab die Teilersetzung frei. Beim Neusatz der alten Daten wird jetzt genau diese Stelle zurückgehalten. Bei neuer Erkennung stimmt die ergänzte Zeile mit der unabhängigen Bildlesung überein. Das deutsche Ergebnis bleibt sprachlich schwach.
+
+Weiter 93/94 bisherige Kapitelreferenzen und 20 unveränderte Schutzflächen. Der fehlerhafte Mischsatz auf Seite 19 war in den 94 Referenzen nicht enthalten. Lokaler Dreifachvergleich unter %USERPROFILE%/Manga-Pruefungen/Zeilen-2eeb26f/Ausschnitte.html.
+
 ## Schwarzweiß-Kapitellauf auf 6d94e38
 
 Privater Altbestand Tokyo Ghoul:re, Kapitel 2, vollständig neu durch die lokale Windows-Warteschlange mit Bergamot, aktivierter Randersetzung und deaktivierter SFX-Übersetzung. Koharu und Baberu-Bildencoder auf CUDA, 1270 Baberu-Lesungen, 352 s. PDF mit 24 lesbaren Seiten einschließlich Umschlag und Credits, Abschluss mit Warnungen. Lokaler Vergleich unter %USERPROFILE%/Manga-Pruefungen/Schwarzweiss-6d94e38/Vergleich.html mit details.png und edges.png.

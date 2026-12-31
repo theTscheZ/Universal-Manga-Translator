@@ -1,5 +1,9 @@
 # Roadmap
 
+### Offene Abnahme des automatischen Satzes
+
+Beim nächsten Kapitelvergleich neben abgewiesenen Ersetzungen auch fehlende Regionen, zusammengezogene Dialoge, unverändert englische Zieltexte und Reste in bereits gesetzten Absätzen getrennt zählen. Nach der Prüfung kompakter Schwarzweißabsätze bleiben vor allem verbundene Blasen, Handschrift und Konturschrift offen.
+
 ## Aktuelle Priorität · Vom ausgewählten Manga zur fertigen PDF
 
 Der Nutzer wählt einen Manga und lässt die Kapitel unbeaufsichtigt verarbeiten. Maßstab ist die fertige Seite. Eine manuelle Blasenkontrolle darf keine Voraussetzung für ein lesbares Kapitel sein.

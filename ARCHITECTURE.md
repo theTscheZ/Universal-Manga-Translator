@@ -1,5 +1,11 @@
 # Architektur
 
+## Kompakte Schwarzweißabsätze
+
+Für vier bis zehn regelmäßig gesetzte Zeilen auf weißem Grund leitet `plain_dialogue.rim_paragraph` die Zeilenlage aus dunklen, vom Außenrand getrennten Buchstabenkernen ab. Die inneren Wandpositionen ober- und unterhalb der Zeile begrenzen die Erweiterung auf verbundene Striche. Zum Satz dient nur die zusammenhängende Fläche um die Absatzmitte.
+
+Bei übereinstimmenden Wörtern liefert Tesseract eine unabhängige Bestätigung für den Ersatz einer sonst blockierten Maske. Fehlt hinter einem Trennstrich der Zeilenanfang, prüft Baberu die betroffenen Zeilen einzeln. Nur bei passendem bisherigen Text, fehlender Wortposition und übereinstimmender neuer Zeile wird der Wortteil ergänzt. Der Neusatz prüft bei älteren Lesungen ohne diese Bestätigung zusätzlich die Abdeckung der Tinte pro Zeile. Große Lücken führen zu einem Hinweis vor der ersten Bildänderung.
+
 ## Kurze Ausrufe und Blasengrenzen
 
 Bei bestätigten kurzen englischen Koharu-Zeilen prüft plain_dialogue zusätzlich die Fläche direkt darüber. Zwei ausgerichtete Zeilen, ein heller Zwischenraum, übereinstimmende unabhängige Lesungen der ersten Zeile und eine passende zweite Zeile sind Voraussetzung für die Erweiterung. Die vollständige Maske wird beim Satz wieder aufgebaut. Bei Konturregionen auf farbigem Grund grenzt render die Satzfläche auf einen zusammenhängenden weißen Innenraum ein, wenn er alle lokalisierten Wörter umfasst. Eine Einschnürung im großen Zeilenabstand erlaubt getrennten Satz in zwei Blasenteilen. Die Löschmaske bleibt getrennt.

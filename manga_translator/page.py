@@ -1895,6 +1895,10 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                 record.update(status=UNCHANGED, german=" ".join(proposal["original"].split()))
             elif suspect_short_edit(proposal["original"], plain):
                 record.update(status="kurztext_unsicher", german=plain)
+            elif plain_dialogue.incomplete_positions(pixels, proposal):
+                record.update(status="ocr_unsicher", german=plain,
+                              reason="Die Wortpositionen decken eine Textzeile nur teilweise ab. Texterkennung erneut ausführen.")
+                record.pop("text_confirmed", None)
             elif (not proposal.get("glyph_mask") and not proposal.get("region_slice")
                   and ocr.panel_sized(proposal["box"], gray.shape)):
                 record.update(status="bildbereich_unsicher", german=plain)
@@ -1923,6 +1927,11 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     found = bubble_lettering.manual_candidate(pixels, box, proposal.get("previous_box"))
                     status, style, method = (bubble_lettering.replace(pixels, parent, found, text, fonts, **options)
                                              if found else ("keine_tintenmaske", None, None))
+                elif proposal.get("glyph_mask") == "rim_paragraph":
+                    parent = detector.rectangle(box)
+                    block = plain_dialogue.rim_paragraph(parent.crop(pixels))
+                    status, style, method = (bubble_lettering.replace(pixels, parent, block.mask, text, fonts, **options)
+                                             if block else ("keine_tintenmaske", None, None))
                 elif proposal.get("glyph_mask") == "plain_paragraph":
                     parent = detector.rectangle(box)
                     block = plain_dialogue.detect(parent.crop(pixels), paired=proposal.get("paired_paragraph", False),
@@ -2099,6 +2108,13 @@ def typeset(image, analysis, translations, right_to_left, fonts, tight=False, cu
                     if block:
                         status, style, method = bubble_lettering.replace(
                             pixels, region, block.mask, text, fonts, **options)
+                        recovered_normally = status == "übersetzt"
+                if status == "tinte_am_rand" and proposal.get("rim_verified"):
+                    parent = detector.rectangle(box)
+                    block = plain_dialogue.rim_paragraph(parent.crop(pixels))
+                    if block:
+                        status, style, method = bubble_lettering.replace(
+                            pixels, parent, block.mask, text, fonts, **options)
                         recovered_normally = status == "übersetzt"
                 forced = None
                 if not enclosed and try_force and rim is None and (status in {"tinte_am_rand", "text_passt_nicht", "kein_sicherer_hintergrund"} or (

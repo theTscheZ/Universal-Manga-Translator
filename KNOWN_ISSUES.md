@@ -1,5 +1,9 @@
 # Bekannte Einschränkungen
 
+## Verbleibende Lücken im Schwarzweißlauf
+
+Die beiden verbliebenen Randblockaden betreffen Handschrift auf 6 und 14. Darüber hinaus bleiben unter anderem Absätze auf 8 und 10, zwei Textspalten auf 9, mehrere Blasengruppen auf 18 und Konturschrift auf 19 im Original. Die Zahl der blockierten Ersetzungen erfasst weder OCR-Auslassungen noch unverändert englische Übersetzungen. Die ergänzende Zeilenprüfung setzt regelmäßig angeordnete Schwarzweißzeilen voraus. Alte, bereits exportierte PDFs werden nicht automatisch repariert.
+
 ## Automatischer Schwarzweiß-Satz
 
 Im Kapitellauf auf 6d94e38 blieben fünf Regionen trotz vorhandener Übersetzung und aktivierter Randersetzung mit „tinte_am_rand“ stehen (6, 10, zweimal 14, 23). Darunter sind gut lesbare Dialoge. Auf 9 vermischt die Erkennung zwei Textspalten, auf 10 zieht sie eine Nachbarzeile in den Absatz. Auf 22 wurde ein mutmaßliches Geräusch in einer Blase trotz deaktivierter SFX-Übersetzung gesetzt. Unveränderte Übersetzungen können englische Berufsbezeichnungen enthalten.

@@ -521,6 +521,149 @@ def _leading_shout(pixels, records, row, assets, tesseract):
 
 
 
+def rim_paragraph(rgb):
+    """Estimate the inner wall between white line gaps of a compact grayscale paragraph."""
+    h, w = rgb.shape[:2]
+    if not (60 <= w <= 270 and 60 <= h <= 320 and .45*w <= h <= 2*w):
+        return None
+    if np.max(np.ptp(rgb, axis=2)) > 24:
+        return None
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    if np.mean(gray >= 245) < .55:
+        return None
+    # Dark cores give the line rhythm even if antialiased letters touch the wall.
+    _, labels = cv2.connectedComponents((gray < 110).astype(np.uint8))
+    edge = np.unique(np.r_[labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    core = (gray < 110) & ~np.isin(labels, edge)
+    yy = np.flatnonzero(core[:, w//4:-w//4].any(1))
+    bands = np.split(yy, np.flatnonzero(np.diff(yy) > 2)+1)
+    if not 4 <= len(bands) <= 10:
+        return None
+    heights = [int(y[-1]-y[0]+1) for y in bands]
+    size = int(np.median(heights))
+    pitch = np.diff([int(y[0]) for y in bands])
+    if (size < 8 or min(heights) < .65*size or max(heights) > 1.4*size
+            or np.ptp(pitch) > .5*size or max(pitch) > 2.2*size):
+        return None
+    def wall(half, rows):
+        return min(np.flatnonzero(half[j, :w//2] < 190).max(initial=-1)+1 for j in rows)
+
+    inside = np.zeros_like(core)
+    lines = []
+    for band in bands:
+        t, b = int(band[0]), int(band[-1])+1
+        if t < 4 or b+4 > h:
+            return None
+        for half, view in ((gray, inside), (gray[:, ::-1], inside[:, ::-1])):
+            a, z = wall(half, range(t-3, t-1)), wall(half, range(b+1, b+3))
+            if max(a, z) > w*.34 or abs(a-z) > 2*size:
+                return None
+            bound = np.rint(np.linspace(a, z, b-t+4)).astype(int)
+            view[t-2:b+2, :w//2] = np.arange(w//2) >= bound[:, None]
+        if w % 2:
+            inside[t-2:b+2, w//2] = True
+        centers = np.flatnonzero(core[t:b].any(0))
+        centers = max(np.split(centers, np.flatnonzero(np.diff(centers) > size)+1), key=len)
+        inside[t-2:b+2, :max(0, centers[0]-size)] = False
+        inside[t-2:b+2, centers[-1]+size:] = False
+        strip = inside[t-2:b+2]
+        _, parts = cv2.connectedComponents(((gray[t-2:b+2] < 225) & strip).astype(np.uint8))
+        seeds = core[t-2:b+2] & strip
+        # Only clusters anchored in the detached text cores may reach the wall.
+        selected = np.isin(parts, np.unique(parts[seeds]))
+        strip &= cv2.dilate(selected.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        ink = (gray < 155) & inside
+        cols = np.flatnonzero(ink[t-1:b+1].any(0))
+        if (len(cols) < size or abs(int(cols[0]+cols[-1])-w) > 2*size
+                or np.diff(cols).max(initial=0) > size):
+            return None
+        lines.append((int(cols[0]), t-1, int(cols[-1])+1, b+1))
+    letters = inside & (gray < 155)
+    if np.count_nonzero(core & ~inside) > 3*size:
+        return None
+    near = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    erase = near & inside & (gray < 254)
+    safe = ((gray >= 232) | erase).astype(np.uint8)
+    safe = cv2.erode(safe, np.ones((3, 3), np.uint8))
+    safe[:2] = safe[-2:] = safe[:, :2] = safe[:, -2:] = 0
+    _, areas = cv2.connectedComponents(safe)
+    center = areas[h//2, w//2]
+    if not center:
+        return None
+    safe[areas != center] = 0
+    return Paragraph(bubble_lettering.Candidate(letters, erase, safe, size), np.where(erase, gray, 255), lines)
+
+
+def incomplete_positions(pixels, row):
+    """Catch missing clusters before a partial erasure, including on old checkpoints."""
+    reading = row.get("reading")
+    if (not reading or not row.get("text_confirmed") or reading.get("language") != "en"
+            or any(row.get(k) for k in ("vertical", "glyph_mask", "corrected", "region_slice",
+                                        "contact_dialogue", "sound_effect", "rim_verified"))):
+        return False
+    x, y, w, h = row["box"]
+    block = rim_paragraph(pixels[y:y+h, x:x+w])
+    if not block:
+        return False
+    covered = np.zeros_like(block.mask.letters)
+    for l, t, width, height in reading.get("words") or ():
+        covered[max(0, t-2):max(0, t+height+2), max(0, l-2):max(0, l+width+2)] = True
+    for l, t, r, b in block.lines:
+        ink = block.mask.letters[t:b, l:r]
+        missing = np.count_nonzero(ink & ~covered[t:b, l:r])
+        if missing >= max(.25*ink.sum(), .65*block.mask.height**2):
+            return True
+    return False
+
+
+def _review_rim(crop, row, assets, tesseract):
+    block = rim_paragraph(crop)
+    if not block:
+        return
+    witness = _witness(block, tesseract, assets)
+    if len(witness) != len(block.lines):
+        return
+    original = row["original"]
+    if _words(original) == _words(" ".join(witness)) and not any(c.isdigit() for line in witness for c in line):
+        row["rim_verified"] = True
+        return
+    # A hyphen followed by a missing line start can pass two identical paragraph reads.
+    # Require the known prefix and suffix, and independent agreement on the entire new line.
+    matches = list(re.finditer(r"(?<=[a-zA-Z])-\s+", original))
+    if len(matches) != 1 or not row["reading"].get("words"):
+        return
+    match = matches[0]
+
+    def read(bounds):
+        x0, y0, x1, y1 = bounds
+        image = Image.fromarray(block.patch[y0:y1, x0:x1])
+        return baberu.read(ImageOps.expand(image, border=4, fill=255), assets).strip()
+
+    for index in range(1, len(witness)):
+        if not witness[index-1].endswith("-") or len(_words(witness[index])) < 2:
+            continue
+        after = _words(" ".join(witness[index:]))
+        if _words(original[match.end():]) != after[1:]:
+            continue
+        l, t, r, b = block.lines[index]
+        words = row["reading"]["words"]
+        if any(x < l+block.mask.height and y < b and y+h > t for x, y, w, h in words):
+            continue
+        line = read(block.lines[index])
+        prefix = " ".join(read(bounds) for bounds in block.lines[:index])
+        if (_words(line) != _words(witness[index]) or not line.split()[0].isascii()
+                or not line.split()[0].isalpha() or _words(prefix) != _words(original[:match.start()])):
+            row.update(status="ocr_unsicher", text_confirmed=False,
+                       reason="Unbestätigter Zeilenanfang nach Trennstrich")
+            return
+        row.pop("reading", None)
+        row.pop("emphasis", None)
+        row.update(original=original[:match.start()]+line.split()[0]+" "+original[match.end():],
+                   glyph_mask="rim_paragraph", baberu_first_pass=original,
+                   baberu_retry="Zeilenanfang", reason="Fehlender Wortteil durch zwei Bildlesungen bestätigt")
+        return
+
+
 def review(pixels, records, assets, tesseract):
     _recover_blocks(pixels, records, assets, tesseract)
     _protect_fragments(pixels, records)
@@ -543,20 +686,27 @@ def review(pixels, records, assets, tesseract):
         original = row.get("original") or ""
         verified = row["status"] == "offen" and row.get("text_confirmed") and bool(row.get("reading"))
         disputed = row["status"] == "ocr_unsicher" and row.get("baberu_recheck_status") == "kein_konsens"
-        if (not (verified or disputed) or row.get("detector") != "koharu" or row.get("vertical")
+        if (not (verified or disputed) or row.get("vertical") or row.get("corrected")
                 or row.get("glyph_mask") or row.get("sound_effect") or row.get("region_slice")
                 or row.get("position_warning") or row.get("contact_dialogue")
                 or len(_words(original)) < 5 or any(c.isdigit() for c in original)):
             continue
         x, y, w, h = row["box"]
+        crop = pixels[y:y+h, x:x+w]
+        if verified and not np.any(np.ptp(crop, axis=2) > 24):
+            if (row.get("detector") == "koharu" or row.get("baberu_retry")) and not any(
+                    other is not row and other["status"] == "offen"
+                    and max(0, min(x+w, l+u)-max(x, l)) * max(0, min(y+h, t+v)-max(y, t)) > .2*w*h
+                    for other in records for l, t, u, v in [other["box"]]):
+                _review_rim(crop, row, assets, tesseract)
+            continue
+        if row.get("detector") != "koharu":
+            continue
         # A second detector may already own part of the paragraph. Do not
         # replace across another released balloon, even with matching words.
         if any(other is not row and other["status"] == "offen"
                and max(0, min(x+w, l+u)-max(x, l)) * max(0, min(y+h, t+v)-max(y, t)) > .2*min(w*h, u*v)
                for other in records for l, t, u, v in [other["box"]]):
-            continue
-        crop = pixels[y:y+h, x:x+w]
-        if verified and not np.any(np.ptp(crop, axis=2) > 24):
             continue
         found = detect(crop)
         if not found:

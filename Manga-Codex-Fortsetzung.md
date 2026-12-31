@@ -1,5 +1,7 @@
 # Fortsetzung · Kapitel und Reader
 
+Neuer Stand unter %USERPROFILE%/Manga-Pruefungen/Zeilen-2eeb26f/Ausschnitte.html und Vergleich.html. Der Mischsatz auf 19 ist bei frischer Erkennung behoben. Drei Randblockaden sind gelöst. Als Nächstes getrennte Textspalten und verbundene Blasen auf 9, 10 und 18 prüfen. Die beiden handschriftlichen Randblockaden getrennt bewerten. Freigabestatus allein reicht zur Abnahme nicht aus.
+
 Schwarzweiß-Kapiteltest unter %USERPROFILE%/Manga-Pruefungen/Schwarzweiss-6d94e38. Zuerst edges.png und details.png ansehen. Fünf blockierte Ersetzungen auf sichere Trennung von Kontur, Nachbartext und Buchstaben prüfen. Danach zusammenhängende Textspalten und SFX in Blasen untersuchen. Vergleich mit echten lokalen Übersetzungen wiederholen. Keine pauschale Lockerung des Zeichnungsschutzes.
 
 ## Kurze Ausrufe und Blasengrenzen
