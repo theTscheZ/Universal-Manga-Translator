@@ -17,6 +17,13 @@ class FooterLetteringTests(TestCase):
                 image[6:23, x:x+3] = 255
         return image
 
+    def test_clipped_word_is_remeasured_before_voting(self):
+        image = self.fixture()
+        found = footer_lettering.candidate_from_box(image, (0, 0, 307, 28))
+        self.assertTrue(found.expanded)
+        self.assertEqual(found.words[-1], (275, 313))
+        self.assertIsNone(footer_lettering.candidate_from_box(image[:, :307], (0, 0, 307, 28)))
+
     def test_strong_geometry_and_chromatic_background_required(self):
         image = self.fixture()
         box = (0, 0, 320, 28)

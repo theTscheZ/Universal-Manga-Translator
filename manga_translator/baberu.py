@@ -157,11 +157,11 @@ class ReadText(str):
         return result
 
 
-def read(image, assets):
+def read(image, assets, *, cpu=False):
     """Read one existing crop; localization is kept separate."""
     stats = _active_page.get()
     start = perf_counter()
-    (vision, prime, advance), alphabet = _load(assets, use_gpu=bool(stats and stats.use_gpu))
+    (vision, prime, advance), alphabet = _load(assets, use_gpu=bool(stats and stats.use_gpu and not cpu))
     rgb = np.asarray(image.convert("RGB").resize((224, 224), Image.Resampling.BICUBIC), np.float32)
     tensor = ((rgb / 255.0 - MEAN) / STD).transpose(2, 0, 1)[None]
     embedding, = vision.run(["vision_embeds"], {"pixel_values": tensor})

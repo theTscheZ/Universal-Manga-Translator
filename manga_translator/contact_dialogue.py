@@ -96,6 +96,25 @@ def _repair_edge_box(words, width):
     return fixed
 
 
+def _crossing_strokes(dark, zone, height):
+    """Keep broad diagonal strokes that continue well beyond a contact zone."""
+    radius = max(6, round(.65*height))
+    result = np.zeros_like(dark)
+    for slope in (-1, 1):
+        kernel = np.zeros((2*radius+1, 2*radius+1), np.uint8)
+        delta = slope * round(radius/2)
+        cv2.line(kernel, (0, radius-delta), (2*radius, radius+delta), 1, 2)
+        strokes = cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_OPEN, kernel,
+                                   borderType=cv2.BORDER_CONSTANT, borderValue=0)
+        _, labels = cv2.connectedComponents(strokes)
+        for i in np.unique(labels[zone & (strokes > 0)]):
+            part = labels == i
+            if np.count_nonzero(part & ~zone) >= height*2:
+                result |= part
+    fringe = cv2.dilate(result.astype(np.uint8), np.ones((3, 1), np.uint8)) > 0
+    return fringe & dark
+
+
 def candidate(gray, region, reading, threshold, *, allow_position_repair=False):
     """Make a bounded overpaint stencil from originally located word rows."""
     _, _, w, h = region.box
@@ -142,6 +161,9 @@ def candidate(gray, region, reading, threshold, *, allow_position_repair=False):
     if not touched or len(touched) > 2 or any(b != a+1 for a,b in zip(touched,touched[1:])):
         return None
     erase = zone & (gray < 245)
+    if repaired:
+        strokes = _crossing_strokes(dark, zone, glyph_height)
+        erase &= ~strokes
     if not erase.any() or np.count_nonzero(erase & ~mask) > glyph_height ** 2 * len(touched):
         return None
     protected = cv2.dilate((dark & ~erase).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0

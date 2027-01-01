@@ -1,5 +1,21 @@
 # Recherche und CPU-Benchmark
 
+## Beelzebub, Kapitel 1 bis 3 · Vergleich mit 9356a55
+
+Kapitel 2 und 3 vor den Änderungen mit eigenen Prüfpunkten und vollständigem lokalen Erstlauf über DesktopService, Koharu und Baberu-Bild auf CUDA, Bergamot und aktivierter Randoption. 27 Seiten in 265,3 s und 23 Seiten in 274,2 s. Für Kapitel 1 diente der vorhandene Lauf als Ausgangspunkt. Frische OCR auf 2, 3, 34, 36 und 57, danach die erweiterte Fußzeile auf 2 erneut mit CPU-Wortgruppen. Der erste CUDA-Versuch las zwei Wörter abweichend. Die übrigen Seiten verwenden gespeicherte Analysen. Die Analysen enthalten 1509, 921 und 1024 Baberu-Lesungen.
+
+Die abschließende Prüfung wendet den Schutz schräger Rufe auf die gespeicherten Analysen aller 108 Seiten an. Neue Übersetzung und Satz mit lokalen Modellen, 99,7 / 33,9 / 34,1 s. Seite 6 danach mit korrigierter Randmaske im bestehenden Auftrag neu gesetzt. Alle PDF-Seiten geladen und Abmessungen geprüft. Bilddifferenzen gegen die bisherigen PNGs auf 13, 3 und 5 Seiten. Die Ersetzungszahlen sind keine Erkennungsquote.
+
+| Kapitel | Eingesetzt vorher → jetzt | Platzfehler | Randblockaden |
+|---|---|---|---|
+| 1 | 363 → 370 | 6 → 0 | 5 → 4 |
+| 2 | 211 → 210 | 2 → 0 | 10 → 10 |
+| 3 | 163 → 163 | 1 → 0 | 11 → 11 |
+
+Kapitel 1 gewinnt fünf zuvor zu enge Dialoge, Fußzeile, Großschrift über Strahlen, freie Zeilen neben einem Geräusch und den Wortanfang in einer separaten Blase. Zwei zuvor eingesetzte Geräusche und ein vorher zu enges Geräusch bleiben erhalten. Auf 34 fehlte bereits im Quelltext ein Anfangsbuchstabe, auf 7 kam das englische Wort erst durch die Übersetzung in den Zielsatz. Auf 3 ist der große Schriftzug im manuellen Gesamtausschnitt lesbar. Die automatische Segmentierung erfasst nur einen Teil und das Motiv erfüllt die Voraussetzungen der Hintergrundrekonstruktion nicht.
+
+Kapitel 2 gewinnt einen Dialog und schützt zwei vorher ersetzte Geräusche. Ein weiterer Ruf bleibt bis auf Großschreibung identisch. Kapitel 3 gewinnt einen Listeneintrag und lässt einen nur in der Großschreibung veränderten Namen stehen. Alle fünf zurückgestellten Geräuschrechtecke aus Kapitel 1 und 2 sind pixelgleich mit dem Original. Keine vollständige manuelle Transkription. Vollständige Suite vor der letzten Strichkorrektur mit 486 bestandenen und vier übersprungenen Tests, danach 152 gezielte Tests bestanden.
+
 ## Beelzebub, Kapitel 1 · automatische Windows-Warteschlange
 
 Englische Fassung über die MangaDex-Schnittstelle, 58 Seiten, lokale Bergamot-Übersetzung mit Serienglossar, Randersetzung aktiv und SFX-Übersetzung aus. Der vollständige Erstlauf auf c15f893 dauerte 539,6 s mit Koharu und Baberu-Bildencoder auf CUDA und 1499 Baberu-Lesungen. Abschluss mit Warnungen. Lokale Daten unter %USERPROFILE%/Manga-Pruefungen/Beelzebub-c15f893.

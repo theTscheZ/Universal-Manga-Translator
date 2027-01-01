@@ -2,7 +2,7 @@
 
 ### Offene Abnahme des automatischen Satzes
 
-Nach dem ersten vollständigen Beelzebub-Lauf zuerst die sechs zu engen Satzflächen und fünf verbliebenen Randblockaden auswerten. Kurze Ausrufe in hohen schmalen Blasen mit ihrer ursprünglichen Betonung darstellen. Den automatischen Vergleich zusätzlich auf falsch freigegebene Geräusche und übersehene freie Beschriftungen ausrichten.
+Nach dem Vergleich von drei Kapiteln die offenen Randfälle nach Ursache gruppieren. Vorrang haben fehlende Fortsetzungen in Blasen, große farbige Konturschrift auf Zeichnung und freistehender Text über Raster. Lautmalerei in normalen Blasen weiter getrennt prüfen. Kleine Schrift und senkrechte Listen am Original messen. Bei neuen Prüfläufen sowohl neu gewonnene Dialoge als auch bewusst erhaltene Geräusche zählen.
 
 Beim nächsten Kapitelvergleich neben abgewiesenen Ersetzungen auch fehlende Regionen, zusammengezogene Dialoge, unverändert englische Zieltexte und Reste in bereits gesetzten Absätzen getrennt zählen. Nach der Prüfung kompakter Schwarzweißabsätze bleiben vor allem verbundene Blasen, Handschrift und Konturschrift offen.
 

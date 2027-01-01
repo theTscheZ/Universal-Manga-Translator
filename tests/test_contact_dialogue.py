@@ -14,6 +14,18 @@ ASSETS = Path(__file__).resolve().parents[1] / ".assets"
 
 
 class ContactDialogueTests(TestCase):
+    def test_only_strokes_continuing_outside_the_letter_zone_are_protected(self):
+        dark = np.zeros((50, 80), bool)
+        zone = np.zeros_like(dark)
+        zone[5:46, 2:48] = True
+        for x in range(10, 71):
+            dark[42-x//2:49-x//2, x] = True
+        dark[10:22, 12:16] = True
+        kept = contact_dialogue._crossing_strokes(dark, zone, 14)
+        self.assertTrue(kept[25, 40])
+        self.assertFalse(kept[10:22, 12:16].any())
+        self.assertFalse(contact_dialogue._crossing_strokes(dark & zone, zone, 14).any())
+
     def test_inward_frame_requires_clear_gap_and_complete_reading(self):
         gray = np.full((120, 110), 255, np.uint8)
         gray[:, :6] = 0

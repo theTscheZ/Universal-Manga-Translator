@@ -564,6 +564,14 @@ def _restore_screen(source, erase, size):
     if (known.size and np.mean(known > 225) > .84 and np.mean((known > 40) & (known <= 225)) < .08):
         source[erase] = 255
         return
+    # Long strokes on white paper are not a gray screen. Do not spread
+    # their tone into the erased letters or overwrite the strokes.
+    if known.size and np.mean(known >= 245) > .72 and np.any(known <= 225):
+        stats = cv2.connectedComponentsWithStats(((gray <= 225) & ~erase).astype(np.uint8))[2][1:]
+        long = stats[:, 2:4].max(axis=1) > size
+        if stats[long, 4].sum() > .85 * stats[:, 4].sum():
+            source[erase] = 255
+            return
     # Keep a repeated vertical screen sharp where the same rules are
     # visible above and below the text. Do not copy isolated artwork.
     top, bottom = np.median(gray[:5], axis=0), np.median(gray[-5:], axis=0)

@@ -1,5 +1,11 @@
 # Bekannte Einschränkungen
 
+## Drei Kapitel mit automatischem Satz
+
+Offen sind die farbige dreizeilige Großschrift über einer Zeichnung auf Kapitel 1 Seite 3 und der zweite Dialogteil auf 57. Bei 6 ist der Schmerzensruf falsch segmentiert. Die schrägen Striche bleiben nach dem Neusatz länger erhalten, an der Berührung ist die exakte Trennung weiter unsicher. Auf 15, 49 und 50 sind Raster oder Zeichnung mit Text vermischt, auf 58 bleibt ein Credit stehen. Auf 49 und 50 sind auch Lesefehler sichtbar.
+
+Schräg gesetzte kurze Dialoge können wie Geräusche aussehen. Gerade Geräuschwörter und mehrzeilige Laute können umgekehrt durchkommen. Die Heuristik erkennt keine Bedeutung. Kapitel 2 und 3 enthalten weitere 21 Randblockaden einschließlich Credits. Senkrechte Listen können waagerecht und kleine Blasen sehr eng gesetzt werden. Ein übertragener Wortanfang kann bei geänderter Wortfolge im Ziel falsch sein.
+
 ## Automatik bei kleinen Kästen und langgezogenen Ausrufen
 
 Der Beelzebub-Lauf hat noch sechs Platzprobleme und fünf Randblockaden. Hinzu kommen ausgelassene und fehlerhaft gelesene Texte, darunter kleine Konturschrift und schräg gesetzte Ausrufe. Bei langgezogenen Vokalen kann die kurze Kontrollübersetzung die Betonung verlieren. Die lokale Übersetzung liefert teils falsche Grammatik, auch bei korrekt eingesetzten Glossarbegriffen. Die technische PDF-Prüfung zählt keine übersehenen Dialoge.

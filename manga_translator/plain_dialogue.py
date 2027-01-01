@@ -583,7 +583,10 @@ def rim_paragraph(rgb):
         return None
     near = cv2.dilate(letters.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     erase = near & inside & (gray < 254)
+    # A single light JPEG speck must not shift a whole line sideways.
     safe = ((gray >= 232) | erase).astype(np.uint8)
+    specks = cv2.filter2D(1-safe, -1, np.ones((3, 3), np.uint8))
+    safe[(gray >= 200) & (specks == 1)] = 1
     safe = cv2.erode(safe, np.ones((3, 3), np.uint8))
     safe[:2] = safe[-2:] = safe[:, :2] = safe[:, -2:] = 0
     _, areas = cv2.connectedComponents(safe)
@@ -616,6 +619,43 @@ def incomplete_positions(pixels, row):
     return False
 
 
+def _missing_initial(block, witness, row, assets):
+    """Recover one omitted line-initial letter, anchored by the rest of the paragraph."""
+    original = row["original"]
+    tokens = list(re.finditer(r"[A-Za-z]+(?:['’][A-Za-z]+)*", original))
+    lines = [_words(line) for line in witness]
+    expected = [word for line in lines for word in line]
+    actual = _words(original)
+    if len(tokens) != len(actual) or len(actual) != len(expected) or not all(lines):
+        return False
+    differences = [i for i, pair in enumerate(zip(actual, expected)) if pair[0] != pair[1]]
+    if len(differences) != 1:
+        return False
+    index = differences[0]
+    if len(actual[index]) < 3 or expected[index][1:] != actual[index]:
+        return False
+    offset = 0
+    for words, (l, t, r, b) in zip(lines, block.lines):
+        if offset == index:
+            starts = [x for x, y, w, h in row["reading"].get("words", ()) if t <= y+h/2 < b]
+            if not starts or not .42*block.mask.height <= min(starts)-l <= 1.6*block.mask.height:
+                return False
+            image = Image.fromarray(block.patch[t:b, l:r])
+            read = baberu.read(ImageOps.expand(image, border=4, fill=255), assets).strip()
+            if _words(read) != words or not read[:1].isalpha():
+                row.update(status="ocr_unsicher", text_confirmed=False,
+                           reason="Zusätzliche Tinte am Zeilenanfang nicht eindeutig lesbar")
+                return True
+            pos = tokens[index].start()
+            row.pop("reading", None)
+            row.update(original=original[:pos]+read[0]+original[pos:], glyph_mask="rim_paragraph",
+                       baberu_first_pass=original, baberu_retry="Zeilenanfang",
+                       reason="Fehlender Anfangsbuchstabe in der vollständigen Bildzeile bestätigt")
+            return True
+        offset += len(words)
+    return False
+
+
 def _review_rim(crop, row, assets, tesseract):
     block = rim_paragraph(crop)
     if not block:
@@ -626,6 +666,8 @@ def _review_rim(crop, row, assets, tesseract):
     original = row["original"]
     if _words(original) == _words(" ".join(witness)) and not any(c.isdigit() for line in witness for c in line):
         row["rim_verified"] = True
+        return
+    if _missing_initial(block, witness, row, assets):
         return
     # A hyphen followed by a missing line start can pass two identical paragraph reads.
     # Require the known prefix and suffix, and independent agreement on the entire new line.
@@ -694,7 +736,8 @@ def review(pixels, records, assets, tesseract):
         x, y, w, h = row["box"]
         crop = pixels[y:y+h, x:x+w]
         if verified and not np.any(np.ptp(crop, axis=2) > 24):
-            if (row.get("detector") == "koharu" or row.get("baberu_retry")) and not any(
+            if (row.get("detector") == "koharu" or row.get("baberu_retry")
+                    or not row.get("detector")) and not any(
                     other is not row and other["status"] == "offen"
                     and max(0, min(x+w, l+u)-max(x, l)) * max(0, min(y+h, t+v)-max(y, t)) > .2*w*h
                     for other in records for l, t, u, v in [other["box"]]):

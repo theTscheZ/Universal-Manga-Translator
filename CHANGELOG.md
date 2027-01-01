@@ -1,5 +1,11 @@
 # Changelog
 
+## Schmale Blasen, Geräusche und angeschnittene Schrift
+
+Der Satz kann lange Wörter in schmalen Blasen enger setzen. Bei senkrechten Rufen bleiben die einzelnen Buchstaben auf ihren ursprünglichen Zeilen. Bergamot übernimmt für einen abgebrochenen Wortanfang in einer benachbarten Blase den Anfang des übersetzten Worts, wenn der Quelltext die Fortsetzung bestätigt.
+
+Die Erkennung kontrolliert fehlende Anfangsbuchstaben, angeschnittene farbige Fußzeilen und Dialoge in größeren verworfenen Regionen. Steile Einzelrufe bleiben bei ausgeschalteter Geräuschübersetzung zur Prüfung stehen. Die Randersetzung schützt breite schräge Striche bei reparierten Wortpositionen.
+
 ## Erzählkästen und kurze Ausrufe
 
 - Eine geknickte Blasenwand kann jetzt von tatsächlich angeschnittenen Buchstaben unterschieden werden. Mehrzeilige Beschriftungen über wechselndem Hintergrund werden zusätzlich auf fehlende Randbuchstaben geprüft.

@@ -55,6 +55,24 @@ def bubble_layout(records):
     return layout
 
 
+def _interrupted_prefix(left, right, translated):
+    """Keep a hesitant word start in its own nearby balloon."""
+    fragment = re.fullmatch(r"([a-zA-Z]{1,3})(-(?:\.{2,}|…))", left["text"])
+    following = re.match(r"[a-zA-Z]+", right["text"])
+    target = re.match(r"[^\W\d_]+", translated)
+    if not (fragment and following and target and left["box"] and right["box"]):
+        return None
+    prefix = fragment[1]
+    if (len(prefix) >= min(len(following[0]), len(target[0]))
+            or not following[0].lower().startswith(prefix.lower())):
+        return None
+    x, y, w, h = left["box"]
+    a, b, u, v = right["box"]
+    if (max(x-a-u, a-x-w) > 2*max(w, u) or max(y-b-v, b-y-h) > min(h, v)):
+        return None
+    return target[0][:len(prefix)] + fragment[2]
+
+
 def _continued_lines(engine, left, right):
     """Translate a wrapped sentence once, retaining both physical line boxes."""
     first, second = left["text"], right["text"]
@@ -677,6 +695,11 @@ class ChapterContext:
                     or left["emphasis"]):
                 continue
             start, end = left["text"], right["text"]
+            if (isinstance(engine, Bergamot) and answer[i].casefold() == start.casefold()
+                    and (prefix := _interrupted_prefix(left, right, answer[i+1]))):
+                answer[i] = prefix
+                consumed = i+1
+                continue
             if (isinstance(engine, Bergamot) and not self.terms("en", start + " " + end)
                     and (pair := _continued_lines(engine, left, right))):
                 answer[i:i+2] = pair

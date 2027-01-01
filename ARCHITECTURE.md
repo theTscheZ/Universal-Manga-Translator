@@ -1,5 +1,11 @@
 # Architektur
 
+## Gegenprüfung vor dem automatischen Satz
+
+Bei einer Lücke von ungefähr einer Zeichenbreite am Zeilenanfang müssen Tesseract und eine zusätzliche Baberu-Zeilenlesung übereinstimmen. Nach erfolgreicher Korrektur ersetzt die vollständige Absatzmaske die unvollständigen Wortpositionen. Bei angeschnittenen farbigen Schriftstreifen prüft footer_lettering die erweiterte Geometrie einschließlich Wortzahl. Die Wortgruppen solcher Streifen laufen wegen abweichender Encoder-Ergebnisse auf CPU. Die Seitenstatistik zählt diese Lesungen mit.
+
+Die Prüfung schräger Einzelrufe misst die Neigung und Korrelation der dunklen Pixel im Wortrechteck. Sie setzt vor der Übersetzung ein Prüfkennzeichen. Beim Neusatz allein bleiben vorhandene OCR-Entscheidungen erhalten. Der enge Satz prüft die tatsächliche verkleinerte Schriftmaske gegen die erlaubten Pixel. Die Reparatur von Randpositionen nimmt breite durchlaufende Diagonalen aus der Löschmaske.
+
 ## Meldungen über abgeschnittene Zeilen
 
 Bei Verdacht auf abgeschnittenen englischen Dialogtext prüft die erweiterte Erkennung die vorhandene Zeilenmaske. Die Löschfläche muss vollständig innerhalb der Blase liegen. Dunkle Resttinte innen oder direkter Kontakt zur Kontur verhindern die Freigabe. Tesseract muss mehrere Zeilen mit demselben alphanumerischen Inhalt erkennen und Baberu die isolierten Buchstaben bestätigen. Für den Satz bleibt die geprüfte Zeilenmaske maßgeblich. Diese Prüfung greift vor der optionalen Randersetzung.

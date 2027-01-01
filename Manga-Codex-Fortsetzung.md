@@ -1,5 +1,7 @@
 # Fortsetzung · Kapitel und Reader
 
+Aktuell %USERPROFILE%/Manga-Pruefungen/Kapitel-9356a55 mit Vergleich1.html bis Vergleich3.html und PDFs unter ausgabe/library. Links Original, Mitte bisheriger Satz, rechts neuer Satz. Vorherige Arbeitsstände final und geprueft nicht mit ausgabe verwechseln. Die letzte lokale Wiederaufnahme für Kapitel 1 Seite 6 steht in restart.log. Nächste Prüfung auf fehlende Absätze, dreizeilige farbige Großschrift und Randkontakt über Zeichnung richten. Die fünf geschützten Einzelrufe mit checkfx.py kontrollieren. Für OCR-Änderungen die Erkennung der betroffenen Seiten neu starten.
+
 Aktuell %USERPROFILE%/Manga-Pruefungen/Beelzebub-c15f893/Vergleich.html mit 58 Seiten. Originale im Unterordner 1, Erststand unter vorher, aktuelle PDF unter library. first.log und final.log enthalten die beiden Auswertungen. Die restlichen Platzprobleme auf 8, 12, 23, 30 und 49 sowie die Randblockaden auf 15, 26, 49, 50 und 58 getrennt prüfen. Bei 23 zunächst SFX-Status klären. Die Beschriftung auf 14, die Blasen auf 9, 18 und 46 sowie die Ausrufe auf 15, 34 und 57 als Kontrollen beibehalten.
 
 Neuer Stand unter %USERPROFILE%/Manga-Pruefungen/Zeilen-2eeb26f/Ausschnitte.html und Vergleich.html. Der Mischsatz auf 19 ist bei frischer Erkennung behoben. Drei Randblockaden sind gelöst. Als Nächstes getrennte Textspalten und verbundene Blasen auf 9, 10 und 18 prüfen. Die beiden handschriftlichen Randblockaden getrennt bewerten. Freigabestatus allein reicht zur Abnahme nicht aus.

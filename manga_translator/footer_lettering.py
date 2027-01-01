@@ -16,6 +16,7 @@ class Candidate:
     ink: np.ndarray
     words: tuple
     rows: tuple
+    expanded: bool = False
 
 
 def _fine_line(row, words, assets):
@@ -84,6 +85,27 @@ def dark_footer(gray, box, assets):
 
 
 def candidate_from_box(rgb, box):
+    candidate = _strip(rgb, box)
+    if not candidate:
+        return None
+    x, y, w, h = box
+    left, right = candidate.words[0][0], candidate.words[-1][1]
+    if left > 1 and right < w-1:
+        return candidate
+    # A proposal can stop inside a word. Revalidate spacing across the
+    # entire enlarged strip, without absorbing another word or caption.
+    pad = round(.65*h)
+    start = max(0, x-pad) if left <= 1 else x
+    end = min(rgb.shape[1], x+w+pad) if right >= w-1 else x+w
+    full = _strip(rgb, (start, y, end-start, h))
+    if (full and len(full.words) == len(candidate.words)
+            and full.words[0][0] > 1 and full.words[-1][1] < end-start-1):
+        full.expanded = True
+        return full
+    return None
+
+
+def _strip(rgb, box):
     x, y, w, h = box
     if not (w >= 220 and 18 <= h <= 125 and w / h >= 9):
         return None
@@ -142,7 +164,10 @@ def read(candidate, assets):
         x0, x1 = max(0, words[i][0]-margin), min(candidate.image.shape[1], words[j-1][1]+margin)
         source = candidate.image[y0:y1, x0:x1].astype(np.uint16)
         images = (255-source[..., 1], 255-(source[..., 1]+source[..., 2])//2)
-        texts = [_tokens(str(baberu.read(Image.fromarray(gray.astype(np.uint8)).convert("RGB"), assets)))
+        # Recovered, clipped strips are particularly sensitive to small
+        # encoder differences. Keep their overlapping votes on one backend.
+        options = {"cpu": True} if candidate.expanded else {}
+        texts = [_tokens(str(baberu.read(Image.fromarray(gray.astype(np.uint8)).convert("RGB"), assets, **options)))
                  for gray in images]
         if len(texts[0]) != j-i or [w.casefold() for w in texts[0]] != [w.casefold() for w in texts[1]]:
             return

@@ -490,6 +490,30 @@ def _recover_bubble_lettering(image, gray, region, original, assets):
     return None
 
 
+def _protect_slanted_calls(gray, records):
+    """With SFX disabled, flag isolated diagonal lettering even inside a balloon."""
+    for row in records:
+        if (row["status"] != "offen" or row.get("detector") or row.get("vertical")
+                or row.get("corrected") or row.get("glyph_mask")
+                or not re.fullmatch(r"[A-Z]{4,12}[!.]*", row.get("original", ""))):
+            continue
+        x, y, w, h = row["box"]
+        words = (row.get("reading") or {}).get("words", ())
+        if h <= w or len(words) != 1:
+            continue
+        l, t, u, v = words[0]
+        if u < 12 or v < .35*u or v > .5*h:
+            continue
+        yy, xx = np.where(gray[y+t:y+t+v, x+l:x+l+u] < 145)
+        if len(xx) < 20 or np.ptp(xx) < .75*u or np.ptp(yy) < .7*v:
+            continue
+        correlation = np.corrcoef(xx, yy)[0, 1]
+        slope = correlation * np.std(yy) / np.std(xx)
+        if abs(correlation) >= .8 and abs(slope) >= .25:
+            row.update(status="ocr_unsicher", reason="Schräger Einzelruf, möglicher Soundeffekt")
+            row.pop("text_confirmed", None)
+
+
 def _diagonal_fragments(text, boxes):
     """A single short token split along a steep diagonal may be an effect."""
     if not (len(boxes) >= 3 and len(text) <= 2*len(boxes) and re.fullmatch("[a-zA-Z]+", text)):
@@ -793,6 +817,30 @@ def _supplement_rows(gray, regions, assets, alternatives, flat_reads):
             regions = [r for r in regions if r.box not in replaced]
             regions.append(detector.rectangle(candidate.box))
     return regions, found
+
+
+def _embedded_rows(records, alternatives, assets, translate_sfx):
+    """Recover isolated Latin lines inside an otherwise unreadable model box."""
+    for row in records:
+        box = tuple(row["box"])
+        choices = alternatives.get(box, ())
+        if (len(choices) != 1 or row["status"] != "ocr_unsicher"
+                or row.get("sound_effect") or re.search("[a-zA-Z]", row.get("original", ""))):
+            continue
+        candidate = choices[0]
+        x, y, w, h = candidate.box
+        if (candidate.display_ink is not None or w*h > .6*box[2]*box[3]
+                or h < 3*candidate.glyph_height or any(
+                    other is not row and other["status"] == "offen"
+                    and max(x, a) < min(x+w, a+u) and max(y, b) < min(y+h, b+v)
+                    for other in records for a, b, u, v in [other["box"]])):
+            continue
+        text = free_rows.read(candidate, assets)
+        if (len(text.split()) < 3 or not translate_sfx and (ocr.is_sound_effect(text) or ocr.vocalization(text))):
+            continue
+        row.update(original=text, box=list(candidate.box), reader="baberu", detector="free_rows",
+                   text_confirmed=True, status="offen", glyph_mask="floating",
+                   reason="Freistehende Zeilen innerhalb einer größeren Erkennung separat bestätigt")
 
 
 def _art_paragraphs(gray, pixels, records, assets):
@@ -1164,7 +1212,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
                 localized = footer_lettering.read(footer, assets)
                 record["baberu_recheck_status"] = "bestätigt" if localized else "kein_konsens"
                 if localized:
-                    record.update(original=localized, reader="baberu", text_confirmed=True, status="offen",
+                    record.update(box=list(footer.box), original=localized, reader="baberu", text_confirmed=True, status="offen",
                                   glyph_mask="footer", baberu_first_pass=original,
                                   baberu_retry="überlappende Wortgruppen",
                                   reason="Baberu erneut gelesen: überlappende Wortgruppen")
@@ -1583,6 +1631,7 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
             records.append(record)
 
     if extended and language == "en" and koharu_detector:
+        _embedded_rows(records, alternatives, assets, translate_sfx)
         _art_paragraphs(gray, pixels, records, assets)
         _screen_fragments(pixels, records, assets)
         small_print.recover(pixels, records, assets)
@@ -1595,6 +1644,8 @@ def _recognize(image, source, right_to_left, tesseract, assets, translate_sfx,
     finish_ocr_review(result, baberu_plausibility)
     if extended and language == "en" and koharu_detector:
         plain_dialogue.review(pixels, records, assets, tesseract)
+    if extended and language == "en" and not translate_sfx:
+        _protect_slanted_calls(gray, records)
     result["seconds"]["ocr"] = seconds(start)
     if diagnostics:
         records.extend(rejected)
@@ -1644,6 +1695,8 @@ def unchanged_translation(original, translated):
     source = " ".join(original.split())
     plain = render.plain_text(translated)
     if source and source in (" ".join(translated.split()), plain):
+        return True
+    if source.lower() == plain.lower() and re.fullmatch(r"(?:[A-Za-z]+-){2,}[A-Za-z]*[.!?…]*", source):
         return True
     # Short cries often come back with normalized punctuation or letter spacing.
     key = _ocr_key(source)
@@ -1800,7 +1853,13 @@ def _partial_end_marks(gray, proposals, candidates):
         if not len(cols):
             continue
         stats = cv2.connectedComponentsWithStats((ink & ~found.erase).astype(np.uint8))[2]
+        rays = (row.get("display_lettering") and found.display_ink is not None
+                and display_lettering.background(gray[y:y+h, x:x+w], found.display_ink) == "rays")
         for a, b, u, v, _ in stats[1:]:
+            # Only a stem reaching the final line can belong to its dot.
+            # Speed lines often point at a letter on the following line.
+            if rays and b+v < np.flatnonzero(found.display_ink.any(axis=1))[-1] - .6*size:
+                continue
             if not (.6*size <= v <= 1.5*size and u <= .45*size and a <= cols[-1] < a+u+.35*size):
                 continue
             below = erased[b+v:b+v+round(.6*size), a:a+u]

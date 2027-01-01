@@ -543,8 +543,17 @@ def source_lines(ink, words):
                        float((centers[0] + centers[-1]) / 2))
 
 
+def _narrow_breaks(word):
+    # Only for a final tight fit. Keep the actual capitals in the drawn runs.
+    if re.fullmatch(r"[A-ZÄÖÜẞ]{9,}[.!?…-]*", word):
+        return _word_breaks(word.rstrip("-").lower())
+    if re.fullmatch(r"\d+-[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*[.!?…]*", word):
+        return tuple((m.end(), "") for m in re.finditer("-", word))
+    return _word_breaks(word)
+
+
 def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, anchor_y=None,
-            source=None):
+            source=None, narrow=False):
     height, width = safe_region.shape
     if not words or len(words) > 160:
         return None
@@ -615,7 +624,7 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
         # committing to a dictionary break. Keep the best split as a fallback.
         for split_words in ((False,) if fallback else (False, True)):
             if split_words and hyphenated is None:
-                hyphenated = tuple(_word_breaks(word) for word, _ in words)
+                hyphenated = tuple((_narrow_breaks if narrow else _word_breaks)(word) for word, _ in words)
             breaks = hyphenated if split_words else whole_words
             if split_words and not any(breaks):
                 continue
@@ -689,6 +698,55 @@ def _layout(words, safe_region, paths, max_size, min_size=11, *, min_lines=1, an
                         break
                     return best[1]
     return fallback[1] if fallback else None
+
+
+def _narrow_glyphs(words, safe, paths, maximum):
+    """Try condensed lettering without expanding the permitted painted area."""
+    h, w = safe.shape
+    if not (w <= 100 and h > w and len(words) <= 12):
+        return None
+    for scale in (1, 1.15, 1.3, 1.45):
+        wide = cv2.resize(safe, (round(w*scale), h), interpolation=cv2.INTER_NEAREST)
+        layout = _layout(words, wide, paths, min(maximum, 15), min_size=8, narrow=True)
+        if layout:
+            mask = Image.new("L", (wide.shape[1], h))
+            _draw_lines(ImageDraw.Draw(mask), layout, 255)
+            alpha = np.asarray(mask.resize((w, h), Image.Resampling.BILINEAR))
+            if not np.any((alpha > 0) & (safe == 0)):
+                return alpha
+    return None
+
+
+def _stacked_vowel(reading, words, safe, paths):
+    """Preserve a one-letter-per-row yell without stretching ordinary dialogue."""
+    rows = line_bounds(reading.words)
+    if (len(rows) < 7 or len(words) != 1 or len(rows) != len(reading.words)
+            or not .65*len(rows) <= len(reading.text) <= 1.5*len(rows)
+            or not re.fullmatch(r"(?i)[a-z]{1,3}([aeiou])\1{5,}", reading.text)):
+        return None
+    word, style = words[0]
+    vowel = re.search(r"[aeiouäöü]", word, re.I)
+    if not vowel or not word.isalpha() or not 2 <= len(word) < len(rows):
+        return None
+    end = vowel.end()
+    stretched = (word[:end] + vowel[0]*(len(rows)-len(word)) + word[end:]).upper()
+    pitch = np.median(np.diff([t for _, t, _, _ in rows]))
+    for size in range(round(pitch*1.55), 8, -1):
+        fonts = tuple(_font(path, size) for path in paths)
+        placements = []
+        previous = -1
+        for c, (l, t, r, b) in zip(stretched, rows):
+            (x0, y0, x1, y1), runs = _line([(c, style)], fonts)
+            x = round((l+r-x0-x1)/2)
+            y = round((t+b-y0-y1)/2)
+            if (x+x0 < 0 or y+y0 <= previous or x+x1 > safe.shape[1] or y+y1 > safe.shape[0]
+                    or not safe[y+y0:y+y1, x+x0:x+x1].all()):
+                break
+            previous = y+y1
+            placements.append((runs, x, y))
+        else:
+            return placements
+    return None
 
 
 def compact_layout(words, safe, paths, maximum, anchor=None):
@@ -1197,7 +1255,18 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
                        borderType=cv2.BORDER_CONSTANT, borderValue=0) if boxes and padding > 6 else safe
     if paper is not region.mask:
         margin = cv2.bitwise_and(margin, cv2.erode(paper, np.ones((7, 7), np.uint8)))
-    layout = fit(margin)
+    condensed = None
+    layout = None
+    if tall_shout:
+        # Wide individual capitals have too few ordinary vertical stems
+        # for the paragraph-level weight estimate.
+        emphatic = np.median([w/max(1, h) for _, _, w, h in reading.words]) > 1.3
+        shout_style = "BoldItalic" if emphatic else style
+        layout = _stacked_vowel(reading, words, margin, _style_paths(shout_style, fonts, custom_fonts))
+        if layout:
+            style = shout_style
+    if layout is None:
+        layout = fit(margin)
     tighter = False
     if layout is None:
         # Keep the contour untouched, but give a long German line the usable
@@ -1226,8 +1295,10 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
                                center + original_size / 2):
                     if abs(anchor - midpoint) >= 2 and (layout := fit(narrow, floor=9, anchor_y=anchor)):
                         break
-        tighter = layout is not None
-    if layout is None:
+        if layout is None and not region.detected_text and not boxes and not window and not reading.vertical:
+            condensed = _narrow_glyphs(words, narrow, paths, maximum)
+        tighter = layout is not None or condensed is not None
+    if layout is None and condensed is None:
         return "text_passt_nicht", style, None
 
     # Typesetting needs a visual margin. Erasing recognised letters can go closer
@@ -1288,6 +1359,9 @@ def replace(rgb, gray, region, reading, text, fonts, threshold=155, tight=False,
     dark_core = ink & (grayscale <= np.quantile(grayscale[ink], 0.30))
     color = tuple(int(channel) for channel in np.median(source[dark_core], axis=0))
     rendered = Image.fromarray(cleaned)
-    _draw_lines(ImageDraw.Draw(rendered), layout, color)
+    if condensed is None:
+        _draw_lines(ImageDraw.Draw(rendered), layout, color)
+    else:
+        rendered.paste(color, (0, 0, width, height), Image.fromarray(condensed))
     source[:] = np.asarray(rendered)
     return "übersetzt", style, method
